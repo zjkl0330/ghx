@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { GitHubClient } from '../lib/api'
 import { filterIssues, labelCounts, labelColorCss, type Issue } from '../lib/issues'
 import { listIssues } from '../lib/issues'
@@ -17,6 +17,7 @@ import { useMore } from './useMore'
 import { PageState } from './PageHeader'
 import { IssueFilterSheet } from './IssueFilterSheet'
 import { Icon } from './icons'
+import { useKeptState } from './useKept'
 
 type Filter = 'open' | 'closed' | 'all'
 
@@ -34,14 +35,30 @@ export function IssuesPage(p: {
   repo: string
   /** 当前账号登录名，用于筛选里的「我」快捷值 */
   me?: string | null
+  /** 把「筛选弹层开着」告诉 App 的返回键；不然返回会带着面板退页面 */
+  registerBack?: (fn: () => boolean) => () => void
   onOpen: (n: number) => void
 }) {
-  const [filter, setFilter] = useState<Filter>('open')
-  const [query, setQuery] = useState('')
-  const [adv, setAdv] = useState<IssueFilter>(EMPTY_FILTER)
+  /*
+   * 筛选条件按仓库留存：切到代码页看看文件再切回来，不该连筛好的条件、
+   * 搜索词都没了 —— 那等于每次回来都从头筛一遍。key 带 owner/repo，
+   * 换个仓库不会看到上一个仓库的筛选。
+   */
+  const kept = 'issue:' + p.owner + '/' + p.repo
+  const [filter, setFilter] = useKeptState<Filter>(`${kept}:filter`, 'open')
+  const [query, setQuery] = useKeptState(`${kept}:q`, '')
+  const [adv, setAdv] = useKeptState<IssueFilter>(`${kept}:adv`, EMPTY_FILTER)
   const [sheet, setSheet] = useState(false)
   const [milestones, setMilestones] = useState<Milestone[]>([])
   const [msLoading, setMsLoading] = useState(false)
+
+  useEffect(() => {
+    if (!sheet || !p.registerBack) return
+    return p.registerBack(() => {
+      setSheet(false)
+      return true
+    })
+  }, [sheet, p.registerBack])
 
   // 对象每次渲染都是新引用，直接当依赖会无限重拉，所以比字符串
   const advKey = JSON.stringify(adv)

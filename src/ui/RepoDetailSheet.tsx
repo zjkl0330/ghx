@@ -50,6 +50,11 @@ interface Props {
   onDownloadArchive?: () => void
   /** 简介里的 GitHub 链接在 App 内打开 */
   onOpenRoute?: (r: Route) => void
+  /**
+   * 面板里有自己的层：编辑简介、删除确认、操作排序。
+   * 返回键要先退这些，否则按一下把整张详情关掉，编辑到一半的字直接没了。
+   */
+  registerBack?: (fn: () => boolean) => () => void
 }
 
 function relTime(iso: string): string {
@@ -114,6 +119,24 @@ export function RepoDetailSheet(p: Props) {
   /** 操作顺序：纯本地偏好，不分账号 */
   const [order, setOrder] = useState<DetailActionId[]>(() => readActionOrder())
   const [arranging, setArranging] = useState(false)
+
+  useEffect(() => {
+    if ((!editing && !confirmDelete && !arranging) || !p.registerBack) return
+    return p.registerBack(() => {
+      // 删仓库那张确认卡最危险，先收它
+      if (confirmDelete) {
+        setConfirmDelete(false)
+        setTyped('')
+        return true
+      }
+      if (arranging) {
+        setArranging(false)
+        return true
+      }
+      setEditing(false)
+      return true
+    })
+  }, [editing, confirmDelete, arranging, p.registerBack])
 
   const owner = p.repo.owner
   const name = p.repo.name

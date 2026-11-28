@@ -22,7 +22,7 @@ interface Props {
   /** 文件夹按账号分片；没有账号时用 anon，换账号不会串组 */
   accountId?: string | null
   /** 把「页内弹层开着」这件事告诉 App 的返回键，否则返回会带着面板跳页签 */
-  registerBack?: (fn: (() => boolean) | null) => void
+  registerBack?: (fn: () => boolean) => () => void
   descOpts: DescOptions
   onOpenRepo: (repo: Repo) => void
   onToast: (msg: string) => void
@@ -99,17 +99,12 @@ export function StarsPage(p: Props) {
   }, [p.accountId])
 
   useEffect(() => {
-    const reg = p.registerBack
-    if (!reg) return
-    if (!folderSheet) {
-      reg(null)
-      return
-    }
-    reg(() => {
+    if (!folderSheet || !p.registerBack) return
+    // 注册即拿到注销函数：面板关掉时 effect 重跑，旧的处理函数自动摘掉
+    return p.registerBack(() => {
       setFolderSheet(null)
       return true
     })
-    return () => reg(null)
   }, [folderSheet, p.registerBack])
 
   const commitFolders = useCallback(

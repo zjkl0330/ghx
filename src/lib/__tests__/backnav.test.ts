@@ -70,6 +70,49 @@ describe('sheetBackTarget', () => {
     expect(resolveBack(state({ sheet: 'apkstore', tab: 'hot' }))).toEqual({ kind: 'sheet', to: 'none' })
   })
 
+  it('详情从商店钻进来时，关掉回商店而不是掉回热门页', () => {
+    expect(sheetBackTarget('detail', false, 'none', 'detail', 'detail', 'none', 'apkstore')).toBe('apkstore')
+    expect(resolveBack(state({ sheet: 'detail', detailReturn: 'apkstore', tab: 'hot' }))).toEqual({
+      kind: 'sheet',
+      to: 'apkstore',
+    })
+  })
+
+  it('详情从复刻列表钻进来时，关掉回复刻列表', () => {
+    expect(resolveBack(state({ sheet: 'detail', detailReturn: 'forks' }))).toEqual({
+      kind: 'sheet',
+      to: 'forks',
+    })
+  })
+
+  it('详情从列表/搜索/个人页进来时仍是直接收起', () => {
+    expect(sheetBackTarget('detail', false)).toBe('none')
+    expect(resolveBack(state({ sheet: 'detail', detailReturn: 'none' }))).toEqual({
+      kind: 'sheet',
+      to: 'none',
+    })
+  })
+
+  it('通知线程挂在通知页上面，返回收回线程而不是退通知页', () => {
+    expect(sheetBackTarget('thread', false)).toBe('none')
+    expect(resolveBack(state({ sheet: 'thread', routeDepth: 1 }))).toEqual({ kind: 'sheet', to: 'none' })
+  })
+
+  it('三层链路逐层退：商店 → 详情 → 发行版 → 详情 → 商店 → 收起', () => {
+    // 商店里点应用
+    expect(resolveBack(state({ sheet: 'apkstore', tab: 'hot' }))).toEqual({ kind: 'sheet', to: 'none' })
+    // 详情里点发行版
+    expect(resolveBack(state({ sheet: 'releases', detailReturn: 'apkstore' }))).toEqual({
+      kind: 'sheet',
+      to: 'detail',
+    })
+    // 关掉详情
+    expect(resolveBack(state({ sheet: 'detail', detailReturn: 'apkstore' }))).toEqual({
+      kind: 'sheet',
+      to: 'apkstore',
+    })
+  })
+
   it('其余弹层一律收起', () => {
     const others: SheetName[] = [
       'add',

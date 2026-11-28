@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   BACKUP_PASS_MIN,
   backupFileName,
@@ -22,6 +22,8 @@ interface Props {
   onExport: (o: { withSecrets: boolean; passphrase: string }) => Promise<{ fileName: string; text: string }>
   /** 写回本机并返回一句结果；成功后 App 自己负责重载 */
   onRestore: (o: { text: string; passphrase: string; mode: RestoreMode }) => Promise<string>
+  /** 「已选文件」「导出成功」都是面板内的一层：返回键先回表单，再关面板 */
+  registerBack?: (fn: () => boolean) => () => void
 }
 
 type Tab = 'export' | 'restore'
@@ -76,6 +78,21 @@ export function BackupSheet(p: Props) {
   const [restorePass, setRestorePass] = useState('')
   const [mode, setMode] = useState<RestoreMode>('merge')
   const [restored, setRestored] = useState<string | null>(null)
+
+  useEffect(() => {
+    if ((!picked && !saved) || !p.registerBack) return
+    return p.registerBack(() => {
+      if (picked) {
+        setPicked(null)
+        setRestorePass('')
+        setRestored(null)
+        setError(null)
+        return true
+      }
+      setSaved(null)
+      return true
+    })
+  }, [picked, saved, p.registerBack])
 
   const passTooShort = withSecrets && pass.length > 0 && pass.length < BACKUP_PASS_MIN
   const filePreview = backupFileName({ login: p.login, name: p.accountName })

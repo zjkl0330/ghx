@@ -42,6 +42,8 @@ export type SheetName =
   | 'secret'
   /** 主密钥查看密码的设置与清除 */
   | 'reveal'
+  /** 通知线程详情（从通知页点进来） */
+  | 'thread'
 
 /** 首页页签：底栏第一项就是「首页」，返回时回到它 */
 export const HOME_TAB = 'repos'
@@ -72,6 +74,11 @@ export interface BackState {
   multiReturn?: SheetName
   /** 下载面板从哪进来的：更新弹层、发行版面板还是仓库详情 */
   downloadReturn?: SheetName
+  /**
+   * 仓库详情弹层从哪进来的：列表/搜索/个人页直接进来是 none；
+   * 从 APK 商店或复刻列表钻进来时，返回要回到那一层。
+   */
+  detailReturn?: SheetName
 }
 
 export type BackAction =
@@ -91,6 +98,7 @@ export function sheetBackTarget(
   subReturn: SheetName = 'detail',
   multiReturn: SheetName = 'detail',
   downloadReturn: SheetName = 'none',
+  detailReturn: SheetName = 'none',
 ): SheetName {
   switch (sheet) {
     // 加速站是从更新弹层点进来的，退回去继续看更新说明，而不是整屏收起
@@ -101,6 +109,10 @@ export function sheetBackTarget(
     case 'forks':
     case 'readme':
       return subReturn
+    // 详情也可能是「商店 → 应用」或「复刻列表 → 某个复刻」钻进来的，
+    // 关掉后要回那一层，不能直接掉回页签
+    case 'detail':
+      return detailReturn
     // 多账号面板可能从详情进来，也可能从复刻页进来，各回各的
     case 'multi':
       return multiReturn
@@ -111,6 +123,9 @@ export function sheetBackTarget(
       return hasWorkflow ? 'workflow' : 'none'
     case 'logs':
       return 'run'
+    // 通知线程挂在通知页上面，关掉就是回通知列表
+    case 'thread':
+      return 'none'
     default:
       return 'none'
   }
@@ -138,6 +153,7 @@ export function resolveBack(state: BackState): BackAction {
         state.subReturn,
         state.multiReturn,
         state.downloadReturn,
+        state.detailReturn,
       ),
     }
   }

@@ -407,7 +407,17 @@ export default function App() {
   const [revealBusy, setRevealBusy] = useState(false)
   const [revealError, setRevealError] = useState<string | null>(null)
 
-  const [detailRepo, setDetailRepo] = useState<Repo | null>(null)
+  /**
+   * 详情弹层的栈。
+   *
+   * 详情能叠两层：商店 → 详情 A → 复刻 → 详情 B。用单值存的话，B 会把 A 的
+   * 「从哪来」覆盖掉，两层的返回目标互相指 —— 从 B 退回复刻、再退到 A 时，
+   * A 会以为自己还是从复刻进来的，于是又跳回复刻，来回鬼打墙。
+   */
+  const [detailStack, setDetailStack] = useState<Array<{ repo: Repo; back: SheetName }>>([])
+  const detailTop = detailStack.length > 0 ? detailStack[detailStack.length - 1] : null
+  const detailRepo = detailTop?.repo ?? null
+  const detailReturn: SheetName = detailTop?.back ?? 'none'
   const [createBusy, setCreateBusy] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
   const [pipelineRepo, setPipelineRepo] = useState<Repo | null>(null)
@@ -481,6 +491,13 @@ export default function App() {
   const [starredSet, setStarredSet] = useState<Set<string>>(new Set())
   /** 关掉下载面板后回到哪一层：更新弹层 / 发行版面板 / 仓库详情 */
   const [downloadReturn, setDownloadReturn] = useState<SheetName>('none')
+  /**
+   * 复刻面板自己的仓库。
+   *
+   * 复刻面板的数据源不能跟着 detailRepo 跑：从复刻里点进某个复刻，detailRepo 会
+   * 被换成「复刻后的仓库」，退回面板时就变成在列它的复刻 —— 看起来像跳错仓库。
+   */
+  const [forksRepo, setForksRepo] = useState<Repo | null>(null)
   /** 本机下载记录（面板打开时重读，写入发生在下载面板里） */
   const [dlHistory, setDlHistory] = useState<DlRecord[]>(() => readHistory())
   /** 记录里的文件是否还在：用户清过 App 存储后，路径会指空 */
@@ -604,6 +621,7 @@ export default function App() {
     subReturn,
     multiReturn,
     downloadReturn,
+    detailReturn,
     sheetLocked: sheet === 'visibility' && phase === 'running',
   }
 
@@ -720,31 +738,81 @@ export default function App() {
     showToast('再按一次返回退出')
   }, [showToast])
 
-  /** 关掉弹层；有两层堆叠时退到上一层而不是整屏收起 */
+  /**
+   * 关掉弹层；有两层堆叠时退到上一层而不是整屏收起。
+   *
+   * 弹层背后的对象（详情仓库、工作流、运行、通知线程、日志）统一在这里清，
+   * 因为「关掉」有四个入口：左上角 X、点遮罩、物理返回键、Esc。
+   * 以前只有返回键那条经过这里，X 与遮罩直接 `setSheet('none')`，
+   * 于是详情关掉后 `detailRepo` 还留着 —— 下一个入口打开时先闪一下旧仓库。
+   */
   const closeSheetTo = useCallback((to: SheetName) => {
     const from = backStateRef.current.sheet
-    if (to === 'none') {
-      if (from === 'detail') setDetailRepo(null)
-      if (from === 'workflow') setActiveWorkflow(null)
-      if (from === 'run') setActiveRun(null)
-      setSheet('none')
-      return
+    /*
+     * 只在「真的收起这一摞弹层」时清对象。
+     * 退回上层时对象还得用：复刻/发行版/自述面板都拿 detailRepo 当数据源，
+     * 运行详情要 activeWorkflow 才能判断关掉后回哪，日志要 activeRun 的标题。
+     * 早先按「离开这一层就清」写，退回复刻面板时 detailRepo 已空 —— 面板直接不渲染。
+     */
+    if (from === 'detail') {
+      // 一路收起就清整摞；退到上层（复刻/商店）只弹掉最上面那层
+      if (to === 'none') setDetailStack([])
+      else setDetailStack((prev) => prev.slice(0, -1))
     }
-    // 回到工作流详情时清掉运行对象，避免下次点进别的运行还带着旧的
-    if (from === 'run') setActiveRun(null)
+    if (from === 'workflow' && to !== 'run' && to !== 'logs') setActiveWorkflow(null)
+    if (from === 'run' && to !== 'logs') setActiveRun(null)
+    if (from === 'logs' && to !== 'logs') setLogsRun(null)
+    if (from === 'thread' && to !== 'thread') setThread(null)
+    if (from === 'multi' && to !== 'multi') setMultiKind(null)
     setSheet(to)
   }, [])
 
   /**
+   * 打开仓库详情，记下来源，返回键才知道退到商店还是复刻列表。
+   *
+   * 从页面（列表/搜索/个人页）进来是重新开一摞；从详情里钻（复刻列表点某个复刻）
+   * 或从商店点应用，则压在上面再开一层。
+   */
+  const openDetail = useCallback((r: Repo, from: SheetName = 'none') => {
+    const stackable = backStateRef.current.sheet === 'detail' || backStateRef.current.sheet === 'forks'
+    setDetailStack((prev) => (stackable ? [...prev, { repo: r, back: from }] : [{ repo: r, back: from }]))
+    setSheet('detail')
+  }, [])
+
+  /**
+   * 替换栈顶那份仓库对象（star 数、描述、改名后的回写都走这里）；
+   * 传 null 清空整摞 —— 与旧的 setDetailRepo 语义保持一致，调用点不用改。
+   */
+  const setDetailRepo = useCallback(
+    (next: Repo | null | ((cur: Repo | null) => Repo | null)) => {
+      setDetailStack((prev) => {
+        const top = prev.length > 0 ? prev[prev.length - 1] : null
+        const val = typeof next === 'function' ? next(top?.repo ?? null) : next
+        if (val === null) return []
+        if (!top) return [{ repo: val, back: 'none' }]
+        return [...prev.slice(0, -1), { ...top, repo: val }]
+      })
+    },
+    [],
+  )
+
+  /**
    * 页内弹层的返回拦截。
    *
-   * 全局返回栈只认识 App 自己管的 sheet；星标文件夹这类「长在某个页面里」的弹层
-   * 不在里面，不拦的话按返回会带着面板直接跳页签。子组件开面板时注册一个函数，
-   * 关掉时注销 —— 返回键先问它，它说吃掉了就不再往下走。
+   * 全局返回栈只认识 App 自己管的 sheet；星标文件夹、Issue 筛选、关注列表、
+   * 文件操作菜单这类「长在某个页面里」的弹层不在里面，不拦的话按返回会带着
+   * 面板直接跳页签或退出。子组件开面板时注册一个处理函数，关掉时注销 ——
+   * 返回键从最上面一层问起，谁吃掉就到此为止。
+   *
+   * 用「数组 + 注销函数」而不是单一槽位：页面自己还能再压一层（详情里的编辑表单、
+   * 密钥面板里的密码闸门），而且页面与 App 级弹层可能同时挂着，单槽位会互相覆盖。
    */
-  const localBackRef = useRef<(() => boolean) | null>(null)
-  const registerLocalBack = useCallback((fn: (() => boolean) | null) => {
-    localBackRef.current = fn
+  const localBacksRef = useRef<Array<() => boolean>>([])
+  const registerLocalBack = useCallback((fn: () => boolean) => {
+    localBacksRef.current = [...localBacksRef.current, fn]
+    return () => {
+      localBacksRef.current = localBacksRef.current.filter((f) => f !== fn)
+    }
   }, [])
 
   const applyBack = useCallback(() => {
@@ -760,7 +828,11 @@ export default function App() {
       // 键盘没开，只是焦点残留：收掉焦点，这次返回继续往下走
     }
 
-    if (localBackRef.current?.()) return
+    // 页内弹层从最上面一层问起
+    const local = localBacksRef.current
+    for (let i = local.length - 1; i >= 0; i -= 1) {
+      if (local[i]()) return
+    }
 
     const action = resolveBack(backStateRef.current)
     switch (action.kind) {
@@ -812,7 +884,7 @@ export default function App() {
       if (e.key !== 'Escape') return
       // 根层交给浏览器自己处理，别在这里拦出一个"已在首页"的提示；
       // 但页内弹层还开着时不算根层，要先把它收掉
-      if (resolveBack(backStateRef.current).kind === 'exit' && !localBackRef.current) return
+      if (resolveBack(backStateRef.current).kind === 'exit' && localBacksRef.current.length === 0) return
       e.preventDefault()
       applyBack()
     }
@@ -2767,10 +2839,7 @@ export default function App() {
           unread={unread}
           onOpenNotifications={() => pushTo({ kind: 'notifications' })}
           descZh={descZh}
-          onOpenRepo={(r) => {
-            setDetailRepo(r)
-            setSheet('detail')
-          }}
+          onOpenRepo={(r) => openDetail(r)}
           updateVersion={updateResult?.hasUpdate ? (updateResult.info?.version ?? null) : null}
           updateBeta={!!updateResult?.info?.prerelease}
           onOpenUpdate={() => void runCheck(true)}
@@ -2806,10 +2875,7 @@ export default function App() {
           accountId={activeRecord?.id ?? null}
           registerBack={registerLocalBack}
           descOpts={descOpts}
-          onOpenRepo={(r) => {
-            setDetailRepo(r)
-            setSheet('detail')
-          }}
+          onOpenRepo={(r) => openDetail(r)}
           onToast={showToast}
           onUnstarred={(fullName) => {
             setRepos((prev) =>
@@ -2853,10 +2919,7 @@ export default function App() {
           kv={kvRef.current}
           tokenId={activeId ?? GUEST_ID}
           descOpts={descOpts}
-          onOpenRepo={(r) => {
-            setDetailRepo(r)
-            setSheet('detail')
-          }}
+          onOpenRepo={(r) => openDetail(r)}
           onOpenShop={() => setSheet('apkstore')}
           onToast={showToast}
         />
@@ -3063,6 +3126,7 @@ export default function App() {
 
       {route?.kind === 'repo' && (
         <RepoPage
+          registerBack={registerLocalBack}
           client={client}
           owner={route.owner}
           repo={route.repo}
@@ -3098,7 +3162,10 @@ export default function App() {
             setSheet('releases')
           }}
           onOpenForks={() => {
-            if (routeRepo) setDetailRepo(routeRepo)
+            if (routeRepo) {
+              setDetailRepo(routeRepo)
+              setForksRepo(routeRepo)
+            }
             setSubReturn('none')
             setSheet('forks')
           }}
@@ -3179,6 +3246,7 @@ export default function App() {
 
       {route?.kind === 'code' && (
         <CodePage
+          registerBack={registerLocalBack}
           client={client}
           owner={route.owner}
           repo={route.repo}
@@ -3261,11 +3329,14 @@ export default function App() {
           onToast={showToast}
           onUnread={setUnread}
           reloadKey={notifTick}
-          onOpen={(t) => setThread(t)}
+          onOpen={(t) => {
+            setThread(t)
+            setSheet('thread')
+          }}
         />
       )}
 
-      {thread && (
+      {sheet === 'thread' && thread && (
         <ThreadSheet
           client={client}
           thread={thread}
@@ -3275,21 +3346,21 @@ export default function App() {
           target={translateTarget}
           azureKey={azureKey}
           store={translateStore}
-          onClose={() => setThread(null)}
+          onClose={() => closeSheetTo('none')}
           onToast={showToast}
           onOpenRoute={(r) => {
             // 和自述一样：弹层不收掉的话，压上去的页面会藏在它下面
-            setThread(null)
+            closeSheetTo('none')
             pushTo(r)
           }}
           onOpenFull={() => {
             const next = targetRoute(thread)
-            setThread(null)
+            closeSheetTo('none')
             if (next) pushTo(next)
           }}
           onDone={() => {
             const t = thread
-            setThread(null)
+            closeSheetTo('none')
             if (!client) return
             void markThreadDone(client, t.id)
               .then(() => {
@@ -3360,6 +3431,7 @@ export default function App() {
 
       {route?.kind === 'user' && (
         <UserPage
+          registerBack={registerLocalBack}
           client={client}
           login={route.login}
           selfLogin={activeRecord?.login ?? null}
@@ -3467,12 +3539,13 @@ export default function App() {
 
       {sheet === 'backup' && (
         <BackupSheet
+          registerBack={registerLocalBack}
           version={APP_VERSION}
           login={records.find((r) => r.id === activeId)?.login ?? null}
           accountName={records.find((r) => r.id === activeId)?.name ?? null}
           accountCount={records.length}
           native={Capacitor.isNativePlatform()}
-          onClose={() => setSheet('none')}
+          onClose={() => closeSheetTo('none')}
           onToast={showToast}
           onExport={buildBackupText}
           onRestore={restoreBackup}
@@ -3481,12 +3554,13 @@ export default function App() {
 
       {sheet === 'secret' && secretRecord && (
         <SecretSheet
+          registerBack={registerLocalBack}
           record={secretRecord}
           guarded={guarded}
           hasRevealPass={revealSet}
           onClose={() => {
             setSecretId(null)
-            setSheet('none')
+            closeSheetTo('none')
           }}
           onToast={showToast}
           onCheckVaultPass={(pass) => checkReveal('vault', pass)}
@@ -3513,7 +3587,7 @@ export default function App() {
           hasPass={revealSet}
           busy={revealBusy}
           error={revealError}
-          onCancel={() => setSheet('none')}
+          onCancel={() => closeSheetTo('none')}
           onSubmit={(next) => {
             if (revealMode === 'clear') void dropRevealPass()
             else void applyRevealPass(next)
@@ -3531,7 +3605,7 @@ export default function App() {
             pushTo({ kind: 'tokens' })
           }}
           onAdd={() => setSheet('add')}
-          onClose={() => setSheet('none')}
+          onClose={() => closeSheetTo('none')}
         />
       )}
 
@@ -3539,7 +3613,7 @@ export default function App() {
         <AddTokenSheet
           busy={addBusy}
           error={addError}
-          onCancel={() => setSheet('none')}
+          onCancel={() => closeSheetTo('none')}
           onSubmit={(input) => void addToken(input)}
         />
       )}
@@ -3548,7 +3622,7 @@ export default function App() {
         <BatchPickSheet
           count={selected.size}
           archivedCount={repos.filter((r) => selected.has(r.full_name) && r.archived).length}
-          onClose={() => setSheet('none')}
+          onClose={() => closeSheetTo('none')}
           onPick={(action) => {
             setSheet('none')
             startBatchAction(action)
@@ -3565,10 +3639,10 @@ export default function App() {
           done={done}
           total={plan.length}
           current={current}
-          onCancel={() => setSheet('none')}
+          onCancel={() => closeSheetTo('none')}
           onConfirm={() => void confirmBatch()}
           onClose={() => {
-            setSheet('none')
+            closeSheetTo('none')
             setSelectMode(false)
           }}
         />
@@ -3576,28 +3650,28 @@ export default function App() {
 
       {sheet === 'detail' && detailRepo && (
         <RepoDetailSheet
+          registerBack={registerLocalBack}
           repo={detailRepo}
           client={client}
           login={activeRecord?.login ?? null}
           mirror={mirror}
           descZh={descZh[detailRepo.full_name] ?? null}
-          onClose={() => setSheet('none')}
+          onClose={() => closeSheetTo(detailReturn)}
           onChanged={patchRepo}
           onDeleted={(fullName) => {
             setRepos((prev) => prev.filter((r) => r.full_name !== fullName))
-            setDetailRepo(null)
-            setSheet('none')
+            closeSheetTo(detailReturn)
             void logAudit('repo-delete', fullName, '仓库已永久删除')
           }}
           onAudit={(action, detail) => void logAudit(action, detail.target, detail.text)}
           onToast={showToast}
           onOpenWorkflows={() => {
             setPipelineRepo(detailRepo)
-            setSheet('none')
+            closeSheetTo('none')
             pushTo({ kind: 'actions', owner: detailRepo.owner, repo: detailRepo.name })
           }}
           onOpenHome={() => {
-            setSheet('none')
+            closeSheetTo('none')
             pushTo({ kind: 'repo', owner: detailRepo.owner, repo: detailRepo.name, tab: 'code' })
           }}
           onOpenReleases={() => {
@@ -3606,10 +3680,11 @@ export default function App() {
           }}
           onOpenRoute={(r) => {
             // 弹层先收，再压路由：简介里的链接要真的落到页面上
-            setSheet('none')
+            closeSheetTo('none')
             pushTo(r)
           }}
           onOpenForks={() => {
+            setForksRepo(detailRepo)
             setSubReturn('detail')
             setSheet('forks')
           }}
@@ -3623,7 +3698,7 @@ export default function App() {
           onOpenOwner={() => {
             // 搜索结果里的仓库对象 owner 未必归一化过，从 full_name 拆更稳
             const login = detailRepo.owner || detailRepo.full_name.split('/')[0]
-            setSheet('none')
+            closeSheetTo('none')
             pushTo({ kind: 'user', login })
           }}
           onDownloadArchive={() =>
@@ -3652,10 +3727,10 @@ export default function App() {
           store={translateStore}
           onOpenRoute={(r) => {
             // 和自述一样：收掉弹层再压路由，否则弹层盖在详情页上看不见
-            setSheet('none')
+            closeSheetTo('none')
             pushTo(r)
           }}
-          onClose={() => setSheet(subReturn)}
+          onClose={() => closeSheetTo(subReturn)}
           onToast={showToast}
           onAudit={(detail) => void logAudit('release', detailRepo.full_name, detail)}
           onDownloadAsset={(release, asset) =>
@@ -3674,18 +3749,15 @@ export default function App() {
         />
       )}
 
-      {sheet === 'forks' && detailRepo && (
+      {sheet === 'forks' && forksRepo && (
         <ForksSheet
-          repo={detailRepo}
+          repo={forksRepo}
           client={client}
           login={activeRecord?.login ?? null}
-          onClose={() => setSheet(subReturn)}
+          onClose={() => closeSheetTo(subReturn)}
           onToast={showToast}
-          onAudit={(detail) => void logAudit('fork', detailRepo.full_name, detail)}
-          onOpenRepo={(r) => {
-            setDetailRepo(r)
-            setSheet('detail')
-          }}
+          onAudit={(detail) => void logAudit('fork', forksRepo.full_name, detail)}
+          onOpenRepo={(r) => openDetail(r, 'forks')}
           onMultiFork={multiAccounts.length > 1 ? () => void openMulti('fork') : undefined}
           accountCount={multiAccounts.length}
           forkTick={forkTick}
@@ -3707,10 +3779,7 @@ export default function App() {
           onToggle={(id) => setMultiSel((prev) => toggleSelection(prev, id))}
           onToggleAll={() => setMultiSel((prev) => toggleAllSelection(prev, multiTasks))}
           onRun={() => void runMulti()}
-          onClose={() => {
-            setSheet(multiReturn)
-            setMultiKind(null)
-          }}
+          onClose={() => closeSheetTo(multiReturn)}
         />
       )}
 
@@ -3724,10 +3793,10 @@ export default function App() {
           target={translateTarget}
           azureKey={azureKey}
           store={translateStore}
-          onClose={() => setSheet(subReturn)}
+          onClose={() => closeSheetTo(subReturn)}
           onOpenRoute={(r) => {
             // App 内打开：收掉弹层、压路由。GitHub 链接跳系统浏览器是用户点名要改的
-            setSheet('none')
+            closeSheetTo('none')
             pushTo(r)
           }}
           onToast={showToast}
@@ -3740,10 +3809,7 @@ export default function App() {
           workflow={activeWorkflow.workflow}
           client={client}
           mirror={mirror}
-          onClose={() => {
-            setActiveWorkflow(null)
-            setSheet('none')
-          }}
+          onClose={() => closeSheetTo('none')}
           onChanged={(next) => {
             setActiveWorkflow((cur) => (cur ? { ...cur, workflow: next } : cur))
             setPipelineReload((n) => n + 1)
@@ -3765,7 +3831,7 @@ export default function App() {
           run={activeRun.run}
           client={client}
           mirror={mirror}
-          onClose={() => setSheet(activeWorkflow ? 'workflow' : 'none')}
+          onClose={() => closeSheetTo(activeWorkflow ? 'workflow' : 'none')}
           onToast={showToast}
           onChanged={() => setPipelineReload((n) => n + 1)}
           onOpenLogs={() => openLogs(activeRun.repo, activeRun.run)}
@@ -3781,7 +3847,7 @@ export default function App() {
             setSheet('none')
             setPipelineReload((n) => n + 1)
           }}
-          onClose={() => setSheet('none')}
+          onClose={() => closeSheetTo('none')}
         />
       )}
 
@@ -3792,7 +3858,7 @@ export default function App() {
             setSort(next)
             if (kvRef.current) void kvRef.current.set(SORT_KEY, next)
           }}
-          onClose={() => setSheet('none')}
+          onClose={() => closeSheetTo('none')}
         />
       )}
 
@@ -3801,7 +3867,7 @@ export default function App() {
           owner={activeRecord?.login ?? null}
           busy={createBusy}
           error={createError}
-          onCancel={() => setSheet('none')}
+          onCancel={() => closeSheetTo('none')}
           onSubmit={(input) => void doCreateRepo(input)}
         />
       )}
@@ -3837,7 +3903,7 @@ export default function App() {
               'update',
             )
           }}
-          onClose={() => setSheet('none')}
+          onClose={() => closeSheetTo('none')}
         />
       )}
 
@@ -3849,7 +3915,7 @@ export default function App() {
           mode={downloadMode}
           onMode={changeDownloadMode}
           parts={PARTS_OF[dlParts]}
-          onClose={() => setSheet(downloadReturn)}
+          onClose={() => closeSheetTo(downloadReturn)}
           onToast={showToast}
           auth={client?.authToken ?? null}
         />
@@ -3859,7 +3925,7 @@ export default function App() {
         <DlHistorySheet
           records={dlHistory}
           exists={dlExists}
-          onClose={() => setSheet('none')}
+          onClose={() => closeSheetTo('none')}
           onOpenRepo={(full) => {
             const [owner, repo] = full.split('/')
             if (!owner || !repo) {
@@ -3890,11 +3956,9 @@ export default function App() {
       {sheet === 'apkstore' && (
         <ApkStoreSheet
           kv={kvRef.current}
-          onClose={() => setSheet('none')}
-          onOpenApp={(app) => {
-            setDetailRepo(apkAppToRepo(app))
-            setSheet('detail')
-          }}
+          onClose={() => closeSheetTo('none')}
+          // 从商店钻进来：关掉详情回到应用清单，而不是一步掉回热门页
+          onOpenApp={(app) => openDetail(apkAppToRepo(app), 'apkstore')}
         />
       )}
 
@@ -3912,7 +3976,7 @@ export default function App() {
           onAuto={setAutoMirror}
           onStore={saveMirrorStore}
           onSwitch={applyMirror}
-          onClose={() => setSheet(mirrorReturn)}
+          onClose={() => closeSheetTo(mirrorReturn)}
         />
       )}
 
@@ -3930,7 +3994,7 @@ export default function App() {
           prTemplate={compose.prTemplate}
           onSubmit={(input) => void submitCompose(input)}
           onCancel={() => {
-            setSheet('none')
+            closeSheetTo('none')
             setCompose(null)
           }}
         />
@@ -3943,7 +4007,7 @@ export default function App() {
           repo={logsRun.repo}
           runId={logsRun.id}
           runTitle={logsRun.title}
-          onClose={() => setSheet('run')}
+          onClose={() => closeSheetTo('run')}
           onDownloadArtifact={(a) =>
             openDownload(
               artifactTarget({

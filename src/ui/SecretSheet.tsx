@@ -21,6 +21,11 @@ interface Props {
   onLoadSecondary: () => Promise<string | null>
   /** 设置 / 替换 / 清除副密钥 */
   onSaveSecondary: (secret: string | null) => Promise<void>
+  /**
+   * 面板内还有层：副密钥的编辑/删除确认、主密钥的密码闸门、已展开的明文。
+   * 返回键逐层退，最后才关面板 —— 否则在密码框里按一下会把整张面板带走。
+   */
+  registerBack?: (fn: () => boolean) => () => void
 }
 
 /** 主密钥展示后多久自动重新遮住。够看清、够复制，也让「放下手机」不至于一直裸着 */
@@ -52,6 +57,32 @@ export function SecretSheet(p: Props) {
   const [primary, setPrimary] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+
+  useEffect(() => {
+    const open = subEdit || subConfirmDel || gate !== 'idle' || primary !== null
+    if (!open || !p.registerBack) return
+    return p.registerBack(() => {
+      if (subConfirmDel) {
+        setSubConfirmDel(false)
+        return true
+      }
+      if (subEdit) {
+        setSubEdit(false)
+        setSubInput('')
+        return true
+      }
+      if (gate !== 'idle' || primary !== null) {
+        // 退回到「遮着」的状态：明文、密码、错误一起清掉
+        setGate('idle')
+        setPrimary(null)
+        setPass('')
+        setConfirm('')
+        setErr(null)
+        return true
+      }
+      return false
+    })
+  }, [subEdit, subConfirmDel, gate, primary, p.registerBack])
 
   useEffect(() => {
     let alive = true

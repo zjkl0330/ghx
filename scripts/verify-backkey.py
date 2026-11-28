@@ -219,7 +219,8 @@ def main():
         print('[2] 软键盘真开着：第一下只收键盘，第二下才收弹层 —— 安卓直觉语义')
         pg.screenshot(path=f'{OUT}/backkey-098-hot.png')
 
-        # ── 3. 商店详情弹层：一下退回热门；仓库路由栈一下退回热门 ──
+        # ── 3. 商店详情弹层：一下退回商店，再一下回到热门 ──
+        # v1.2.4 起详情记得自己从商店进来，返回不再一步掉回热门页（少退一层）
         pg.click('button[aria-label="APK 商店"]')
         pg.wait_for_selector('.shop-card:not(.shop-skel)', timeout=10000)
         pg.locator('.shop-card:not(.shop-skel)', has_text='localsend').first.click()
@@ -230,10 +231,15 @@ def main():
         )
         pg.keyboard.press('Escape')
         pg.wait_for_timeout(600)
+        assert pg.evaluate("!!document.querySelector('.shop-card')"), (
+            '详情弹层按一下应先回到商店列表，而不是直接掉回热门页'
+        )
+        pg.keyboard.press('Escape')
+        pg.wait_for_timeout(600)
         s = state(pg)
-        assert s['entry'], '详情弹层按一下返回应回到热门页（入口可见）'
-        assert not s['sheetOpen'], '详情弹层应已收起'
-        print('[3] 商店详情弹层语义无损：按一下返回热门页')
+        assert s['entry'], '商店再按一下应回到热门页（入口可见）'
+        assert not s['sheetOpen'], '回到热门后不应有弹层残留'
+        print('[3] 商店详情层级：详情 → 商店 → 热门，逐层退')
 
         # 仓库路由栈：仓库页签点头像进个人页（Route），Esc 一下退回
         pg.click('.tabbar button:has-text("仓库")')

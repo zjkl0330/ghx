@@ -3,6 +3,7 @@ import type { GitHubClient } from '../lib/api'
 import { findMyFork, forkHint, sortForks } from '../lib/forks'
 import type { Fork, Repo } from '../lib/types'
 import { Icon } from './icons'
+import { useKeptScroll, useKeptState } from './useKept'
 
 interface Props {
   repo: Repo
@@ -30,10 +31,16 @@ function relTime(iso: string): string {
 }
 
 export function ForksSheet(p: Props) {
-  const [forks, setForks] = useState<Fork[]>([])
-  const [loading, setLoading] = useState(false)
+  /*
+   * 列表按仓库留存：从复刻列表点进某个复刻、再退回来，先拿上次的列表顶住，
+   * 同时后台重拉一次。否则每次退回都清空重来，页面闪一下 skeleton，
+   * 滚到一半的位置也没了。key 带 full_name，换个仓库不会串到上一个的复刻。
+   */
+  const [forks, setForks] = useKeptState<Fork[]>(`forks:list:${p.repo.full_name}`, [])
+  const [loading, setLoading] = useState(forks.length === 0)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const scrollRef = useKeptScroll<HTMLDivElement>(`forks:scroll:${p.repo.full_name}`)
 
   const load = useCallback(async (fresh = false) => {
     if (!p.client) return
@@ -75,7 +82,7 @@ export function ForksSheet(p: Props) {
 
   return (
     <div className="mask" onClick={p.onClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+      <div className="sheet" ref={scrollRef} onClick={(e) => e.stopPropagation()}>
         <div className="grab" />
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
           <div style={{ minWidth: 0, flex: 1 }}>

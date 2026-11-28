@@ -140,14 +140,51 @@ Capacitor 7 + React 19 + TypeScript + Vite。没有 router、没有 markdown 库
 
 ### 1. 返回键（`backnav.ts`）
 
-优先级：键盘 → 口令面板 → 二级页面栈 `routeStack` → 弹层 → 多选 → 非首页 Tab → 首页两次确认退出。
-`resolveBack` 返回动作对象（`pop-route` / `sheet` / `exit-confirm`…），`App.applyBack` 执行。
+优先级：键盘 → 口令面板 → 页内弹层（`localBacks`）→ App 弹层（`sheet`）→ 二级页面栈 `routeStack` → 多选 → 非首页 Tab → 首页两次确认退出。
+`resolveBack` 返回动作对象（`pop-screen` / `sheet` / `exit`…），`App.applyBack` 执行。
 **新增页面必须同步改 `backnav.ts` + 补测试**，不能只在 UI 里加 `onBack`。
 
-两个容易漏的参数：
+两层「弹层」要分清：
 
-- `hasWorkflow`：运行详情是从工作流详情点进来的，返回要回工作流而不是整屏收起。
-- `subReturn`：自述/发行版/复刻面板既可从仓库详情弹层进、也可从仓库主页进，返回目标不同，由调用点分别传 `'detail'` / `'none'`。
+- **App 弹层**（`sheet` 状态）：详情、发行版、下载、密钥、备份… 由 `App` 渲染，进 `backnav` 的 `SheetName`。
+- **页内弹层**：长在某个页面里的层（星标文件夹、Issue 筛选、关注列表、文件操作面板、详情里的编辑表单、密钥闸门、恢复摘要）。
+  子组件用 `registerBack(fn)` 注册、返回的注销函数在 effect 清理时调用；`applyBack` 从**最后注册的开始问**（LIFO）。
+  不注册的话，按返回会把整页带走 —— 编辑到一半的字直接没了。
+
+弹层的来源参数（`BackState` 里的五个 return）：
+
+| 字段 | 谁用 | 语义 |
+|---|---|---|
+| `hasWorkflow` | run | 运行详情从工作流进来 → 回 workflow |
+| `mirrorReturn` | mirrors | 从更新弹层/设置进来 |
+| `subReturn` | releases / forks / readme | 从详情弹层(`detail`) 或仓库主页(`none`) 进来 |
+| `multiReturn` | multi | 从详情或复刻面板进来 |
+| `downloadReturn` | download | 从更新/发行版/详情/日志进来 |
+| `detailReturn` | detail | 从列表(`none`)/商店(`apkstore`)/复刻(`forks`) 进来 |
+
+**`detail` 是栈不是单值**：商店 → 详情 A → 复刻 → 详情 B 能同时存在两层，`detailStack` 每项记 `{repo, back}`；
+退一层弹一层，`to === 'none'` 才清整摞。单值会让 B 覆盖 A 的来源，两层互相指、来回鬼打墙。
+复刻面板另存 `forksRepo`，否则从复刻钻进详情后，退回面板会变成列「复刻的复刻」。
+
+### 退回不重来：`useKeptState` / `useKeptScroll`
+
+弹层是条件渲染的，关掉就卸载，`useState` 全没。但用户的预期是「回到刚才那页」，
+不是「重新进来一次」。所以面板里的**浏览态**（搜索词、平台筛选、上次列表、滚动位置）
+走 `src/ui/useKept.ts`，底层是 `src/lib/sheetstate.ts`：模块级 Map，只在本次会话有效，
+刷新页面就清空 —— 它不是配置，不该进 Preferences。
+
+```tsx
+const [q, setQ] = useKeptState('shop:q', '')          // 和 useState 同签名
+const scrollRef = useKeptScroll<HTMLDivElement>('shop:scroll')
+<div className="sheet" ref={scrollRef}>
+```
+
+- key 要能区分对象：复刻列表、Issue 筛选都带 `owner/repo`，否则换仓库会看到上一个的残留。
+- **别拿它存业务数据**（令牌、仓库列表这种有自己缓存层的），只存「翻到哪」。
+- 滚动恢复会逐帧追 12 次（内容异步铺开时高度不够，浏览器会把 `scrollTop` 夹到 0），
+  手指一碰（pointerdown / wheel / touchstart）立刻停手，不跟正在滑的人抢。
+- **卸载时记账要判 `el.isConnected`**：React 拆弹层时先改 DOM 再跑被动 effect 清理，
+  这时读到的 `scrollTop` 是 0，无条件写回会把位置抹平 —— 退回来永远在顶部。
 
 ### 2. 缓存（`cache.ts`）
 

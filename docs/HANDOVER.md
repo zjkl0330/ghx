@@ -159,7 +159,7 @@ JAVA_HOME=/opt/jdk-21.0.2 /opt/gradle-8.11.1/bin/gradle assembleDebug --no-daemo
 
 | 闸门 | 命令 | 结果 |
 |---|---|---|
-| 单元测试 | `npx vitest run` | **1568 通过 / 73 文件** |
+| 单元测试 | `npx vitest run` | **1581 通过 / 74 文件** |
 | 类型检查 | `npx tsc -b` | 通过 |
 | NPE 红线 | `scripts/check-npe-guards.py` | **9 条全过**（Context 先装、用处处判空、插件方法不外抛） |
 | 原生下载接线 | `scripts/check-download-native.py --apk …` | **77 条全过** |
@@ -177,8 +177,9 @@ JAVA_HOME=/opt/jdk-21.0.2 /opt/gradle-8.11.1/bin/gradle assembleDebug --no-daemo
 | 备份 / 恢复 | `GHX_TOKEN=… scripts/verify-backup.py` | 文件名 `ghx-backup-zjkl0330-20261128-1855.json`；空密码被拦；文件 1545 B 内无明文令牌；错密码拒绝；覆盖恢复后 `ghx.theme` 从 dark 变回 light，重载后仍登录 |
 | 主 / 副密钥 | `GHX_TOKEN=… scripts/verify-secrets.py` | 副密钥保存后直接显示明文；主密钥解锁前不可见；设查看密码后显示；重开面板又遮住；错密码拒绝、对密码再显示 |
 | 多账号隔离 | `GHX_TOKEN=… scripts/verify-multiaccount.py` | 主账号 44 仓库 / 39 星标；切到坏令牌账号后两页都为空且提示「令牌无效或已被吊销」；切回后数据恢复 |
+| 返回层级 | `scripts/verify-layerback.py` | 37 条全过：商店→详情→回商店；详情 A→复刻→详情 B→复刻→详情 A→商店；编辑态、Issue 筛选、密钥闸门都是「第一下只退内层」；退回后商店的搜索词与滚动位置、复刻列表、Issues 筛选条件都还在 |
 
-`scripts/` 共 **50 个**脚本，其中 `verify-*.py` **39 个**，覆盖归档、批量、复制、下载、下载历史、分片、字体、游客模式、Markdown、镜像恢复、通知、溢出、发版说明、测速、目录、翻译保活、链接、更新、返回键、星标文件夹、操作排序、下载面板几何、备份、主副密钥、多账号隔离等。
+`scripts/` 共 **51 个**脚本，其中 `verify-*.py` **40 个**，覆盖归档、批量、复制、下载、下载历史、分片、字体、游客模式、Markdown、镜像恢复、通知、溢出、发版说明、测速、目录、翻译保活、链接、更新、返回键、星标文件夹、操作排序、下载面板几何、备份、主副密钥、多账号隔离等。
 
 **诚实说明**：本批实际重跑的是单元测试、类型检查、构建、功能盘点、玻璃视觉，以及本批新增的六条脚本
 （backup / secrets / multiaccount / starfolders / actionorder / dlsheet）。回到底部、评论分页、
@@ -262,6 +263,31 @@ git -c http.version=HTTP/1.1 push gh main
 ```
 
 2026-11-22 用这条把 `main` 与 `v1.2.0` 都推上去了，CI 正常触发。若仍失败，再考虑降到 SSH 或走 API 兜底（§7.4）。
+
+2026-11-28 又遇到一次：连着两次 135 秒连不上（`Failed to connect ... port 443`、`GnuTLS recv error`），
+第三次带 `-c http.connectTimeout=20` 也一样。**但同一时刻 `ls-remote --tags` 是通的。**
+结论：别把这种失败当成「令牌坏了」或「仓库挂了」，直接重试——写进循环里跑：
+
+```bash
+for i in 1 2 3 4 5 6; do
+  git -c http.version=HTTP/1.1 push gh refs/tags/v1.2.3 && break
+  sleep 8
+done
+```
+
+这次第一次循环尝试就成功了。另外 `gh.zjkl0330.dpdns.org` 的 git 端点回
+`401 需要在浏览器中先完成一次授权`，**不适合自动化推送**，别拿它当兜底。
+
+### 7.1.1 `api.github.com`：Bearer 会 401，Basic 可用
+
+查 CI 状态时发现：
+
+| 写法 | 结果 |
+|---|---|
+| `-H "Authorization: Bearer <PAT>"` | `401 Bad credentials`（同一枚令牌，git push 却能过） |
+| `-u "x-access-token:<PAT>"` | `200`，一切正常 |
+
+需要读 `actions/runs`、`releases` 时用 Basic。匿名调 `api.github.com` 会撞共享出口 IP 的限流（`403 rate limit exceeded`），别用它判断仓库是否公开。
 
 ### 7.2 凭据不落盘
 
@@ -380,7 +406,7 @@ rm -f /tmp/askpass.sh    # 用完删掉
 |---|---|
 | 「`git push` 不可靠，一切走 `api.github.com`」 | 可用，只是要 `-c http.version=HTTP/1.1`；API 退回兜底 |
 | 「本地与远端 hash 必然分叉」 | 不再分叉，`main` 与远端同为 `c5b6b75` |
-| 「单测 1285」 | **1568** |
+| 「单测 1285」 | **1581** |
 | 「验证脚本 16 个」 | 50 个脚本，其中 `verify-*.py` 39 个 |
 | 「从会话记录 grep PAT」 | **禁止**，直接向用户要新的 |
 | 「原生逻辑 72 条」 | 89 条 |

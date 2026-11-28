@@ -12,6 +12,7 @@ import {
 import { compactNumber } from '../lib/format'
 import type { KV } from '../lib/storage'
 import { Icon } from './icons'
+import { useKeptScroll, useKeptState } from './useKept'
 
 /**
  * 商店卡片头像。逐条线路尝试：原图 → 公共代理改写 → 首字母兜底。
@@ -69,8 +70,14 @@ export function ApkStoreSheet(p: {
 }) {
   const [store, setStore] = useState<ApkStore | null>(peekApkStore())
   const [done, setDone] = useState(false)
-  const [q, setQ] = useState('')
-  const [plat, setPlat] = useState<ApkPlatform | 'all'>('all')
+  /*
+   * 搜索词、平台筛选、滚到哪都记在会话缓存里。
+   * 从商店点进某个应用、看完退回来，用户预期是「回到刚才那页」，
+   * 而不是筛好的条件全清空、还得重新滚下去找。
+   */
+  const [q, setQ] = useKeptState('shop:q', '')
+  const [plat, setPlat] = useKeptState<ApkPlatform | 'all'>('shop:plat', 'all')
+  const scrollRef = useKeptScroll<HTMLDivElement>('shop:scroll')
 
   useEffect(() => {
     let alive = true
@@ -108,7 +115,7 @@ export function ApkStoreSheet(p: {
 
   return (
     <div className="mask" onClick={p.onClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+      <div className="sheet" ref={scrollRef} onClick={(e) => e.stopPropagation()}>
         <div className="grab" />
         <div className="sheet-head">
           <div>

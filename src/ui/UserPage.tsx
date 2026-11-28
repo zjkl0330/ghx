@@ -69,6 +69,8 @@ export function UserPage(p: {
   onOpenGists: () => void
   /** 主页自述里的 GitHub 链接在 App 内打开 */
   onOpenRoute?: (r: Route) => void
+  /** 关注/粉丝列表开着时，返回键先收它，而不是退整个个人页 */
+  registerBack?: (fn: () => boolean) => () => void
   onToast: (s: string) => void
 }) {
   const [user, setUser] = useState<UserProfile | null>(null)
@@ -83,6 +85,14 @@ export function UserPage(p: {
   const [sort, setSort] = useState<UserRepoSort>('pushed')
   const [sourceOnly, setSourceOnly] = useState(false)
   const [followSheet, setFollowSheet] = useState<FollowKind | null>(null)
+
+  useEffect(() => {
+    if (!followSheet || !p.registerBack) return
+    return p.registerBack(() => {
+      setFollowSheet(null)
+      return true
+    })
+  }, [followSheet, p.registerBack])
 
   const isSelf = !!p.selfLogin && p.selfLogin.toLowerCase() === p.login.toLowerCase()
 

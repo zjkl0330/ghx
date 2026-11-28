@@ -53,6 +53,8 @@ export function RepoPage(p: {
   onOpenOwner?: () => void
   /** 开统一下载面板下载源码 ZIP；不传则退回旧的「探活后交给浏览器」 */
   onDownloadArchive?: (ref: string) => void
+  /** Issue / PR 页签里的筛选弹层要接返回键，透传给子页 */
+  registerBack?: (fn: () => boolean) => () => void
 }) {
   const [meta, setMeta] = useState<Repo | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -247,11 +249,27 @@ export function RepoPage(p: {
         )}
 
         {p.tab === 'issues' && (
-          <IssuesPage key={`issues-${p.reloadKey}`} client={p.client} owner={p.owner} repo={p.repo} me={p.me} onOpen={p.onOpenIssue} />
+          <IssuesPage
+            key={`issues-${p.reloadKey}`}
+            client={p.client}
+            owner={p.owner}
+            repo={p.repo}
+            me={p.me}
+            registerBack={p.registerBack}
+            onOpen={p.onOpenIssue}
+          />
         )}
 
         {p.tab === 'pulls' && (
-          <PullsPage key={`pulls-${p.reloadKey}`} client={p.client} owner={p.owner} repo={p.repo} me={p.me} onOpen={p.onOpenPull} />
+          <PullsPage
+            key={`pulls-${p.reloadKey}`}
+            client={p.client}
+            owner={p.owner}
+            repo={p.repo}
+            me={p.me}
+            registerBack={p.registerBack}
+            onOpen={p.onOpenPull}
+          />
         )}
       </div>
     </>

@@ -100,6 +100,8 @@ export function CodePage(p: {
   onToast: (s: string) => void
   /** 从搜索结果跳进来时带的关键词：文件加载完自动打开查找栏并定位第一处 */
   initialFind?: string
+  /** 文件操作面板 / 查找栏开着时，返回键先收它们，而不是退整个仓库页 */
+  registerBack?: (fn: () => boolean) => () => void
 }) {
   const [kind, setKind] = useState<'dir' | 'file' | 'binary' | 'image' | 'unknown'>('unknown')
   const [items, setItems] = useState<ContentItem[]>([])
@@ -113,6 +115,19 @@ export function CodePage(p: {
   const [query, setQuery] = useState('')
   const [hitIdx, setHitIdx] = useState(0)
   const hitLineRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if ((!sheetOpen && !findOpen) || !p.registerBack) return
+    return p.registerBack(() => {
+      // 操作面板压在查找栏上面，先收它
+      if (sheetOpen) {
+        setSheetOpen(false)
+        return true
+      }
+      setFindOpen(false)
+      return true
+    })
+  }, [sheetOpen, findOpen, p.registerBack])
 
   const lines = useMemo(() => (file ? withLineNumbers(file.text) : []), [file])
   const hits = useMemo(() => (findOpen ? findHits(lines.map((l) => l.text), query) : []), [findOpen, lines, query])
