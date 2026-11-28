@@ -8,6 +8,9 @@ import {
   loadHotEntry,
   loadHotPref,
   peekHot,
+  dropHotMore,
+  peekHotMore,
+  putHotMore,
   recallHotPref,
   rememberHotPref,
   saveHotEntry,
@@ -30,6 +33,13 @@ import {
   repoSearchQuery,
   type SearchSort,
 } from '../lib/search'
+import {
+  GUEST_LOG_ID,
+  clearSearchLog,
+  loadSearchLog,
+  peekSearchLog,
+  rememberSearch,
+} from '../lib/searchlog'
 import { snapshotAge } from '../lib/snapshot'
 import type { KV } from '../lib/storage'
 import type { Repo } from '../lib/types'
@@ -61,6 +71,23 @@ function relTime(iso: string | undefined): string {
   if (days < 30) return `${days} 天前`
   if (days < 365) return `${Math.floor(days / 30)} 个月前`
   return `${Math.floor(days / 365)} 年前`
+}
+
+/**
+ * GitHub search 只放行前 1000 条（page × per_page ≤ 1000），再往后直接 422。
+ * 30 条一页，第 33 页正好用满 —— 到这里就收手，别去撞那个错。
+ */
+const SEARCH_FLOOR = 1000
+
+/**
+ * 追加下一页时按 id 去重。
+ *
+ * GitHub search 的排序在翻页之间可能抖动（两次请求之间榜单重算），
+ * 同一个仓库有机会落在相邻两页里 —— 不去重的话列表会出现重复行。
+ */
+function mergeUnique(current: Repo[], more: Repo[]): Repo[] {
+  const seen = new Set(current.map((r) => r.id))
+  return [...current, ...more.filter((r) => !seen.has(r.id))]
 }
 
 /** 首屏骨架。有缓存时根本走不到这里，只有第一次点某个组合才看得到 */
@@ -122,6 +149,20 @@ export function HotPage(p: Props) {
   const seq = useRef(0)
   const lastToken = useRef(p.tokenId)
 
+  /** 当前已拉到第几页（搜索与热门都用 30 条一页的同一套） */
+  const [page, setPage] = useState(1)
+  /** 后面还有没有：满页就当作有，不够一页说明见底 */
+  const [hasMore, setHasMore] = useState(false)
+  const [moreLoading, setMoreLoading] = useState(false)
+  const [moreError, setMoreError] = useState<string | null>(null)
+  /** loadMore 需要当前列表做合并，事件回调里拿不到最新的 state */
+  const reposRef = useRef(repos)
+  reposRef.current = repos
+  /** 最近搜过的词，按账号分开存 */
+  const [log, setLog] = useState<string[]>(() => (p.tokenId ? peekSearchLog(p.tokenId) ?? [] : []))
+  /** 搜索框聚焦且为空时展开历史；直接用焦点判断，不做额外的开合按钮 */
+  const [logOpen, setLogOpen] = useState(false)
+
   /** APK 商店目录（komi-store 精选）。只决定入口显隐，内容在弹层里 */
   const [store, setStore] = useState<ApkStore | null>(null)
   const [storeDone, setStoreDone] = useState(false)
@@ -142,7 +183,8 @@ export function HotPage(p: Props) {
   const storeOk = storeDone && store !== null
 
   // 热门列表基本都是英文简介，逐行机翻后读起来快很多；只翻当前这一页可见的几十行
-  const descItems = useMemo(() => pickDescItems(repos, 30), [repos])
+  // 加载更多之后新追加的那批也要翻，否则一半中文一半英文；批量接口一次 60 条
+  const descItems = useMemo(() => pickDescItems(repos, 60), [repos])
   const descZh = useDescTranslation(descItems, p.descOpts)
 
   /** 换组合时先把那一份缓存贴上来：点下去就换，不等网络 */
@@ -155,14 +197,27 @@ export function HotPage(p: Props) {
         setAt(null)
         setError(null)
         setLoading(true)
+        setPage(1)
+        setMoreError(null)
         return
       }
       const entry = peekHot(p.tokenId, nextRange, nextLang)
-      setRepos(entry?.repos ?? [])
-      setTotal(entry?.repos.length ?? 0)
+      const more = peekHotMore(p.tokenId, nextRange, nextLang)
+      const list = entry?.repos ?? []
+      const list2 = more ? mergeUnique(list, more.repos) : list
+      setRepos(list2)
+      setTotal(list2.length)
       setAt(entry?.at ?? null)
       setError(null)
       setLoading(entry === null)
+      /*
+       * 分页必须跟着换：缓存里只有第一页，翻过的页在 more 里另存。
+       * 不重置的话，上一个组合已经翻到底（hasMore=false），切过来就再也点不出
+       * 「加载更多」—— 列表停在 30 条，用户以为榜单就这么点。
+       */
+      setPage(more?.page ?? 1)
+      setHasMore(more ? more.hasMore : list.length === HOT_PAGE_SIZE)
+      setMoreError(null)
     },
     [p.tokenId, searchMode],
   )
@@ -210,6 +265,9 @@ export function HotPage(p: Props) {
       setTotal(0)
       setAt(null)
       setStarred(new Set())
+      setLog([])
+      setHasMore(false)
+      setPage(1)
       return
     }
     if (changed) {
@@ -228,11 +286,17 @@ export function HotPage(p: Props) {
       setBusy(null)
       setQuery('')
       setError(null)
+      setHasMore(false)
+      setPage(1)
+      setMoreError(null)
+      setLog(peekSearchLog(id) ?? [])
       seq.current += 1
     }
 
     let alive = true
     void (async () => {
+      const saved = await loadSearchLog(p.kv, id)
+      if (alive && saved.length > 0) setLog(saved)
       const pref = recallHotPref(id) ?? (await loadHotPref(p.kv, id))
       if (!alive || !pref) return
       const entry = await loadHotEntry(p.kv, id, pref.range, pref.lang)
@@ -265,12 +329,20 @@ export function HotPage(p: Props) {
 
       const cached = searchMode ? null : peekHot(p.tokenId, range, lang)
       const fresh = opts.fresh === true
+      // 刷新等于重来：上一轮翻出来的页属于旧榜单，不能挂到新榜后面
+      if (fresh && !searchMode) dropHotMore(p.tokenId, range, lang)
       if (cached && !fresh) {
-        // 先把本地那份贴上来，列表立刻有内容
-        setRepos(cached.repos)
-        setTotal(cached.repos.length)
+        // 先把本地那份贴上来，列表立刻有内容；这一组之前翻过的页一并接上
+        const more = searchMode ? null : peekHotMore(p.tokenId, range, lang)
+        const list = more ? mergeUnique(cached.repos, more.repos) : cached.repos
+        setRepos(list)
+        setTotal(list.length)
         setAt(cached.at)
         setLoading(false)
+        // 缓存里只有第一页，后面还有没有得等真请求回来才知道，先按满页猜
+        setPage(more?.page ?? 1)
+        setHasMore(more ? more.hasMore : cached.repos.length === HOT_PAGE_SIZE)
+        setMoreError(null)
         // 足够新就到此为止：热门榜十分钟内不会变出第二副样子，省一次往返与配额
         if (Date.now() - cached.at < HOT_FRESH) {
           setRefreshing(false)
@@ -289,20 +361,32 @@ export function HotPage(p: Props) {
           })
           if (seq.current !== mine) return
           const ranked = rankHot(data)
-          setRepos(ranked)
-          setTotal(ranked.length)
+          // 这一组之前翻过的页接在首页后面，切页签回来不会退回 30 条
+          const more = peekHotMore(p.tokenId, range, lang)
+          const merged = more ? mergeUnique(ranked, more.repos) : ranked
+          setRepos(merged)
+          setTotal(merged.length)
           setAt(Date.now())
+          setPage(more?.page ?? 1)
+          setHasMore(more ? more.hasMore : data.length === HOT_PAGE_SIZE)
+          setMoreError(null)
+          // 快照只存第一页：追加的那部分是浏览现场，不写设备存储
           if (p.tokenId) void saveHotEntry(p.kv, p.tokenId, range, lang, ranked)
         } else {
           const q = repoSearchQuery(query, { language: lang })
           const { data, total: count } = await client.searchRepos(q, {
             sort,
             perPage: HOT_PAGE_SIZE,
+            page: 1,
             fresh,
           })
           if (seq.current !== mine) return
           setRepos(data)
           setTotal(count)
+          setPage(1)
+          // 满页、没到 total_count、也没到 search 的 1000 条硬上限，才认为后面还有
+          setHasMore(data.length === HOT_PAGE_SIZE && data.length < count && count > HOT_PAGE_SIZE)
+          setMoreError(null)
         }
       } catch (err) {
         if (seq.current !== mine) return
@@ -315,6 +399,82 @@ export function HotPage(p: Props) {
       }
     },
     [p.client, p.kv, p.tokenId, range, lang, query, sort, searchMode],
+  )
+
+  /**
+   * 追加下一页。热门与搜索都按 30 条一页翻。
+   *
+   * 第二页之后的条目不在整表里重排：已看过的位置每点一次就跳一次，
+   * 比「跨页的日均涨星略不单调」更难受。每页内部仍按日均涨星排。
+   */
+  const loadMore = useCallback(async () => {
+    const client = p.client
+    if (!client || moreLoading || !hasMore) return
+    const mine = seq.current
+    const next = page + 1
+    setMoreLoading(true)
+    setMoreError(null)
+    try {
+      if (!searchMode) {
+        const { data } = await client.searchRepos(trendingQuery(range, lang), {
+          perPage: HOT_PAGE_SIZE,
+          page: next,
+        })
+        if (seq.current !== mine) return
+        const nextHasMore = data.length === HOT_PAGE_SIZE && next * HOT_PAGE_SIZE < SEARCH_FLOOR
+        const merged = mergeUnique(reposRef.current, rankHot(data))
+        setRepos(merged)
+        setHasMore(nextHasMore)
+        // 把「第 2 页起」的现场存进内存：切页签回来、或切走再切回这一组时贴回原位
+        putHotMore(p.tokenId, range, lang, {
+          repos: merged.slice(HOT_PAGE_SIZE),
+          hasMore: nextHasMore,
+          page: next,
+        })
+      } else {
+        const { data, total: count } = await client.searchRepos(
+          repoSearchQuery(query, { language: lang }),
+          { sort, perPage: HOT_PAGE_SIZE, page: next },
+        )
+        if (seq.current !== mine) return
+        setRepos((prev) => mergeUnique(prev, data))
+        setTotal(count)
+        setHasMore(
+          data.length === HOT_PAGE_SIZE &&
+            data.length < count &&
+            next * HOT_PAGE_SIZE < SEARCH_FLOOR,
+        )
+      }
+      setPage(next)
+    } catch (err) {
+      if (seq.current !== mine) return
+      setMoreError((err as Error).message)
+    } finally {
+      // 无条件复位：中途换号 / 换词时 seq 已经变了，但按钮不能一直转
+      setMoreLoading(false)
+    }
+  }, [p.client, moreLoading, hasMore, page, searchMode, range, lang, query, sort])
+
+  /**
+   * 记一条搜索记录。只在「按键回车」和「从结果里点开仓库」时调用 ——
+   * 边打边搜会把 l / lo / loc 全记一遍，八条记录瞬间被同一个词的前缀占满。
+   */
+  const recordQuery = useCallback(
+    async (kw: string) => {
+      if (!hasKeyword(kw)) return
+      const next = await rememberSearch(p.kv, p.tokenId ?? GUEST_LOG_ID, kw)
+      setLog(next)
+    },
+    [p.kv, p.tokenId],
+  )
+
+  const applyLog = useCallback(
+    (kw: string) => {
+      setLogOpen(false)
+      setQuery(kw)
+      void recordQuery(kw)
+    },
+    [recordQuery],
   )
 
   // 搜索框边打边搜，别的条件变化立即重查
@@ -378,7 +538,7 @@ export function HotPage(p: Props) {
   const subtitle = searchMode
     ? loading
       ? '正在搜索…'
-      : `找到 ${total} 个仓库${total > 30 ? ' · 显示前 30 个' : ''}`
+      : `找到 ${total} 个仓库${total > repos.length ? ` · 已加载 ${repos.length} 个` : ''}`
     : refreshing
       ? '正在更新…'
       : at
@@ -408,6 +568,15 @@ export function HotPage(p: Props) {
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          onFocus={() => setLogOpen(true)}
+          onBlur={() => setLogOpen(false)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              // 收起键盘与历史面板；结果由下面那个防抖 effect 出，不重复发请求
+              e.currentTarget.blur()
+              void recordQuery(query)
+            }
+          }}
           placeholder="搜索 GitHub 仓库，支持 topic: / user: 等限定符"
           autoCapitalize="off"
           autoCorrect="off"
@@ -420,6 +589,38 @@ export function HotPage(p: Props) {
           </button>
         )}
       </div>
+
+      {logOpen && !query && log.length > 0 && (
+        <div className="search-log">
+          <div className="search-log-head">
+            <span>最近搜索</span>
+            <button
+              className="linkbtn"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                void clearSearchLog(p.kv, p.tokenId ?? GUEST_LOG_ID)
+                setLog([])
+                setLogOpen(false)
+              }}
+            >
+              清空
+            </button>
+          </div>
+          <div className="chips" style={{ padding: '2px 16px 0' }}>
+            {log.map((kw) => (
+              // preventDefault 防住「按下就失焦、面板先没了、click 落空」这条老路
+              <button
+                key={kw}
+                className="chip"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => applyLog(kw)}
+              >
+                {kw}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {searchMode ? (
         <div className="seg" style={{ margin: '10px 16px 0' }}>
@@ -501,7 +702,14 @@ export function HotPage(p: Props) {
                   ) : (
                     <span className={`hot-rank${i < 3 ? ' top' : ''}`}>{i + 1}</span>
                   )}
-                  <button className="row-hit" onClick={() => p.onOpenRepo(r)}>
+                  <button
+                    className="row-hit"
+                    onClick={() => {
+                      p.onOpenRepo(r)
+                      // 点开了说明这次搜到了想要的东西，值得记
+                      if (searchMode) void recordQuery(query)
+                    }}
+                  >
                     <span className="row-l1">
                       <span className="row-owner">{r.owner}/</span>
                       <span className="row-name">{r.name}</span>
@@ -543,6 +751,26 @@ export function HotPage(p: Props) {
             })}
           </div>
         )}
+        {repos.length > 0 && hasMore && (
+          <button
+            className="btn ghost block"
+            style={{ margin: '4px 16px 0' }}
+            onClick={() => void loadMore()}
+            disabled={moreLoading}
+          >
+            {moreLoading
+              ? '加载中…'
+              : moreError
+                ? '加载失败，点此重试'
+                : `加载更多（已有 ${repos.length} 个）`}
+          </button>
+        )}
+        {repos.length > 0 && !hasMore && repos.length > HOT_PAGE_SIZE && (
+          <div className="hint" style={{ textAlign: 'center', margin: '12px 0 0' }}>
+            {searchMode ? `已是全部 ${repos.length} 个` : `已经到底，共 ${repos.length} 个`}
+          </div>
+        )}
+
         <div style={{ height: 16 }} />
       </div>
     </>

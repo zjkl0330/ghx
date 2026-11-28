@@ -2721,6 +2721,20 @@ h1.title {
   white-space: nowrap;
 }
 
+/* 搜索框聚焦时展开的「最近搜索」，用 chips 横排，不额外占一屏 */
+.search-log {
+  margin-top: 6px;
+}
+
+.search-log-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0 16px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
 .chip.on {
   background: var(--blue-soft);
   border-color: var(--blue-line-soft);

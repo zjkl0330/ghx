@@ -225,6 +225,68 @@ export function putHot(
 export function clearHotMemory(): void {
   memory.clear()
   prefMemory.clear()
+  moreMemory.clear()
+}
+
+/* -------------------- 翻页追加（只在内存，不落盘） -------------------- */
+
+/**
+ * 「加载更多」翻出来的那部分。
+ *
+ * 榜单快照只留第一页 30 条（设备存储是有限的，也不该拿它当浏览历史），
+ * 但用户翻到第 3 页、切去仓库页看一眼再回来时，期望还在第 3 页 ——
+ * 热门页签是条件渲染的，切走就卸载，组件状态全没，所以这份现场要放在模块级。
+ * 只存内存：它不属于榜单本体，刷新或冷启动就该回第一页。
+ */
+export interface HotMore {
+  /** 第 2 页往后的条目（不含第一页，避免和快照重复） */
+  repos: Repo[]
+  /** 上次翻到这儿还有没有下一页 */
+  hasMore: boolean
+  /** 下次从第几页接着翻 */
+  page: number
+}
+
+const moreMemory = new Map<string, HotMore>()
+
+export function peekHotMore(
+  tokenId: string | null,
+  range: TrendingRange,
+  lang: string | null,
+): HotMore | null {
+  if (!tokenId) return null
+  return moreMemory.get(memKey(tokenId, range, lang)) ?? null
+}
+
+export function putHotMore(
+  tokenId: string | null,
+  range: TrendingRange,
+  lang: string | null,
+  more: HotMore,
+): void {
+  if (!tokenId) return
+  moreMemory.set(memKey(tokenId, range, lang), more)
+}
+
+/** 丢掉某一组的翻页现场（手动刷新时用：旧榜单的第 2 页不该挂在新榜后面） */
+export function dropHotMore(
+  tokenId: string | null,
+  range: TrendingRange,
+  lang: string | null,
+): void {
+  if (!tokenId) return
+  moreMemory.delete(memKey(tokenId, range, lang))
+}
+
+/** 换号 / 登出：另一个账号不该看到上一个翻到哪 */
+export function clearHotMore(tokenId?: string): void {
+  if (!tokenId) {
+    moreMemory.clear()
+    return
+  }
+  for (const k of [...moreMemory.keys()]) {
+    if (k.startsWith(`${tokenId}::`)) moreMemory.delete(k)
+  }
 }
 
 /* ------------------------------ L1 设备存储 ----------------------------- */

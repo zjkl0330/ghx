@@ -186,6 +186,23 @@ const scrollRef = useKeptScroll<HTMLDivElement>('shop:scroll')
 - **卸载时记账要判 `el.isConnected`**：React 拆弹层时先改 DOM 再跑被动 effect 清理，
   这时读到的 `scrollTop` 是 0，无条件写回会把位置抹平 —— 退回来永远在顶部。
 
+### 热门翻页与搜索记录
+
+热门页签是条件渲染的（`tab === 'hot' && <HotPage/>`），切页签就卸载，
+所以「翻到第几页」不能只放组件 state。
+
+- **榜单快照只存第一页 30 条**（`hotCache` 的 L0/L1），追加页存 `moreMemory`（`peekHotMore` / `putHotMore`），
+  只放内存、不落盘 —— 它属于「这一轮翻到哪」的浏览现场，不是榜单本体。
+- **手动刷新（`fresh`）要先 `dropHotMore`**，否则旧榜单的第 2 页会挂到新榜后面。
+- **`applyCached`（切时间段/语言）必须同步换 `page` / `hasMore`**：缓存里只有第一页，
+  不换的话从「已翻到底」的组合切过来会永久失去「加载更多」。
+- **跨页不整体重排**：每页内部按日均涨星排，追加时不再全表排序。
+  已看过的位置每点一次跳一次，比跨页略不单调更难受。
+- **搜索的翻页有硬上限**：GitHub 只放行前 1000 条（`page × per_page ≤ 1000`），
+  到顶就 `hasMore=false`，别去撞 422。
+- **搜索记录只记有效的那一下**：回车、或从结果里点开仓库。边打边搜会把
+  `l` / `lo` / `loc` 全记一遍。按 `tokenId` 分开存（`src/lib/searchlog.ts`），多账号不共享。
+
 ### 2. 缓存（`cache.ts`）
 
 GET 默认缓存，TTL 按路径：搜索 5min、`/user/repos` 60s、actions/runs 15s、其他 `/repos/*` 60s。
