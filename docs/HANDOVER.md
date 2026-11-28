@@ -155,11 +155,11 @@ JAVA_HOME=/opt/jdk-21.0.2 /opt/gradle-8.11.1/bin/gradle assembleDebug --no-daemo
 
 ---
 
-## 5. 验收闸门（2026-11-28 在本批代码上重跑的结果）
+## 5. 验收闸门（2026-11-29 在本批代码上重跑的结果）
 
 | 闸门 | 命令 | 结果 |
 |---|---|---|
-| 单元测试 | `npx vitest run` | **1595 通过 / 75 文件** |
+| 单元测试 | `npx vitest run` | **1604 通过 / 75 文件** |
 | 类型检查 | `npx tsc -b` | 通过 |
 | NPE 红线 | `scripts/check-npe-guards.py` | **9 条全过**（Context 先装、用处处判空、插件方法不外抛） |
 | 原生下载接线 | `scripts/check-download-native.py --apk …` | **77 条全过** |
@@ -179,11 +179,12 @@ JAVA_HOME=/opt/jdk-21.0.2 /opt/gradle-8.11.1/bin/gradle assembleDebug --no-daemo
 | 多账号隔离 | `GHX_TOKEN=… scripts/verify-multiaccount.py` | 主账号 44 仓库 / 39 星标；切到坏令牌账号后两页都为空且提示「令牌无效或已被吊销」；切回后数据恢复 |
 | 热门翻页与搜索记录 | `scripts/verify-hotmore.py` | 22 条全过：30→60→90→95 逐页追加、切页签回来仍是 90 条、到底后按钮消失、回车记一条、逐字输入不记、点历史项重搜、清空 |
 | 返回层级 | `scripts/verify-layerback.py` | 37 条全过：商店→详情→回商店；详情 A→复刻→详情 B→复刻→详情 A→商店；编辑态、Issue 筛选、密钥闸门都是「第一下只退内层」；退回后商店的搜索词与滚动位置、复刻列表、Issues 筛选条件都还在 |
+| 现场恢复落点 | `scripts/verify-restore.py` | 8 条全过：进「我的」→ 切走 → 切回，落在仓库列表；落盘 `routeStack` 无 profile/settings/tokens/audit；老存档（含 profile）重载也不撞回；仓库现场仍恢复。反向验证过：`restorableStack` 改回恒等后「切回主账号」必挂 |
 
-`scripts/` 共 **52 个**脚本，其中 `verify-*.py` **41 个**，覆盖归档、批量、复制、下载、下载历史、分片、字体、游客模式、Markdown、镜像恢复、通知、溢出、发版说明、测速、目录、翻译保活、链接、更新、返回键、星标文件夹、操作排序、下载面板几何、备份、主副密钥、多账号隔离等。
+`scripts/` 共 **53 个**脚本，其中 `verify-*.py` **42 个**，覆盖归档、批量、复制、下载、下载历史、分片、字体、游客模式、Markdown、镜像恢复、通知、溢出、发版说明、测速、目录、翻译保活、链接、更新、返回键、星标文件夹、操作排序、下载面板几何、备份、主副密钥、多账号隔离等。
 
-**诚实说明**：本批实际重跑的是单元测试、类型检查、构建、功能盘点、玻璃视觉，以及本批新增的六条脚本
-（backup / secrets / multiaccount / starfolders / actionorder / dlsheet）。回到底部、评论分页、
+**诚实说明**：本批（v1.3.1）实际重跑的是单元测试、类型检查、构建、功能盘点（77/77）、
+返回层级（37/37）、账号偏好、现场恢复（8/8）。回到底部、评论分页、
 私有图片等更早验过的条目**这次没有复跑**；`verify-*.py` 里其余脚本更早通过，改动碰到对应模块时再跑，
 不要因为「历史全绿」就跳过。`scripts/repro-upgrade.py` 是复现升级场景的一次性脚本，不是闸门。
 

@@ -8,7 +8,7 @@
  */
 
 import type { RepoFilterVisibility } from './repos'
-import type { Route } from './routes'
+import { restorableStack, type Route } from './routes'
 import type { RepoSort } from './sort'
 import type { Repo } from './types'
 
@@ -45,13 +45,21 @@ export function emptyWorkspace(sort: RepoSort): Workspace {
  * 存一份现场。同一账号再存就是覆盖，别的账号不受影响。
  * 存副本（浅拷贝）而不是引用：外面那份 state 还在被 React 改，直接把对象塞进表里
  * 会让下次读出来的「历史现场」跟着变。
+ *
+ * 路由栈在这里就裁掉「我的/设置/令牌/审计」那段：切号或重启时该回到仓库列表，
+ * 而不是把上次停留的配置页也复刻出来。
  */
 export function saveWorkspace(table: WorkspaceTable, id: string, ws: Workspace): WorkspaceTable {
   if (!id) return table
   // 数组字段要各复制一份：`{...ws}` 只拷引用，外面继续 push 会把「历史现场」也改掉
   return {
     ...table,
-    [id]: { ...ws, routeStack: [...ws.routeStack], repos: [...ws.repos], pins: [...ws.pins] },
+    [id]: {
+      ...ws,
+      routeStack: restorableStack(ws.routeStack),
+      repos: [...ws.repos],
+      pins: [...ws.pins],
+    },
   }
 }
 

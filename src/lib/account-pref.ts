@@ -13,7 +13,7 @@
  */
 
 import type { RepoFilterVisibility } from './repos'
-import type { Route } from './routes'
+import { restorableStack, type Route } from './routes'
 import type { RepoSort } from './sort'
 import { normalizeSort } from './sort'
 import type { KV } from './storage'
@@ -146,7 +146,8 @@ function visibilityOf(v: unknown): RepoFilterVisibility {
 /** 存：只留白名单字段，免得把界面态（选中、加载中）也写进去 */
 export function encodeWorkspace(ws: Workspace): string {
   const slim = {
-    routeStack: ws.routeStack.slice(-MAX_ROUTES),
+    // 配置页（我的/设置/令牌/审计）不算「看到哪儿了」，落盘前就裁掉
+    routeStack: restorableStack(ws.routeStack).slice(-MAX_ROUTES),
     repos: ws.repos.slice(0, MAX_REPOS),
     snapshotAt: ws.snapshotAt,
     query: ws.query.slice(0, 120),
@@ -172,7 +173,10 @@ export function decodeWorkspace(raw: string | null | undefined): Workspace | nul
   }
   if (!o || typeof o !== 'object') return null
 
-  const routeStack = Array.isArray(o.routeStack) ? o.routeStack.filter(isRoute).slice(-MAX_ROUTES) : []
+  // 旧版本把「我的」也存进了栈里：读回来先裁一遍，别让升级后第一屏还是配置页
+  const routeStack = Array.isArray(o.routeStack)
+    ? restorableStack(o.routeStack.filter(isRoute)).slice(-MAX_ROUTES)
+    : []
   const repos = Array.isArray(o.repos) ? o.repos.filter(isRepo).slice(0, MAX_REPOS) : []
   const pins = Array.isArray(o.pins)
     ? (o.pins as unknown[]).filter((x): x is string => typeof x === 'string').slice(0, MAX_PINS)

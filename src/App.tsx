@@ -71,7 +71,15 @@ import {
   type BatchPlanItem,
   type RepoFilterVisibility,
 } from './lib/repos'
-import { popRoute, pushRoute, replaceTop, repoOf, routeKey, type Route } from './lib/routes'
+import {
+  popRoute,
+  pushRoute,
+  replaceTop,
+  repoOf,
+  restorableStack,
+  routeKey,
+  type Route,
+} from './lib/routes'
 import { listBranches } from './lib/refs'
 import { findPrTemplate, listIssueTemplates, type IssueTemplate } from './lib/templates'
 import { createIssue } from './lib/issues'
@@ -1158,7 +1166,10 @@ export default function App() {
       // 从磁盘捞回来的填进内存表，后面切走时才有东西可存
       if (!cached && fromDisk) wsRef.current = saveWorkspace(wsRef.current, id, fromDisk)
       // 关掉「保留现场」就每次都回首页，只保留列表与筛选（不保留栈）
-      setRouteStack(saved && acctPrefRef.current.keepWorkspace ? saved.routeStack : [])
+      // 恢复时再裁一次配置页：旧存档里可能还躺着「我的/设置」，升级后别一开就撞上
+      setRouteStack(
+        saved && acctPrefRef.current.keepWorkspace ? restorableStack(saved.routeStack) : [],
+      )
       setQuery(saved?.query ?? '')
       setVisibility(saved?.visibility ?? 'all')
       setSort(saved?.sort ?? DEFAULT_SORT)

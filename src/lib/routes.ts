@@ -70,6 +70,32 @@ export function replaceTop(stack: Route[], next: Route): Route[] {
   return [...stack.slice(0, -1), next]
 }
 
+/**
+ * 面板类路由：「我的」以及它下面的设置、令牌、审计。
+ *
+ * 这些都是配置入口，不是内容。恢复现场时落在这里，等于一打开 App 就停在
+ * 「我的」页，仓库列表反而看不见 —— 现场该记的是「上次看到哪个仓库、哪个
+ * 文件」，不是「上次在设置里改了什么」。
+ */
+const PANEL_KINDS: ReadonlySet<Route['kind']> = new Set<Route['kind']>([
+  'profile',
+  'settings',
+  'tokens',
+  'audit',
+])
+
+/**
+ * 把路由栈裁成「值得恢复」的那一段：从第一个面板类路由起，连同它上面压着的
+ * 子页一起丢掉。剩下的才是内容页；裁完为空就回主界面（仓库列表）。
+ *
+ * 例：[profile, tokens] → []；[repo, code] → 原样；[repo, code, profile] → [repo, code]。
+ */
+export function restorableStack(stack: Route[]): Route[] {
+  const cut = stack.findIndex((r) => PANEL_KINDS.has(r.kind))
+  // 一律返回新数组：调用方会把它塞进现场表，共享引用会让「历史现场」跟着外面变
+  return cut === -1 ? stack.slice() : stack.slice(0, cut)
+}
+
 /** 稳定且可比较的键，用于 React key 与「同路由去重」 */
 export function routeKey(r: Route): string {
   switch (r.kind) {

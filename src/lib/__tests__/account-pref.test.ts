@@ -135,9 +135,25 @@ describe('每账号现场：编解码', () => {
   })
 
   it('只有路由没有列表也算有效现场', () => {
-    const ws = decodeWorkspace(JSON.stringify({ routeStack: [{ kind: 'profile' }] }))!
+    const ws = decodeWorkspace(JSON.stringify({ routeStack: [{ kind: 'user', login: 'me' }] }))!
     expect(ws.routeStack).toHaveLength(1)
     expect(ws.repos).toHaveLength(0)
+  })
+
+  it('旧存档停在「我的」也不恢复：读回来是空栈，不是个人页', () => {
+    const ws = decodeWorkspace(
+      JSON.stringify({ routeStack: [{ kind: 'profile' }, { kind: 'tokens' }], repos: [repo('x')] }),
+    )!
+    expect(ws.routeStack).toHaveLength(0)
+    expect(ws.repos).toHaveLength(1)
+  })
+
+  it('写盘时就把配置页裁掉，下次读出来不会撞回「我的」', () => {
+    const raw = encodeWorkspace({
+      ...emptyWorkspace('pushed'),
+      routeStack: [{ kind: 'profile' }, { kind: 'settings' }],
+    })
+    expect(JSON.parse(raw).routeStack).toEqual([])
   })
 })
 

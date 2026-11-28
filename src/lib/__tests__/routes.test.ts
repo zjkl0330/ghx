@@ -4,6 +4,7 @@ import {
   pushRoute,
   replaceTop,
   repoOf,
+  restorableStack,
   routeKey,
   routeLabel,
   withRepoTab,
@@ -134,5 +135,41 @@ describe('Gist 与限定搜索', () => {
   it('Gist 路由不算仓库路由（避免误当成仓库去请求）', () => {
     expect(repoOf({ kind: 'gists' })).toBe(null)
     expect(repoOf({ kind: 'gist', id: 'x' })).toBe(null)
+  })
+})
+
+describe('恢复现场时裁掉配置页', () => {
+  it('停在「我的」不恢复，回主界面', () => {
+    expect(restorableStack([{ kind: 'profile' }])).toEqual([])
+  })
+
+  it('「我的」下面压的设置/令牌也一起丢掉', () => {
+    const stack: Route[] = [{ kind: 'profile' }, { kind: 'tokens' }, { kind: 'settings' }]
+    expect(restorableStack(stack)).toEqual([])
+  })
+
+  it('内容页原样保留，只截到配置页之前', () => {
+    const stack: Route[] = [{ kind: 'repo', owner: 'a', repo: 'b' }]
+    expect(restorableStack(stack)).toEqual(stack)
+    const mixed: Route[] = [
+      { kind: 'repo', owner: 'a', repo: 'b' },
+      { kind: 'code', owner: 'a', repo: 'b', path: 'src' },
+      { kind: 'profile' },
+      { kind: 'audit' },
+    ]
+    expect(restorableStack(mixed)).toHaveLength(2)
+    expect(restorableStack(mixed)[1].kind).toBe('code')
+  })
+
+  it('返回的是新数组，改它不污染现场', () => {
+    const stack: Route[] = [{ kind: 'repo', owner: 'a', repo: 'b' }]
+    const out = restorableStack(stack)
+    expect(out).not.toBe(stack)
+    out.length = 0
+    expect(stack).toHaveLength(1)
+  })
+
+  it('空栈还是空栈', () => {
+    expect(restorableStack([])).toEqual([])
   })
 })

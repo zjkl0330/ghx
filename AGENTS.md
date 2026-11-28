@@ -203,6 +203,18 @@ const scrollRef = useKeptScroll<HTMLDivElement>('shop:scroll')
 - **搜索记录只记有效的那一下**：回车、或从结果里点开仓库。边打边搜会把
   `l` / `lo` / `loc` 全记一遍。按 `tokenId` 分开存（`src/lib/searchlog.ts`），多账号不共享。
 
+### 恢复现场：配置页不算「上次看到哪儿」
+
+`profile` / `settings` / `tokens` / `audit` 是配置入口，不是内容。把它们也恢复，
+用户切回账号第一眼就是「我的」页，仓库列表反而要再退一层（v1.3.0 的实际反馈）。
+
+- `restorableStack()`（`lib/routes.ts`）以第一个配置页为截断点，连同压在它上面的子页一起丢掉；
+  裁完为空就回主界面（仓库列表）。内容是照常恢复的：repo / code / issue / pull / notifications。
+- **四个入口都要过**：`saveWorkspace`（内存表）、`encodeWorkspace`（落盘）、
+  `decodeWorkspace`（读盘，兜住旧存档）、`App.activate`（切号恢复）。只改一处会从别的路径漏回来。
+- 回归：`scripts/verify-restore.py`（8 条）。改这块要顺带做反向验证 ——
+  把 `restorableStack` 改回恒等，脚本必须在「切回主账号」一项挂掉。
+
 ### 2. 缓存（`cache.ts`）
 
 GET 默认缓存，TTL 按路径：搜索 5min、`/user/repos` 60s、actions/runs 15s、其他 `/repos/*` 60s。

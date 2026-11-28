@@ -81,6 +81,24 @@ describe('保存与恢复', () => {
     const table = saveWorkspace({}, '', ws())
     expect(Object.keys(table)).toHaveLength(0)
   })
+
+  it('存现场时裁掉「我的/设置」，切回来先看见仓库列表', () => {
+    const table = saveWorkspace(
+      {},
+      'a1',
+      ws({ routeStack: [{ kind: 'profile' }, { kind: 'settings' }] }),
+    )
+    expect(restoreWorkspace(table, 'a1')?.routeStack).toEqual([])
+  })
+
+  it('仓库页照常保留（裁的是配置页，不是所有页面）', () => {
+    const stack = [
+      { kind: 'repo' as const, owner: 'a', repo: 'b' },
+      { kind: 'code' as const, owner: 'a', repo: 'b', path: 'src' },
+    ]
+    const table = saveWorkspace({}, 'a1', ws({ routeStack: stack }))
+    expect(restoreWorkspace(table, 'a1')?.routeStack).toEqual(stack)
+  })
 })
 
 describe('丢弃现场', () => {
