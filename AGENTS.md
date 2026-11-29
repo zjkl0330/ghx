@@ -203,6 +203,22 @@ const scrollRef = useKeptScroll<HTMLDivElement>('shop:scroll')
 - **搜索记录只记有效的那一下**：回车、或从结果里点开仓库。边打边搜会把
   `l` / `lo` / `loc` 全记一遍。按 `tokenId` 分开存（`src/lib/searchlog.ts`），多账号不共享。
 
+### 机翻覆盖：新增列表页必须接 `useDescTranslation`
+
+三步：`pickDescItems(list, limit)` 挑要翻的 → `useDescTranslation(items, descOpts)` 拿译文表 →
+`descText(map, full_name)` 取单条并决定是否显示「译」标。`descOpts` 由 App 统一构造
+（开关 / 通道 / 目标语言 / Azure key / 缓存 store），页面只负责传下去。
+
+| 页面 | 上限 | 备注 |
+|---|---|---|
+| 仓库列表 | 30 | `descZh` 直接透传 |
+| 星标 | 30 | 列表 / 按语言两种看法共用一份 |
+| 热门 | 60 | 跨页追加，翻到哪翻到哪 |
+| 个人页 | 60 | v1.3.2 补上，此前只有英文原文 |
+| 仓库主页 | 1 | `pickDescItems([], 1, meta)` 用 extra 槽 |
+
+漏接不会报错、不会崩，就是安静地显示英文 —— 所以「新加一个列表」要主动过一遍这张表。
+
 ### 恢复现场：配置页不算「上次看到哪儿」
 
 `profile` / `settings` / `tokens` / `audit` 是配置入口，不是内容。把它们也恢复，

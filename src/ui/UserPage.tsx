@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { GitHubError, type GitHubClient } from '../lib/api'
 import { getUser, isFollowing, setFollowing, userRepos, type UserProfile } from '../lib/repo-admin'
+import { descText, pickDescItems } from '../lib/desc'
 import { compactNumber, relTime } from '../lib/format'
 import type { Repo } from '../lib/types'
 import type { Route } from '../lib/routes'
@@ -22,6 +23,7 @@ import { PageHeader, PageState } from './PageHeader'
 import { ProfileReadme } from './ProfileReadme'
 import { Icon } from './icons'
 import { UserListSheet } from './UserListSheet'
+import { useDescTranslation, type DescOptions } from './useDescTranslation'
 
 const LANG_COLOR: Record<string, string> = {
   TypeScript: '#3178c6',
@@ -71,6 +73,8 @@ export function UserPage(p: {
   onOpenRoute?: (r: Route) => void
   /** 关注/粉丝列表开着时，返回键先收它，而不是退整个个人页 */
   registerBack?: (fn: () => boolean) => () => void
+  /** 简介机翻（与仓库、星标、热门三处同一套开关与缓存） */
+  descOpts: DescOptions
   onToast: (s: string) => void
 }) {
   const [user, setUser] = useState<UserProfile | null>(null)
@@ -130,6 +134,10 @@ export function UserPage(p: {
 
   const shown = useMemo(() => visibleUserRepos(repos, { sort, sourceOnly }), [repos, sort, sourceOnly])
   const forks = useMemo(() => forkCount(repos), [repos])
+
+  // 这个人的仓库列表也要翻：翻的是当前筛出来的前 60 条，跟列表页同一个上限
+  const descItems = useMemo(() => pickDescItems(shown, 60), [shown])
+  const descZh = useDescTranslation(descItems, p.descOpts)
 
   async function loadMore() {
     if (!p.client || moreBusy) return
@@ -350,7 +358,17 @@ export function UserPage(p: {
                       {r.private && <span className="badge">私有</span>}
                       {r.archived && <span className="badge archived">已归档</span>}
                     </span>
-                    {r.description && <span className="row-desc">{r.description}</span>}
+                    {(() => {
+                      const zh = descText(descZh, r.full_name)
+                      const text = zh ?? r.description
+                      if (!text) return null
+                      return (
+                        <span className={`row-desc${zh ? ' with-mark' : ''}`}>
+                          <span className="desc-text">{text}</span>
+                          {zh && <span className="tr-mark">译</span>}
+                        </span>
+                      )
+                    })()}
                     <span className="row-meta">
                       {r.language && (
                         <span>
@@ -366,7 +384,7 @@ export function UserPage(p: {
                       <span>{relTime(r.pushed_at)}</span>
                     </span>
                   </span>
-                  <Icon name="chevron" size={13} className="linkrow-arrow" />
+                  <Icon name="arrowRight" size={13} className="linkrow-arrow" />
                 </div>
               ))}
             </div>

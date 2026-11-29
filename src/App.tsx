@@ -3144,6 +3144,13 @@ export default function App() {
           tab={route.tab ?? 'code'}
           reloadKey={pageTick}
           mirror={mirror}
+          descOpts={descOpts}
+          onOpenActions={(repo) => {
+            // 仓库主页缺 star / 编辑简介 / 归档 / 删除这些动作，统一收到详情面板里。
+            // 用 RepoPage 刚拉到的 meta，而不是路由里的对象 —— 后者可能是 makeRepo，
+            // 没有 permissions，面板会当成「别人的仓库」把管理动作全藏掉
+            openDetail(repo)
+          }}
           onToast={showToast}
           onBack={popTo}
           onTab={(t) => {
@@ -3447,6 +3454,7 @@ export default function App() {
           login={route.login}
           selfLogin={activeRecord?.login ?? null}
           mirror={mirror}
+          descOpts={descOpts}
           onBack={popTo}
           onToast={showToast}
           onOpenUser={(login) => pushTo({ kind: 'user', login })}

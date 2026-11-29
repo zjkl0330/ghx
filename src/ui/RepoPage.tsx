@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { GitHubClient } from '../lib/api'
 import { listDir, languageOf, summarizeDir, type ContentItem } from '../lib/code'
+import { descText, pickDescItems } from '../lib/desc'
 import { formatBytes, compactNumber } from '../lib/format'
 import type { Repo } from '../lib/types'
 import type { RepoTab } from '../lib/routes'
@@ -13,6 +14,7 @@ import { PageHeader, PageState } from './PageHeader'
 import { IssuesPage } from './IssuesPage'
 import { PullsPage } from './PullsPage'
 import { Icon } from './icons'
+import { useDescTranslation, type DescOptions } from './useDescTranslation'
 
 /**
  * 仓库主页：代码 / Issues / PR 三个内联页签，加一排常用动作。
@@ -55,6 +57,14 @@ export function RepoPage(p: {
   onDownloadArchive?: (ref: string) => void
   /** Issue / PR 页签里的筛选弹层要接返回键，透传给子页 */
   registerBack?: (fn: () => boolean) => () => void
+  /** 简介机翻：和列表页同一套开关与缓存 */
+  descOpts: DescOptions
+  /**
+   * 打开完整操作面板（star / 编辑简介 / 归档 / 可见度 / 删除），与列表点开仓库一致。
+   * 把刚拉到的 meta 一起交出去：路由里的仓库对象可能来自 makeRepo，没有
+   * permissions，面板会误判成「没有管理权限」。
+   */
+  onOpenActions?: (repo: Repo) => void
 }) {
   const [meta, setMeta] = useState<Repo | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -104,6 +114,11 @@ export function RepoPage(p: {
     }
   }
 
+  // 详情只翻正在看的这一个仓库，limit 给 1；extra 保证它在列表之外也能翻到
+  const descItems = useMemo(() => pickDescItems([], 1, meta), [meta])
+  const descZh = useDescTranslation(descItems, p.descOpts)
+  const descShow = (meta && descText(descZh, meta.full_name)) || meta?.description || null
+
   return (
     <>
       <PageHeader
@@ -144,7 +159,12 @@ export function RepoPage(p: {
 
         {meta && (
           <div className="repohead">
-            {meta.description && <div className="repodesc">{meta.description}</div>}
+            {descShow && (
+              <div className="repodesc">
+                {descShow}
+                {meta && descText(descZh, meta.full_name) && <span className="tr-mark">译</span>}
+              </div>
+            )}
             <div className="repometa">
               {meta.language && (
                 <span>
@@ -174,6 +194,11 @@ export function RepoPage(p: {
               <button className="chip" onClick={p.onOpenSettings}>
                 <Icon name="gear" size={12} /> 设置
               </button>
+              {p.onOpenActions && (
+                <button className="chip" onClick={() => p.onOpenActions?.(meta)}>
+                  <Icon name="dots" size={12} /> 操作
+                </button>
+              )}
               <button className="chip" onClick={() => void downloadZip()} disabled={zipBusy}>
                 <Icon name="download" size={12} /> {zipBusy ? '准备中…' : '压缩包'}
               </button>
