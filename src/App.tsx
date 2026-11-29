@@ -218,6 +218,9 @@ import { AccountSheet } from './ui/AccountSheet'
 import { AddTokenSheet } from './ui/AddTokenSheet'
 import { AuditLog } from './ui/AuditLog'
 import { BackupSheet } from './ui/BackupSheet'
+import { clearDavConfig, loadDavConfig, saveDavConfig, type DavLoaded } from './lib/dav-config'
+import { pickDavTransport } from './lib/dav-send'
+import type { DavConfig } from './lib/webdav'
 import { RevealSheet, type RevealMode } from './ui/RevealSheet'
 import { SecretSheet } from './ui/SecretSheet'
 import { AuthImageProvider } from './ui/AuthImage'
@@ -404,6 +407,12 @@ export default function App() {
   const probedRef = useRef<Set<string>>(new Set())
 
   const [sheet, setSheet] = useState<Sheet>('none')
+  /**
+   * 云盘配置只在备份面板打开时读一次：密码要用保险库解开，属于「用到才解锁」，
+   * 不该在冷启动时白白解密一遍。
+   */
+  const [davLoaded, setDavLoaded] = useState<DavLoaded | null>(null)
+  const davTransport = useMemo(() => pickDavTransport(), [])
   const [addBusy, setAddBusy] = useState(false)
   const [addError, setAddError] = useState<string | null>(null)
 
@@ -1774,6 +1783,40 @@ export default function App() {
   }
 
   /* ── 备份与恢复 ───────────────────────────────────────────────── */
+
+  /** 打开备份面板时读一次云盘配置；密码在这里才解密 */
+  useEffect(() => {
+    if (sheet !== 'backup') return
+    const kv = kvRef.current
+    const v = vaultRef.current
+    if (!kv || !v) return
+    let alive = true
+    void loadDavConfig(kv, v)
+      .then((next) => {
+        if (alive) setDavLoaded(next)
+      })
+      .catch(() => {
+        if (alive) setDavLoaded(null)
+      })
+    return () => {
+      alive = false
+    }
+  }, [sheet])
+
+  async function saveDav(cfg: DavConfig) {
+    const kv = kvRef.current
+    const v = vaultRef.current
+    if (!kv || !v) throw new Error('保险库未解锁，先解锁再配云盘')
+    await saveDavConfig(kv, v, cfg)
+    setDavLoaded(await loadDavConfig(kv, v))
+  }
+
+  async function clearDav() {
+    const kv = kvRef.current
+    if (!kv) return
+    await clearDavConfig(kv)
+    setDavLoaded(null)
+  }
 
   /**
    * 组装备份。
@@ -3574,6 +3617,7 @@ export default function App() {
           onToast={showToast}
           onExport={buildBackupText}
           onRestore={restoreBackup}
+          dav={{ loaded: davLoaded, transport: davTransport, onSave: saveDav, onClear: clearDav }}
         />
       )}
 

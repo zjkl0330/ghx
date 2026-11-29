@@ -88,6 +88,9 @@ Capacitor 7 + React 19 + TypeScript + Vite。没有 router、没有 markdown 库
 | `archive.ts` | 源码 zip：`archiveFileName` / `archivePath` / `codeloadViaProxy`、`archiveCandidates`（四条候选按可通性排序）、`pickArchive`（HEAD 探活取第一条通的） |
 | `immersive.ts` | 沉浸式全屏的 JS 侧：`setImmersive(on)` 调自写的 `Immersive` 原生插件（Web 端静默跳过） |
 | `users.ts` | 用户维度纯逻辑：`visibleUserRepos`（排序 + 只看源仓库）、`forkCount`、`userKindLabel`、`displayName`、`userFacts`（公司/位置/博客/X/加入，空字段不出现）、`normalizeBlogUrl`（补协议）、`joinedText`、`followPath`、`hasMoreFollowers`、`userRepoSummary` |
+| `webdav.ts` | 云盘协议：`normalizeDavConfig` / `parseMultistatus` / `davTest` / `davList` / `davUpload` / `davDownload` / `davDelete`，错误码转人话；不碰网络 |
+| `dav-send.ts` | 云盘传输层：安卓 CapacitorHttp、桌面 `window.ghxDesktop.davRequest`、浏览器 fetch |
+| `dav-config.ts` | 云盘配置落盘：`ghx.dav.v1`（明文，随备份）+ `ghx.dav.pass.v1`（保险库密封，不进备份） |
 | `keyboard.ts` | 软键盘让位：`keyboardInset(innerH, vvH, vvTop)`（<120px 视为地址栏伸缩）、`watchKeyboard()` 写 `--vv-ime` 与 `data-vv-ime`，键盘变化后把 `.sheet` 里正在编辑的框滚回可视区 |
 | `appearance.ts` | 外观偏好（强调色 / 底栏形态 / 底栏文字 / 背景 / 玻璃 / 动效）：`normalizeAppearance` 逐字段兜底、`applyAppearance` 只写 `<html data-*>`、`ACCENTS` 色板、`accentSwatch` |
 | `boot.ts` | 首屏遮罩的撤除：给 `#boot` 打 `data-leaving`，`transitionend` + 420ms 超时双保险，重复调用幂等 |
@@ -775,6 +778,13 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - **不要把左右留白写成 `.btn.block` 的 margin**：百分比宽算父级 content 宽，叠 margin 必溢出。要留白就包一层 `div` 上 padding。
   - `.chips` 加 `overscroll-behavior-x: contain`，横滑到头不把回弹传给外层；chips 自身滚动不受影响。
   - 验收：`scripts/verify-hotpan.py`（18）；反向验证过（`overflow-x` 去掉 + 按钮 margin 还原，9 条必挂）。
+
+- **v1.3.6**：云盘（WebDAV）直存直取。
+  - `src/lib/webdav.ts` 只做协议：路径规范化、207 解析（`d:` / `D:` / 无前缀都认）、Basic 认证、错误码转人话；网络由 `dav-send.ts` 注入。
+  - **密码不落明文**：`ghx.dav.v1` 存地址/账号/目录（随备份走），`ghx.dav.pass.v1` 是 `Vault.sealText()` 封的密文，**不进备份**。
+  - **三端通道**：安卓 `CapacitorHttp`（要 `capacitor.config.ts` 里 `plugins.CapacitorHttp.enabled`）、桌面 `ipcMain.handle('dav:request')` 用 `net.fetch`（只放行 http/https）、浏览器 fetch（会被 CORS 拦，报错文案要说明）。
+  - **目录自动建**：首次填 `ghx` 目录不存在，`davTest` 遇 404/409 走 MKCOL；`davUpload` 也一样。别把「先去网盘网页版建目录」推给用户。
+  - 验收：`scripts/verify-dav.py`（21，自带 `scripts/dav-mock.py`）、`verify-desktop.py` 的云盘 3 条。反向验证过（关掉 MKCOL，4 条必挂）。
 
 - 已知边界：发行版附件上传在 WebView 路线走不通（预检不放行 `Content-Type`），要传只能自写原生流式上传，本版未做；通知与 Watch 仅 classic 令牌；无密钥时 MyMemory 额度有限。
 

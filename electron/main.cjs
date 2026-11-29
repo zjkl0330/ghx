@@ -17,7 +17,7 @@
  * 这些都会引入新的状态，和「一个页面栈」的 App 结构冲突。
  */
 
-const { app, BrowserWindow, Menu, dialog, session, shell } = require('electron')
+const { app, BrowserWindow, Menu, dialog, ipcMain, net, session, shell } = require('electron')
 const http = require('node:http')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -265,6 +265,31 @@ function wireDownloads() {
   })
 }
 
+/**
+ * 云盘同步的出口。
+ *
+ * WebDAV 服务器（坚果云、Nextcloud、群晖）基本都不发 CORS 头，页面里 fetch
+ * 会被预检拦死。主进程的 net.fetch 走 Chromium 网络栈但不做同源检查，
+ * 所以由页面通过 preload 转发过来。
+ *
+ * 只放行 http/https：这条通道能被页面任意调用，不校验 scheme 的话
+ * 一个坏网页就能拿它读 file:// 下的东西。
+ */
+function wireDav() {
+  ipcMain.handle('dav:request', async (_event, req) => {
+    if (!req || typeof req.url !== 'string' || !/^https?:\/\//i.test(req.url)) {
+      throw new Error('只支持 http / https 地址')
+    }
+    const method = String(req.method || 'GET').toUpperCase()
+    const res = await net.fetch(req.url, {
+      method,
+      headers: req.headers || {},
+      body: typeof req.body === 'string' ? req.body : undefined,
+    })
+    return { status: res.status, text: await res.text() }
+  })
+}
+
 async function boot() {
   // Windows 任务栏分组与通知归属；不设会用 electron.exe 的默认图标
   app.setAppUserModelId(APP_ID)
@@ -278,6 +303,7 @@ async function boot() {
   }
 
   wireDownloads()
+  wireDav()
   createWindow()
 
   app.on('second-instance', () => {

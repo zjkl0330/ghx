@@ -23,6 +23,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PORT = 9333
+DAV_PORT = 4181
 FAIL = []
 
 
@@ -59,6 +60,10 @@ def main():
         '.',
     ]
     proc = subprocess.Popen(args, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    # 云盘通道要一个真服务器：WebDAV 的 PROPFIND/MKCOL 不是随便什么 HTTP 服务都能接
+    dav = subprocess.Popen([sys.executable, os.path.join(ROOT, 'scripts/dav-mock.py'), str(DAV_PORT), '--with-dir'],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(1.0)
     try:
         ver = wait_cdp()
         check('CDP 端口起来了', ver is not None, '20s 内没连上')
@@ -102,7 +107,35 @@ def main():
             check('带 electron 版本', bool(desk and desk.get('electron')), desk)
             check('页面没有拿到 Node 能力', pg.evaluate('() => typeof require === "undefined" && typeof process === "undefined"'))
 
-            print('\n[3] 静态服务边界')
+            print('\n[3] 云盘通道（主进程 net.fetch）')
+            has_dav = pg.evaluate('() => typeof window.ghxDesktop?.davRequest === "function"')
+            check('preload 暴露了 davRequest', has_dav is True, has_dav)
+            if has_dav:
+                res = pg.evaluate(
+                    """async () => {
+                        const auth = 'Basic ' + btoa('test@example.com:app-pass');
+                        return await window.ghxDesktop.davRequest({
+                            url: 'http://127.0.0.1:4181/dav/ghx/',
+                            method: 'PROPFIND',
+                            headers: { Authorization: auth, Depth: '0' },
+                            body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop/></d:propfind>',
+                        });
+                    }"""
+                )
+                check('PROPFIND 走到 207（跨域不被拦）', res.get('status') == 207, res)
+                bad = pg.evaluate(
+                    """async () => {
+                        try {
+                            await window.ghxDesktop.davRequest({ url: 'file:///etc/passwd', method: 'GET', headers: {} });
+                            return 'no-error';
+                        } catch (e) {
+                            return String(e && e.message || e).slice(0, 60);
+                        }
+                    }"""
+                )
+                check('非 http(s) 地址被主进程拒绝', 'no-error' not in bad, bad)
+
+            print('\n[4] 静态服务边界')
             status = pg.evaluate(
                 """async () => {
                     const r = await fetch('/..%2f..%2fpackage.json');
@@ -118,11 +151,12 @@ def main():
             )
             check('首页 200 且是 html', asset[0] == 200 and 'text/html' in asset[1], asset)
 
-            print('\n[4] 无脚本异常')
+            print('\n[5] 无脚本异常')
             check('console 无 pageerror', not errors, errors[:3])
 
             browser.close()
     finally:
+        dav.terminate()
         proc.terminate()
         try:
             proc.wait(timeout=8)

@@ -677,7 +677,7 @@ export function SettingsPage(p: Props) {
               <span className="linkrow-main">
                 <b>导出 / 恢复</b>
                 <i>
-                  {p.tokenCount} 个账号 · 全部偏好设置 · 可选择连同密钥导出
+                  {p.tokenCount} 个账号 · 全部偏好设置 · 可存本地，也可直传云盘
                 </i>
               </span>
               <Icon name="chevron" size={13} className="linkrow-arrow" />

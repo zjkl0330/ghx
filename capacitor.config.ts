@@ -19,6 +19,18 @@ const config: CapacitorConfig = {
     // 禁止明文 http；不配置 server.url，保证离线可用
     androidScheme: 'https',
   },
+  plugins: {
+    /*
+     * 云盘同步要用原生请求。
+     *
+     * WebDAV 服务器基本不发 CORS 头，WebView 里 fetch 会被预检拦掉；
+     * CapacitorHttp 走 OkHttp，不发预检，也能发 PROPFIND / MKCOL 这些
+     * WebView 不常处理的方法。不开这一项，安卓上的云盘功能等于摆设。
+     */
+    CapacitorHttp: {
+      enabled: true,
+    },
+  },
 }
 
 export default config

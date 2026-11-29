@@ -13,5 +13,15 @@ interface Window {
     platform: string
     electron: string
     chrome: string
+    /**
+     * 云盘同步的出口。WebDAV 服务器不放行 CORS，浏览器里 fetch 一定被拦，
+     * 桌面版把请求交给主进程的 net.fetch（Node 侧没有同源策略）。
+     */
+    davRequest?: (req: {
+      url: string
+      method: string
+      headers: Record<string, string>
+      body?: string
+    }) => Promise<{ status: number; text: string }>
   }
 }

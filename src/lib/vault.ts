@@ -519,6 +519,26 @@ export class Vault {
     return file
   }
 
+  /**
+   * 封一段短文本（云盘应用密码、WebDAV 口令这类），返回可以存 KV 的字符串。
+   *
+   * 用的就是保险库这把钥匙，和令牌同一套边界：能防「文件被单独拷走」，
+   * 防不了「拿到已解锁设备的人」。明文一律不进 KV。
+   */
+  async sealText(plain: string): Promise<string> {
+    if (!this.key) throw new VaultLockedError()
+    const blob = await this.encrypt(this.key, plain)
+    return `${blob.iv}.${blob.ct}`
+  }
+
+  /** 解 sealText 的结果；格式不对或钥匙换了会抛，调用方当「没配过」处理 */
+  async openText(sealed: string): Promise<string> {
+    if (!this.key) throw new VaultLockedError()
+    const [iv, ct] = sealed.split('.')
+    if (!iv || !ct) throw new Error('密文格式不对')
+    return this.decrypt(this.key, { iv, ct })
+  }
+
   private async readDeviceKey(): Promise<Uint8Array> {
     const raw = await this.kv.get(DEVICE_KEY)
     if (!raw) throw new Error('本机设备密钥缺失，无法自动解锁')

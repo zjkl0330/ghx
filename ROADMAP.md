@@ -113,6 +113,35 @@ P0 六项与 P1 六项全部落地，外加两处顺手补齐（提交历史页�
 4. `pnpm build` 通过，APK 签名指纹与历史一致。
 5. 每个功能写清「哪些情况不支持」，不要用「应该没问题」糊过去。
 
+## v1.3.6 交付（云盘直存直取，预览版）
+
+用户一句：「没有类似篡改猴一样直接保存/读取云盘的功能啊」。
+
+此前的「云盘」是借系统「保存到」面板：选 Google Drive 就存进去，但每次都要走一遍
+系统文件选择器，恢复时还要自己去云端翻文件。篡改猴的做法是**在应用里配一次 WebDAV**，
+之后「上传 / 列表 / 下载」都是一下点击。这一版补的就是这一段。
+
+| 项 | 板块 | 说明 |
+|---|---|---|
+| WebDAV 客户端 | `src/lib/webdav.ts` | 路径规范化、207 解析（兼容 `d:` / `D:` / 无前缀）、Basic 认证、错误码转人话、上传/下载/删除/列目录；不碰网络，传输由调用方注入 |
+| 配置落盘 | `src/lib/dav-config.ts` | 地址/账号/目录存明文（随备份走），应用密码用保险库钥匙 AES-GCM 封过单独存、**不进备份** |
+| 三端通道 | `src/lib/dav-send.ts` | 安卓 CapacitorHttp、Windows 主进程 `net.fetch`、浏览器 fetch；WebDAV 基本不发 CORS 头，前两条是能用的前提 |
+| 面板 | `src/ui/DavPanel.tsx` | 备份面板第三个页签：配置 / 列表 / 恢复 / 删除；保存前先 PROPFIND 测连接 |
+| 目录自动建 | `webdav.ts` | 首次填 `ghx` 时目录还不存在，测试连接顺手 MKCOL；上传遇到 409 也会补一次 |
+| 桌面壳 | `electron/` | `ipcMain.handle('dav:request')` 用 `net.fetch` 转发，只放行 http/https |
+| Android | `capacitor.config.ts` | 打开 `CapacitorHttp`（原生请求不发预检，能发 PROPFIND / MKCOL） |
+
+**为什么浏览器里不保证能用**：WebDAV 服务器几乎都不返回 `Access-Control-Allow-Origin`，
+预检过不去。桌面与安卓走原生请求绕开；浏览器里失败时给的是「被同源策略拦住，请在 App 里用」，
+不甩 `Failed to fetch`。
+
+**安卓的明文限制**：系统默认禁止 http 明文流量，局域网 NAS 需要 https 或反向代理；
+坚果云 / Nextcloud / InfiniCLOUD 都是 https，不受影响。
+
+验收：`scripts/verify-dav.py`（21 条，自带 `scripts/dav-mock.py`）、
+`scripts/verify-desktop.py` 增加云盘通道 3 条。单测 1610 → 1644（`webdav.test.ts` 34 条）。
+反向验证过：把 MKCOL 兜底关掉，配置页 4 条必挂。
+
 ## v1.3.5 交付（热门榜不再左右拖，预览版）
 
 用户一句：「热门仓库的展示部分可以左右移动在更新1.31后」。

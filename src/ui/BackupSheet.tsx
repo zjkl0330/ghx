@@ -8,6 +8,9 @@ import {
   type RestoreMode,
 } from '../lib/backup'
 import { pickTextFile, saveTargetLabel, saveTextFile } from '../lib/savefile'
+import { davReady, davUpload, type DavConfig, type DavTransport } from '../lib/webdav'
+import type { DavLoaded } from '../lib/dav-config'
+import { DavPanel } from './DavPanel'
 import { Icon } from './icons'
 
 interface Props {
@@ -24,9 +27,19 @@ interface Props {
   onRestore: (o: { text: string; passphrase: string; mode: RestoreMode }) => Promise<string>
   /** 「已选文件」「导出成功」都是面板内的一层：返回键先回表单，再关面板 */
   registerBack?: (fn: () => boolean) => () => void
+  /**
+   * 云盘（WebDAV）。三个壳的传输方式不同，由 App 选好再传进来；
+   * 没配置时 `loaded` 为 null，面板里就是一张空表单。
+   */
+  dav: {
+    loaded: DavLoaded | null
+    transport: DavTransport
+    onSave: (cfg: DavConfig) => Promise<void>
+    onClear: () => Promise<void>
+  }
 }
 
-type Tab = 'export' | 'restore'
+type Tab = 'export' | 'restore' | 'dav'
 
 function prettyTime(iso: string): string {
   const t = Date.parse(iso)
@@ -64,9 +77,11 @@ export function BackupSheet(p: Props) {
 
   const [withSecrets, setWithSecrets] = useState(true)
   const [pass, setPass] = useState('')
-  const [busy, setBusy] = useState<'export' | 'restore' | null>(null)
+  const [busy, setBusy] = useState<'export' | 'restore' | 'cloud' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<{ name: string; size: string } | null>(null)
+  /** 已经传到云盘的那一份（留在屏幕上，避免用户重复点） */
+  const [cloudSaved, setCloudSaved] = useState<string | null>(null)
 
   /** 恢复：已选中的文件 */
   const [picked, setPicked] = useState<{
@@ -154,6 +169,56 @@ export function BackupSheet(p: Props) {
     }
   }
 
+  /** 把刚组装的备份直接 PUT 到云盘，不再经过系统文件选择器 */
+  async function uploadToCloud() {
+    if (busy) return
+    if (!p.dav.loaded || !davReady(p.dav.loaded.cfg)) {
+      setError('还没配云盘：先到「云盘」页填地址与应用密码')
+      return
+    }
+    if (withSecrets && pass.length < BACKUP_PASS_MIN) {
+      setError(`连同密钥上传需要先设一个至少 ${BACKUP_PASS_MIN} 位的导出密码`)
+      return
+    }
+    setError(null)
+    setCloudSaved(null)
+    setBusy('cloud')
+    try {
+      const { fileName, text } = await p.onExport({ withSecrets, passphrase: withSecrets ? pass : '' })
+      await davUpload(p.dav.loaded.cfg, fileName, text, p.dav.transport)
+      setCloudSaved(fileName)
+      p.onToast('已存到云盘')
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  /**
+   * 云端选中一份备份。
+   *
+   * 不在这里直接写回：摘要、密码、合并/覆盖这些判断要和选文件走同一套，
+   * 所以只把文本塞进 picked，然后切到「恢复」页让用户确认。
+   */
+  function pickFromCloud(entry: { name: string; text: string }) {
+    const parsed = parseBackup(entry.text)
+    if (!parsed.ok) {
+      setError(`云端这份「${entry.name}」不是有效的备份：${parsed.error}`)
+      return
+    }
+    setPicked({
+      name: entry.name,
+      text: entry.text,
+      summary: parsed.summary,
+      needsPass: parsed.summary.secrets > 0,
+    })
+    setRestorePass('')
+    setRestored(null)
+    setError(null)
+    setTab('restore')
+  }
+
   async function doRestore() {
     if (busy || !picked) return
     if (picked.needsPass && !restorePass) {
@@ -199,6 +264,9 @@ export function BackupSheet(p: Props) {
           </button>
           <button className={tab === 'restore' ? 'on' : ''} onClick={() => setTab('restore')}>
             恢复
+          </button>
+          <button className={tab === 'dav' ? 'on' : ''} onClick={() => setTab('dav')}>
+            云盘
           </button>
         </div>
 
@@ -268,6 +336,32 @@ export function BackupSheet(p: Props) {
             >
               <Icon name={busy === 'export' ? 'refresh' : 'download'} size={14} />
               {busy === 'export' ? '正在生成…' : saveTargetLabel()}
+            </button>
+
+            {cloudSaved && (
+              <div className="bk-done" style={{ marginTop: 8 }}>
+                <Icon name="check" size={13} />
+                <span>
+                  已存到云盘 <b>{cloudSaved}</b>
+                </span>
+              </div>
+            )}
+
+            <button
+              className="btn ghost block"
+              style={{ marginTop: 8 }}
+              disabled={busy !== null}
+              onClick={() => {
+                if (!p.dav.loaded) {
+                  // 没配过就别给一句「先配云盘」然后原地不动，直接把人带到表单
+                  setTab('dav')
+                  return
+                }
+                void uploadToCloud()
+              }}
+            >
+              <Icon name={busy === 'cloud' ? 'refresh' : 'cloud'} size={14} />
+              {busy === 'cloud' ? '正在上传…' : p.dav.loaded ? '直接存到云盘' : '配置云盘同步'}
             </button>
 
             <div className="hint" style={{ marginTop: 8 }}>
@@ -398,6 +492,17 @@ export function BackupSheet(p: Props) {
 
             {!picked && error && <div className="err">{error}</div>}
           </>
+        )}
+
+        {tab === 'dav' && (
+          <DavPanel
+            loaded={p.dav.loaded}
+            transport={p.dav.transport}
+            onSave={p.dav.onSave}
+            onClear={p.dav.onClear}
+            onPick={pickFromCloud}
+            onToast={p.onToast}
+          />
         )}
 
         <div className="bk-foot">
