@@ -113,6 +113,27 @@ P0 六项与 P1 六项全部落地，外加两处顺手补齐（提交历史页�
 4. `pnpm build` 通过，APK 签名指纹与历史一致。
 5. 每个功能写清「哪些情况不支持」，不要用「应该没问题」糊过去。
 
+## v1.3.5 交付（热门榜不再左右拖，预览版）
+
+用户一句：「热门仓库的展示部分可以左右移动在更新1.31后」。
+
+**根因不在热门页的代码，在 `.page` 的 overflow 简写。** `.page` 只写了
+`overflow-y: auto`；按 CSS 规范，一个轴是 `auto` 时另一轴的 `visible` 会被计算成
+`auto`，等于 `overflow: auto` —— 整块列表区横向也能滚。热门榜底部的「加载更多」
+是 `.btn.block`（`width: 100%`）再叠 `margin: 0 16px`，100% 算的是父级 content 宽，
+加上 32px margin 就比父级宽 32px；`.page` 的 `scrollWidth` 因此是 422 而不是 390，
+能左右拖 32px。顶栏和底栏是 fixed，不跟着动，看起来就是「展示部分在左右移动」。
+
+| 项 | 板块 | 说明 |
+|---|---|---|
+| 列表区锁横向 | 全局样式 | `.page` 显式 `overflow-x: hidden`，并写明原因（只写 `overflow-y` 会被算成两轴 auto） |
+| 按钮不再越界 | 热门页 | 「加载更多」的左右留白挪到外层 `div` 的 padding，按钮宽回到「视口 − 32px」 |
+| 横滑不再链到外层 | 语言条 | `.chips` 加 `overscroll-behavior-x: contain`；chips 自身仍是独立横向滚动容器，功能不变 |
+
+验收：`scripts/verify-hotpan.py`（18 条）。
+反向验证过：去掉 `overflow-x: hidden` 且把按钮改回 margin 写法，9 条必挂
+（`scrollWidth 422 / clientWidth 390`、可横滚 32px、按钮右边缘 406 > 390）。
+
 ## v1.3.4 交付（Windows 桌面版 + 键盘不再盖住密码框，预览版）
 
 用户提了两件事：「编写 exe 程序，也就是电脑版」与「解密密钥的密码输入键盘会挡住输入框导致看不见」。

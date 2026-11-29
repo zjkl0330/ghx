@@ -584,6 +584,19 @@ textarea {
 
 .page {
   flex: 1;
+  /*
+   * 横向必须是 hidden，不能只写 overflow-y。
+   *
+   * 按规范，一个轴是 auto 时另一轴的 visible 会被算成 auto —— 只写
+   * `overflow-y: auto` 等于 `overflow: auto`，页面里任何元素越界 1px
+   * （热门榜的「加载更多」按钮 `width: 100%` 再叠左右 16px margin，越界 32px）
+   * 都会让整块榜单能左右拖。顶栏和底栏是 fixed 不跟着动，看着就像
+   * 「热门仓库的展示部分可以左右移动」。
+   *
+   * 需要横向滚动的子块（语言 chips、代码行、表格）自己写 overflow-x: auto，
+   * 不受这里影响。
+   */
+  overflow-x: hidden;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
@@ -2775,6 +2788,12 @@ h1.title {
   display: flex;
   gap: 6px;
   overflow-x: auto;
+  /*
+   * 滚到头就停，别再把手势转交给外层。
+   * 外层 .page 现在是 overflow-x: hidden，链式滚动本来就落空，
+   * 但 Android WebView 在链式落空时会给一圈回弹光晕 —— 看着也像「榜单能左右晃」。
+   */
+  overscroll-behavior-x: contain;
   padding: 10px 16px 2px;
   scrollbar-width: none;
 }

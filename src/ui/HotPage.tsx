@@ -752,18 +752,21 @@ export function HotPage(p: Props) {
           </div>
         )}
         {repos.length > 0 && hasMore && (
-          <button
-            className="btn ghost block"
-            style={{ margin: '4px 16px 0' }}
-            onClick={() => void loadMore()}
-            disabled={moreLoading}
-          >
-            {moreLoading
-              ? '加载中…'
-              : moreError
-                ? '加载失败，点此重试'
-                : `加载更多（已有 ${repos.length} 个）`}
-          </button>
+          /*
+           * 左右 16px 留白放在外面的容器上，不能写进按钮的 margin。
+           * `.btn.block` 是 width: 100%，百分比算的是父级 content 宽；
+           * 再叠 16px 左右 margin 就比父级宽 32px —— 按钮右边被裁一截，
+           * `.page` 也会因此能左右拖（v1.3.5 修的）。
+           */
+          <div style={{ padding: '4px 16px 0' }}>
+            <button className="btn ghost block" onClick={() => void loadMore()} disabled={moreLoading}>
+              {moreLoading
+                ? '加载中…'
+                : moreError
+                  ? '加载失败，点此重试'
+                  : `加载更多（已有 ${repos.length} 个）`}
+            </button>
+          </div>
         )}
         {repos.length > 0 && !hasMore && repos.length > HOT_PAGE_SIZE && (
           <div className="hint" style={{ textAlign: 'center', margin: '12px 0 0' }}>

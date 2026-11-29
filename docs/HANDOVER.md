@@ -183,11 +183,13 @@ JAVA_HOME=/opt/jdk-21.0.2 /opt/gradle-8.11.1/bin/gradle assembleDebug --no-daemo
 | 个人页翻译 + 仓库操作 | `scripts/verify-userpage.py` | 13 条全过：个人页仓库行出译文与「译」标；点仓库进主页；简介翻译；「操作」打开面板（Star / 自述 / 发行版 / ZIP）；他人仓库隐藏编辑与删除并给出权限提示；自己仓库保留管理项；关面板不跳页 |
 | 现场恢复落点 | `scripts/verify-restore.py` | 8 条全过：进「我的」→ 切走 → 切回，落在仓库列表；落盘 `routeStack` 无 profile/settings/tokens/audit；老存档（含 profile）重载也不撞回；仓库现场仍恢复。反向验证过：`restorableStack` 改回恒等后「切回主账号」必挂 |
 | 弹层键盘让位 | `scripts/verify-keyboard.py` | 19 条全过：原生 `--inset-ime=320` 时弹层底边贴键盘上沿、密码框底边落在键盘上方、顶部不出屏、`max-height` 同步收缩；只有 `--vv-ime` 时同样抬高；两条同时存在取 max 不叠加；收起后 `--kb` 归零、`data-ime` / `data-vv-ime` 都撤掉。反向验证过：`.sheet { bottom: 0 }` 时 5 条必挂 |
+| 列表区不横拖 | `scripts/verify-hotpan.py` | 18 条全过：热门页 `.page` 的 `overflow-x` 是 `hidden`、`scrollWidth == clientWidth`、强制 `scrollLeft=9999` 仍为 0；触摸横拖 120px 后首行左边缘不动；「加载更多」左右各 16px、宽 = 视口 − 32px；语言条仍能横滑且不带动 `.page`；仓库 / 星标 / 搜索态同样不可横滚。反向验证过：去掉 `overflow-x: hidden` 并恢复按钮 margin，9 条必挂（422 vs 390、可滚 32px、按钮右边缘 406） |
 | Windows 桌面壳 | `scripts/verify-desktop.py` | 14 条全过：CDP 连上真实窗口；url 是 `http://127.0.0.1:<随机端口>/` 而不是 `file://`；1100×780 内容区 ≥900×620；`window.ghxDesktop.desktop === true`；页面拿不到 `require` / `process`；`/..%2f..%2fpackage.json` 回 403、首页 200 text/html；无 pageerror |
 
 `scripts/` 共 **55 个**脚本，其中 `verify-*.py` **44 个**，覆盖归档、批量、复制、下载、下载历史、分片、字体、游客模式、Markdown、镜像恢复、通知、溢出、发版说明、测速、目录、翻译保活、链接、更新、返回键、星标文件夹、操作排序、下载面板几何、备份、主副密钥、多账号隔离等。
 
-**诚实说明**：本批（v1.3.4）重跑了单元测试（1610 / 76 文件）、类型检查、构建、NPE 红线、功能盘点、返回层级（37/37）、返回键语义（5 段），另新增弹层键盘让位（19/19）与桌面壳（14/14）。
+**诚实说明**：本批（v1.3.5）重跑了单元测试（1610 / 76 文件）、类型检查、构建、NPE 红线、功能盘点、返回层级（37/37）、返回键语义（5 段）、弹层键盘让位（19/19）、桌面壳（14/14），另新增列表区不横拖（18/18）。
+v1.3.4 的键盘让位与桌面壳、v1.3.3 的融球（29/29）、v1.3.2 的个人页翻译（13/13）、v1.3.1 的现场恢复（8/8）在各自批次验过。
 桌面 exe 由 CI 的 `windows-latest` 打（Linux 上要 wine 改 exe 资源，本地也跑通了一次，产物 `release/ghx-1.3.4-win-x64.exe` 86 MB，`file` 认成 NSIS 自解压、内层 `win-unpacked/ghx.exe` 是 PE32+）。
 v1.3.3 的融球（29/29）、v1.3.2 的个人页翻译（13/13）、v1.3.1 的现场恢复（8/8）在各自批次验过，这批没有回头改那些模块。回到底部、评论分页、
 私有图片等更早验过的条目**这次没有复跑**；`verify-*.py` 里其余脚本更早通过，改动碰到对应模块时再跑，
@@ -201,7 +203,7 @@ v1.3.3 的融球（29/29）、v1.3.2 的个人页翻译（13/13）、v1.3.1 的�
 
 - 补丁位 +1；满 10 进次版本（`0.9.9 → 1.0.0`）。
 - 版本号**只在 `package.json` 维护**，`scripts/sync-version.mjs` 同步到 gradle：`versionName` = 字面版本，`versionCode` = `major*10000 + minor*100 + patch`（1.2.0 → `10200`）。
-- 当前：`versionName 1.3.4` / `versionCode 10304`（准备发预发布）。
+- 当前：`versionName 1.3.5` / `versionCode 10305`（准备发预发布）。
 
 ```bash
 node scripts/bump-version.mjs 1.2.0    # 传「当前」版本，产出 1.2.1
@@ -245,7 +247,7 @@ tag 触发时版本取 tag 名，所以 **tag 必须与 `package.json` 一致**�
 - 有 → 不勾 Pre-release，并占用 `/releases/latest`（用户端会弹更新）。
 - 没有 → 预发布，`latest` 不动，静默更新。
 
-日常改动发预发布；用户确认过的版本才发正式版。当前 `latest` = **v1.3.1**（正式版）；v1.3.2 / v1.3.3 / v1.3.4 均为预发布。
+日常改动发预发布；用户确认过的版本才发正式版。当前 `latest` = **v1.3.1**（正式版）；v1.3.2 / v1.3.3 / v1.3.4 / v1.3.5 均为预发布。
 
 CI 第 18 步 `Verify signature` 硬校验指纹，签错直接失败——这是防止「包能装但覆盖不了」的最后一道闸。
 
