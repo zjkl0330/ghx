@@ -177,6 +177,7 @@ jobs:
             echo "$NOTES"
             echo ""
             echo "安装包：ghx-${TAG#v}-debug.apk（覆盖安装，本地令牌与审计日志不丢）"
+            echo "桌面版：ghx-${TAG#v}-win-x64.exe（免安装，Windows 10/11 64 位）"
             if [ -n "$PREV" ]; then
               echo ""
               echo "**Full Changelog**: https://github.com/${{ github.repository }}/compare/${PREV}...${TAG}"
@@ -225,3 +226,78 @@ jobs:
           fail_on_unmatched_files: true
           prerelease: false
           make_latest: true
+
+  # 桌面版（Windows 免安装 exe）。
+  #
+  # 为什么不和 APK 放同一个 job：electron-builder 打 Windows 包要用 rcedit 改 exe 的
+  # 图标与版本信息（Linux 上得靠 wine），放到 windows-latest 上跑最省事。
+  # 依赖 build job：Release 由那边创建，这里只往上挂文件，避免两个 job 抢同一个 Release。
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type-check and build web
+        run: pnpm build
+
+      # portable 目标是单文件 exe：双击即用，不写注册表、不需要管理员权限。
+      # 和 APK 一样不走签名证书（个人项目没有代码签名），Windows SmartScreen
+      # 第一次会拦一下，说明里已经写明「更多信息 → 仍要运行」。
+      - name: Package portable exe
+        run: pnpm dist:win
+        env:
+          # 关掉「查找更新」，打包机上没有网络代理也能跑完
+          ELECTRON_BUILD_DEBUG: ''
+
+      - name: Verify exe
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem release\ghx-*-win-x64.exe | Select-Object -First 1
+          if (-not $exe) { throw '没有产出 exe' }
+          $size = [math]::Round($exe.Length / 1MB, 1)
+          Write-Host "产物：$($exe.Name)  $size MB"
+          if ($exe.Length -lt 40MB) { throw "exe 只有 $size MB，明显不完整" }
+          $fs = [IO.File]::OpenRead($exe.FullName)
+          $head = New-Object byte[] 2
+          $fs.Read($head, 0, 2) | Out-Null
+          $fs.Close()
+          if ($head[0] -ne 0x4D -or $head[1] -ne 0x5A) { throw '不是 PE 文件（缺 MZ 头）' }
+          $ver = (Get-Item $exe.FullName).VersionInfo.ProductVersion
+          Write-Host "版本信息：$ver"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ghx-desktop-${{ github.ref_name }}
+          path: release/ghx-*-win-x64.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      # 挂到 build job 已经建好的 Release 上；预发布/正式版沿用那边的判定，
+      # 这里不再重复读 tag 注解。
+      - name: Attach exe to release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          gh release upload "$TAG" release/ghx-*-win-x64.exe --clobber
+          echo "已挂到 Release $TAG"

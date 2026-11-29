@@ -1,0 +1,310 @@
+/*
+ * ghx 的桌面壳（Electron 主进程）。
+ *
+ * 目标不是「再写一个应用」，而是让同一份 dist/ 在 Windows / macOS / Linux 上
+ * 跑出和手机一样的界面 —— 所以这里只做手机壳做过的那几件事：
+ *
+ *   1. 托管 dist/：起一个只监听 127.0.0.1 的静态服务，而不是 file://。
+ *      file:// 的 origin 是 null，带 Authorization 头的 fetch 会触发 preflight，
+ *      GitHub 虽然回 `*`，但 null origin 在部分版本上会被拒；本地 http 的
+ *      origin 是正常源，预检、缓存、localStorage 行为都和浏览器一致。
+ *   2. 外链一律交给系统浏览器：应用里没有第二个窗口的概念，GitHub 网页版
+ *      在窄窗口里也没法用。
+ *   3. 下载走系统「另存为」：网页层的 <a download> 在 Electron 里会直接落到
+ *      下载目录，用户找不到；这里接管 will-download 弹保存框。
+ *
+ * 不做的事：自动更新（桌面版由 Release 手动换包）、托盘、多窗口。
+ * 这些都会引入新的状态，和「一个页面栈」的 App 结构冲突。
+ */
+
+const { app, BrowserWindow, Menu, dialog, session, shell } = require('electron')
+const http = require('node:http')
+const fs = require('node:fs')
+const path = require('node:path')
+
+const ROOT = path.join(__dirname, '..')
+const DIST = path.join(ROOT, 'dist')
+const DEV_URL = process.env.GHX_DEV_URL || ''
+const APP_ID = 'dev.zjkl.ghx'
+
+/** 静态服务只认这些类型；其余按二进制发，避免猜错编码 */
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.otf': 'font/otf',
+  '.map': 'application/json; charset=utf-8',
+}
+
+/** 单实例：第二次启动把已有窗口拉到前台，而不是开第二份（两份会抢同一份 localStorage） */
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+  process.exit(0)
+}
+
+let win = null
+let server = null
+let origin = ''
+
+/**
+ * 起本地静态服务。
+ *
+ * 端口交给系统分配（listen 0），避免和 vite preview / 用户自己的服务撞端口。
+ * 只监听 127.0.0.1：同一局域网的其他设备访问不到，令牌不会因为开了桌面版而暴露。
+ */
+function startServer() {
+  return new Promise((resolve, reject) => {
+    const s = http.createServer((req, res) => {
+      let pathname = '/'
+      try {
+        pathname = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname)
+      } catch {
+        res.writeHead(400).end('bad request')
+        return
+      }
+      if (pathname.endsWith('/')) pathname += 'index.html'
+
+      /*
+       * 先 resolve 再判前缀：`..%2f` 解码成 `/../../package.json` 之后，
+       * path.normalize 会把 `..` 直接消掉、反而落回 dist 里，等于没挡。
+       * resolve 会把它算到 dist 外面，前缀检查才有意义。
+       */
+      const file = path.resolve(DIST, '.' + pathname)
+      if (!file.startsWith(DIST + path.sep) && file !== DIST) {
+        res.writeHead(403).end('forbidden')
+        return
+      }
+
+      const send = (target) => {
+        fs.readFile(target, (err, buf) => {
+          if (err) {
+            // 目录被访问、文件丢失：单页应用只有 index.html 一个入口，回退过去
+            if (target !== path.join(DIST, 'index.html')) {
+              send(path.join(DIST, 'index.html'))
+              return
+            }
+            res.writeHead(404).end('not found')
+            return
+          }
+          res.writeHead(200, {
+            'content-type': MIME[path.extname(target).toLowerCase()] || 'application/octet-stream',
+            // 桌面版是本地资源，禁掉缓存反而更快看到新版本（换包后旧缓存最容易出怪问题）
+            'cache-control': 'no-store',
+          })
+          res.end(buf)
+        })
+      }
+
+      fs.stat(file, (err, st) => {
+        if (!err && st.isFile()) send(file)
+        else send(path.join(DIST, 'index.html'))
+      })
+    })
+
+    s.on('error', reject)
+    s.listen(0, '127.0.0.1', () => {
+      const port = s.address().port
+      origin = `http://127.0.0.1:${port}`
+      resolve(s)
+    })
+  })
+}
+
+/** 窗口大小与位置记在 userData 里；跨显示器拔掉后坐标可能落在屏幕外，读回来要校验 */
+function stateFile() {
+  return path.join(app.getPath('userData'), 'window-state.json')
+}
+
+function readState() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(stateFile(), 'utf8'))
+    if (typeof raw.width !== 'number' || typeof raw.height !== 'number') return null
+    return raw
+  } catch {
+    return null
+  }
+}
+
+function saveState(box) {
+  try {
+    fs.writeFileSync(stateFile(), JSON.stringify(box))
+  } catch {
+    /* 记不住下次开小一点，不影响使用 */
+  }
+}
+
+function visibleOnSomeDisplay(box) {
+  const { screen } = require('electron')
+  return screen.getAllDisplays().some(({ workArea: a }) => {
+    return (
+      box.x < a.x + a.width - 80 &&
+      box.x + box.width > a.x + 80 &&
+      box.y < a.y + a.height - 40 &&
+      box.y + box.height > a.y
+    )
+  })
+}
+
+function createWindow() {
+  const prev = readState()
+  const options = {
+    width: 1100,
+    height: 780,
+    minWidth: 400,
+    minHeight: 520,
+    backgroundColor: '#0d1117',
+    title: 'ghx · GitHub 控制台',
+    show: false,
+    autoHideMenuBar: true,
+    icon: path.join(ROOT, 'electron', 'icon.png'),
+    webPreferences: {
+      // 页面是纯前端，不需要任何 Node 能力；preload 只暴露版本号这类只读信息
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      spellcheck: false,
+      preload: path.join(__dirname, 'preload.cjs'),
+    },
+  }
+  if (prev && visibleOnSomeDisplay(prev)) {
+    options.x = prev.x
+    options.y = prev.y
+    options.width = Math.max(400, prev.width)
+    options.height = Math.max(520, prev.height)
+  }
+
+  const w = new BrowserWindow(options)
+  win = w
+
+  // 先让窗口空白着，等页面第一帧再显示：深色背景 + 内联启动遮罩，不会闪白
+  w.once('ready-to-show', () => w.show())
+
+  const base = DEV_URL || origin
+  w.loadURL(DEV_URL || origin + '/')
+
+  /*
+   * 新窗口一律拒绝，改用系统浏览器。
+   * 项目里 README 的外链是 <a target="_blank">，不拦会开出一个没有地址栏的子窗口。
+   */
+  w.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+
+  // 页内跳转只允许留在壳里；跳到 github.com 之类的地址交给系统浏览器
+  w.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith(base)) {
+      e.preventDefault()
+      if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+    }
+  })
+
+  w.on('close', () => {
+    if (!w.isDestroyed()) saveState(w.getBounds())
+  })
+
+  w.on('closed', () => {
+    win = null
+  })
+
+  // F12 开调试，Ctrl+R 重载：桌面版出问题时用户至少能自己重载一次
+  w.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return
+    if (input.key === 'F12') {
+      w.webContents.toggleDevTools()
+      event.preventDefault()
+    } else if ((input.control || input.meta) && input.key.toLowerCase() === 'r') {
+      w.webContents.reload()
+      event.preventDefault()
+    }
+  })
+
+  return w
+}
+
+/**
+ * 下载：网页层的 <a download> 会触发 will-download。
+ *
+ * 不接管的话文件直接落进系统下载目录，用户点了「保存」却找不到东西，
+ * 在手机上还能靠通知栏，桌面上没有任何提示。这里弹系统保存框，取消就真取消。
+ */
+function wireDownloads() {
+  session.defaultSession.on('will-download', (event, item, webContents) => {
+    const owner = BrowserWindow.fromWebContents(webContents) || win
+    const suggested = path.join(app.getPath('downloads'), item.getFilename())
+    // 先暂停：保存框是异步的，不暂停的话后台已经开始往临时文件写了
+    item.pause()
+    const opts = {
+      title: '保存文件',
+      defaultPath: suggested,
+      buttonLabel: '保存',
+    }
+    const done = owner && !owner.isDestroyed()
+      ? dialog.showSaveDialog(owner, opts)
+      : dialog.showSaveDialog(opts)
+    done.then((r) => {
+      if (r.canceled || !r.filePath) {
+        item.cancel()
+        return
+      }
+      item.setSavePath(r.filePath)
+      item.resume()
+    }).catch(() => item.cancel())
+  })
+}
+
+async function boot() {
+  // Windows 任务栏分组与通知归属；不设会用 electron.exe 的默认图标
+  app.setAppUserModelId(APP_ID)
+
+  try {
+    server = await startServer()
+  } catch (err) {
+    dialog.showErrorBox('ghx 启动失败', `本地资源服务没能启动：\n${String(err)}`)
+    app.quit()
+    return
+  }
+
+  wireDownloads()
+  createWindow()
+
+  app.on('second-instance', () => {
+    if (!win) return
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+  })
+}
+
+// 菜单栏在 Windows 上会占掉一行，功能又全在页面里，直接去掉
+Menu.setApplicationMenu(null)
+
+app.whenReady().then(boot)
+
+app.on('window-all-closed', () => {
+  // macOS 的习惯是关窗不退；Windows / Linux 上退干净，避免后台留着一个占端口的进程
+  if (process.platform !== 'darwin') app.quit()
+})
+
+app.on('activate', () => {
+  if (BrowserWindow.getAllWindows().length === 0) createWindow()
+})
+
+app.on('before-quit', () => {
+  if (server) {
+    server.close()
+    server = null
+  }
+})

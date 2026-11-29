@@ -164,6 +164,20 @@
   --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--inset-bottom, 0px));
   --safe-left: max(env(safe-area-inset-left, 0px), var(--inset-left, 0px));
   --safe-right: max(env(safe-area-inset-right, 0px), var(--inset-right, 0px));
+
+  /*
+   * 键盘占位高度。
+   *
+   * 两个来源取最大值，原因和上面的 safe-* 一样：
+   * - --inset-ime：Android 原生在 decorFitsSystemWindows=false 之后量到的 IME inset，
+   *   这是安卓上唯一可靠的来源 —— 窗口不再缩小，visualViewport 量不到；
+   * - --vv-ime：页面自己用 visualViewport 算的差值，给浏览器 / 桌面 / 老壳兜底。
+   *
+   * 弹层（.sheet）是 position:fixed，贴的是布局视口底边，不会跟着 .app 的
+   * padding-bottom 一起让位 —— 所以必须让它直接读这个变量，否则密码框会被键盘整个盖住。
+   */
+  --vv-ime: 0px;
+  --kb: max(var(--inset-ime, 0px), var(--vv-ime, 0px));
 }
 
 :root[data-theme='light'] {
@@ -562,7 +576,7 @@ textarea {
   display: flex;
   flex-direction: column;
   padding-top: var(--safe-top);
-  padding-bottom: var(--inset-ime, 0px);
+  padding-bottom: var(--kb, 0px);
   /* 用 background-color 而不是简写：data-bg='glow' 要在上面叠一层 background-image，
      简写会把那层 image 重置掉。 */
   background-color: var(--bg);
@@ -1068,7 +1082,10 @@ html[data-theme='light'] .glass-backdrop {
  */
 html[data-ime='1'] .tabbar,
 html[data-ime='1'] .glass-backdrop,
-html[data-ime='1'] .actionbar {
+html[data-ime='1'] .actionbar,
+html[data-vv-ime='1'] .tabbar,
+html[data-vv-ime='1'] .glass-backdrop,
+html[data-vv-ime='1'] .actionbar {
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.12s ease;
@@ -1331,13 +1348,15 @@ html[data-ime='1'] .actionbar {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: 0;
+  /* 键盘弹起时整块抬到键盘上方：fixed 定位贴布局视口底边，不吃 .app 的内边距 */
+  bottom: var(--kb, 0px);
   background: var(--surface);
   border-top: 1px solid var(--line);
   border-radius: 18px 18px 0 0;
   padding: 14px 16px calc(20px + var(--safe-bottom));
   z-index: 31;
-  max-height: 86vh;
+  /* 高度也要让出键盘那一段，否则抬起来之后顶部会顶到状态栏外面 */
+  max-height: calc(86vh - var(--kb, 0px));
   overflow-y: auto;
   box-shadow: 0 -18px 44px var(--shadow);
 }
@@ -4555,7 +4574,8 @@ button.ustat:active {
 }
 
 .sheet-tall {
-  max-height: 88vh;
+  /* 和 .sheet 用同一套键盘让位，不然日志 / 运行面板仍会被键盘压住 */
+  max-height: calc(88vh - var(--kb, 0px));
   display: flex;
   flex-direction: column;
 }
@@ -5041,6 +5061,20 @@ button.ustat:active {
   }
 }
 
+/*
+ * 桌面壳（Electron）单独收一档宽度。
+ *
+ * 上面的横屏规则为了让平板不露白边把内容铺满整宽 —— 桌面窗口宽 1100 时，
+ * 仓库行会被拉到满屏，标题在左、星标在右，眼球要横跨半个屏幕才对得上。
+ * 收到 860px 后一行仍然宽裕，但读起来还是一列。
+ * 选择器带 html[data-desktop]，特异性高于 :root，能盖掉 orientation 里的 100%。
+ */
+@media (min-width: 900px) {
+  html[data-desktop='1'] {
+    --content-max: 860px;
+  }
+}
+
 @media (orientation: landscape) and (max-height: 620px) {
   /* 高度 / 圆角 / 离屏距离都走变量：压暗层读的是同一组数，改一处两边跟着变 */
   :root {
@@ -5065,7 +5099,7 @@ button.ustat:active {
   }
 
   .sheet {
-    max-height: 94vh;
+    max-height: calc(94vh - var(--kb, 0px));
   }
 }
 
@@ -6927,7 +6961,7 @@ html[data-safe='1'] .backtotop {
  * 给它一个可滚动的上限，并让底部说明始终跟着内容走，不压在按钮上。
  */
 .bk-sheet {
-  max-height: 88vh;
+  max-height: calc(88vh - var(--kb, 0px));
   overflow-y: auto;
 }
 
@@ -7062,7 +7096,7 @@ html[data-safe='1'] .backtotop {
 
 /* 密钥面板：两块内容上下排，用分隔线而不是卡片嵌套，少一层阴影 */
 .sec-sheet {
-  max-height: 88vh;
+  max-height: calc(88vh - var(--kb, 0px));
   overflow-y: auto;
 }
 

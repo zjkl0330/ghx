@@ -6,7 +6,7 @@
 
 ## 一句话
 
-安卓上的 GitHub 本地控制台（包名 `dev.zjkl.ghx`）。纯前端直连 `api.github.com`，不依赖任何后端 —— 因为用户经常打不开 github.com，但 API 通常还是通的。
+安卓与 Windows 上的 GitHub 本地控制台（包名 `dev.zjkl.ghx`）。纯前端直连 `api.github.com`，不依赖任何后端 —— 因为用户经常打不开 github.com，但 API 通常还是通的。同一份 `dist/` 由 Capacitor（安卓）和 Electron（Windows）两个壳消费。
 
 ## 30 秒上手
 
@@ -88,6 +88,7 @@ Capacitor 7 + React 19 + TypeScript + Vite。没有 router、没有 markdown 库
 | `archive.ts` | 源码 zip：`archiveFileName` / `archivePath` / `codeloadViaProxy`、`archiveCandidates`（四条候选按可通性排序）、`pickArchive`（HEAD 探活取第一条通的） |
 | `immersive.ts` | 沉浸式全屏的 JS 侧：`setImmersive(on)` 调自写的 `Immersive` 原生插件（Web 端静默跳过） |
 | `users.ts` | 用户维度纯逻辑：`visibleUserRepos`（排序 + 只看源仓库）、`forkCount`、`userKindLabel`、`displayName`、`userFacts`（公司/位置/博客/X/加入，空字段不出现）、`normalizeBlogUrl`（补协议）、`joinedText`、`followPath`、`hasMoreFollowers`、`userRepoSummary` |
+| `keyboard.ts` | 软键盘让位：`keyboardInset(innerH, vvH, vvTop)`（<120px 视为地址栏伸缩）、`watchKeyboard()` 写 `--vv-ime` 与 `data-vv-ime`，键盘变化后把 `.sheet` 里正在编辑的框滚回可视区 |
 | `appearance.ts` | 外观偏好（强调色 / 底栏形态 / 底栏文字 / 背景 / 玻璃 / 动效）：`normalizeAppearance` 逐字段兜底、`applyAppearance` 只写 `<html data-*>`、`ACCENTS` 色板、`accentSwatch` |
 | `boot.ts` | 首屏遮罩的撤除：给 `#boot` 打 `data-leaving`，`transitionend` + 420ms 超时双保险，重复调用幂等 |
 | `format.ts` | 相对时间、短日期、体积、紧凑数字、路径切分 |
@@ -128,7 +129,7 @@ Capacitor 7 + React 19 + TypeScript + Vite。没有 router、没有 markdown 库
 > **玻璃为什么看起来像实心板（v0.6.2 量出来的，别再靠调 alpha 试）**：① 旧 tint `rgba(22,27,34,.42)` 叠在 `#0D1117` 上是 `rgb(17,21,28)`，对比度 **1.03:1**；浅色白 tint 叠白底更彻底，**1.00:1** —— 填充色和页面底色其实是一个颜色，看得见它全靠边框 + 顶边高光 + 大投影，而那三样都是「实体卡片」的线索。② `blur(<length>)` 的参数是高斯核**标准差**，`blur(34px)` 的 3σ≈102px，胶囊只有 58px 高，一半以上采样能量来自元素外，背后内容被平均成色斑 —— 透不出形状，眼睛就判定成不透明。③ `brightness(1.02)` 对 `(13,17,23)` 取整后完全不变，是空操作；浅色下还会被 clip。④ 解法不是降 alpha（降到 0.1 只是「没有板」），而是：tint 0.26 + `blur(12px)` + `saturate(185%)` + 1px `conic-gradient` 镜面环，可读性交给玻璃**背后**的 `.glass-backdrop` 压暗层 —— 这正是 HIG 对 clear 变体的建议：不透明度加在玻璃背后，不是加在玻璃上。⑤ `isolation: isolate` **不在** backdrop root 的触发条件里（Filter Effects 2 只列 filter / opacity<1 / mask / clip-path / backdrop-filter / mix-blend-mode / 对应 will-change），别再把它写成「会切断模糊」；`.tabbar button.on::before` 里的 `backdrop-filter` 才是真空操作 —— 父级已建 backdrop root，子元素采样到的是父级填充。⑥ 老 WebView 降级分支要同时补回实色 `border-color`，否则 transparent 边框会露出窗口底色。
 > **镜面环不能和底色挤在一组 `background` 里（v0.6.5 的根因）**：`linear-gradient(玻璃色) padding-box, conic(环) border-box` 这招只在不透明底色下成立。玻璃是半透明的，padding-box 那层压不住 border-box 的 conic —— 环在 0deg/360deg 是纯白，整块底栏被垫成白板，**alpha 调到 0.18 也一样白**，所以「浅色怎么调都不透」根本不是色值问题。现在环由 `.tabbar::after` 画：`padding: 1px` + `mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)` + `mask-composite: exclude`，只留 1px 边。另：浅色用 0.20 底色 + `blur(6px)`，`blur` 是标准差，σ=12px 时 3σ=36px 已超过胶囊高度，一行 14px 正文会被平均成纯色 —— 想「看见背后」就必须把 σ 压到 6px 附近，不能只降 alpha。
 
-> **全屏（edge-to-edge）的坑**：① 别把 Capacitor 的 `adjustMarginsForEdgeToEdge` 设成 `auto`/`force` —— 它会直接给 WebView 加四边 margin 并 `CONSUMED`，全屏立刻失效；保持 `disable`，由 `MainActivity` 自己 `setDecorFitsSystemWindows(false)`。② `env(safe-area-inset-*)` 在 Android WebView 多数机型恒为 0，必须把 `WindowInsetsCompat` 量出来的值注入成 `--inset-*`，CSS 里用 `max(env(...), var(--inset-*))` 取大值（不能相加，否则重复让位）。③ `setDecorFitsSystemWindows(false)` 之后 `adjustResize` 不再缩窗口，输入法只报 `ime` insets —— 页面要自己 `padding-bottom: var(--inset-ime)`，底栏与压暗层同时淡出，否则键盘会盖住输入框。④ `StatusBar.setOverlaysWebView()` 只动状态栏、用的全是 API 30 就废弃的 `setSystemUiVisibility`，铺不到导航栏；`StatusBar.hide()` 也不设 `systemBarsBehavior`。要沉浸式全屏就用自写的 `ImmersivePlugin`（`WindowInsetsControllerCompat.hide(systemBars)` + `BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`）。⑤ 自定义插件必须在 `super.onCreate()` **之前** `registerPlugin()`，Bridge 在 `super` 里就建好了。
+> **全屏（edge-to-edge）的坑**：① 别把 Capacitor 的 `adjustMarginsForEdgeToEdge` 设成 `auto`/`force` —— 它会直接给 WebView 加四边 margin 并 `CONSUMED`，全屏立刻失效；保持 `disable`，由 `MainActivity` 自己 `setDecorFitsSystemWindows(false)`。② `env(safe-area-inset-*)` 在 Android WebView 多数机型恒为 0，必须把 `WindowInsetsCompat` 量出来的值注入成 `--inset-*`，CSS 里用 `max(env(...), var(--inset-*))` 取大值（不能相加，否则重复让位）。③ `setDecorFitsSystemWindows(false)` 之后 `adjustResize` 不再缩窗口，输入法只报 `ime` insets —— `.app` 要 `padding-bottom: var(--kb)`，底栏与压暗层同时淡出，否则键盘会盖住输入框。**底部弹层是 `position: fixed`，不吃 `.app` 的 padding**：`.sheet` 的 `bottom` 与 `max-height` 必须自己读 `--kb`（= `max(--inset-ime, --vv-ime)`），v1.3.4 之前密钥密码框被键盘整块盖住就是这么来的。④ `StatusBar.setOverlaysWebView()` 只动状态栏、用的全是 API 30 就废弃的 `setSystemUiVisibility`，铺不到导航栏；`StatusBar.hide()` 也不设 `systemBarsBehavior`。要沉浸式全屏就用自写的 `ImmersivePlugin`（`WindowInsetsControllerCompat.hide(systemBars)` + `BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`）。⑤ 自定义插件必须在 `super.onCreate()` **之前** `registerPlugin()`，Bridge 在 `super` 里就建好了。
 
 > **启动屏的三个坑（v0.6.4）**：① `android:background` 是 View 属性，写在主题里对窗口无效 —— 启动背景必须用 `android:windowBackground`，否则 Android 11 及以下显示的是 DayNight 默认底色，开屏先白/黑闪一下。② `windowSplashScreenAnimatedIcon` 不要复用 `@mipmap/ic_launcher_foreground`：自适应图标前景层是 108dp 画布里只占 66dp，系统又按 192dp 的圆裁一次，图标会小到看不清。用专用矢量，且形状必须是正圆（无 `iconBackgroundColor` 时系统强制圆裁，方形图标的四角会被切）。③ WebView 内的启动遮罩尺寸要对齐系统 splash：Android 12 的内容圆是 192dp，遮罩里的图标直径按 192 铺（本项目的 SVG viewBox 就是 192，铺 184px），差一倍时切换会明显「缩一下」。
 
@@ -762,6 +763,13 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - 多账号偏好：`ghx.acct.pref` 存「切回账号是否接着上次看」；每个账号的现场（路由栈/筛选/排序/置顶/快照）落盘 `ghx.ws.<id>`，重启也恢复；删号顺手清掉。设置页「账号与网络」新增开关，关闭后切号回首页。
   - `verify-trkeep.py`（链接存活/坏字回退/译文生效）、`verify-acctpref.py`（开关落盘与重载保持）；单测 1396 → 1418。
 
+- **v1.3.4**：Windows 桌面版 + 键盘不再盖住密码框。
+  - **弹层不吃 `.app` 的键盘 padding**：`.sheet` 是 `position: fixed; bottom: 0`，贴布局视口底边；`decorFitsSystemWindows=false` 之后窗口不缩，IME 只报 inset，`.app` 让了位而弹层没让，密钥密码框整块被键盘压住。现在 `--kb = max(--inset-ime, --vv-ime)`，`.sheet` 的 `bottom` 与 `max-height` 都读它；`--vv-ime` 由 `src/lib/keyboard.ts` 用 visualViewport 兜底。
+  - **桌面壳 `electron/`**：主进程起 127.0.0.1 随机端口的静态服务托管 `dist/`（不用 `file://`：null origin 的预检会被 GitHub 拒）；外链 `shell.openExternal`；`will-download` 弹「另存为」；窗口尺寸位置记 userData；`preload.cjs` 只暴露 `window.ghxDesktop`。
+  - **桌面布局**：`html[data-desktop]` 把 `--content-max` 收到 860px（否则手机横屏的 `100%` 会让仓库行横跨整屏）；设置页隐藏「更新通道 / 应用内下载」，只留「打开 Releases」。
+  - **打包**：`electron-builder --win portable`，CI 新增 `desktop` job（windows-latest，`needs: build`），tag 时把 exe 挂到同一个 Release。Linux 本地打要 `wine64 + wine32`，否则 rcedit 改不了 exe 资源。
+  - 验收：`scripts/verify-keyboard.py`（19）、`scripts/verify-desktop.py`（14）；键盘脚本反向验证过（`bottom: 0` 时 5 条必挂）。单测 1604 → 1610。
+
 - 已知边界：发行版附件上传在 WebView 路线走不通（预检不放行 `Content-Type`），要传只能自写原生流式上传，本版未做；通知与 Watch 仅 classic 令牌；无密钥时 MyMemory 额度有限。
 
 ## AI（方案已定，未开工）
@@ -770,9 +778,11 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
 
 用户提的「环境变量代理」在 Worker 上成立，但有两个前提：工具必须是**有语义的白名单**（不能是 `gh_api(method, path, body)` 万能代理，那等于把令牌整个交出去）；并且要接受「令牌从本机搬到 Cloudflare」这个安全模型的改变，所以只能默认关闭。
 
-## 跨平台（方案已定，未开工）
+## 跨平台（Windows 已落地 Electron，iOS 未开工）
 
-方案在 `docs/cross-platform.md`，三条结论先记住，别重复调研：
+**v1.3.4 先用 Electron 把 Windows 版做出来了**，和 `docs/cross-platform.md` 里「桌面选 Tauri」的结论不一致，原因写在 ROADMAP 的 v1.3.4 段：Tauri 要 Rust 工具链、沙箱里没法把窗口真跑起来，Electron 能复用 dist 并当场截图验收，代价是 86 MB。前端只依赖 `window.ghxDesktop` 一个标记，将来换壳不用动业务代码。
+
+原方案在 `docs/cross-platform.md`，三条结论先记住，别重复调研：
 
 1. **iOS 用 Capacitor 7 iOS，桌面用 Tauri 2**。Capacitor 官方没有桌面平台，`@capacitor-community/electron` 停在 Cap 5/6。
 2. **最低版本 iOS 15.4 / macOS 12**，正好卡在 `mask-composite` 进 Safari 的版本（MDN BCD：Safari 15.4）。低于它镜面环要么写 `-webkit-mask-composite: xor` 旁路，要么整条不画。

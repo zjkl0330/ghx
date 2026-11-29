@@ -11,6 +11,7 @@ import {
 } from '../lib/appearance'
 import type { ResolvedTheme, ThemePref } from '../lib/theme'
 import type { FontPref } from '../lib/font'
+import { openExternal, UPDATE_OWNER, UPDATE_REPO } from '../lib/update'
 import { TAB_DEFS, type TabKey } from '../lib/tabs'
 import {
   TARGET_LANGS,
@@ -148,6 +149,8 @@ function SwitchRow(p: {
 }
 
 export function SettingsPage(p: Props) {
+  /* 桌面壳（Electron）会在 preload 里写这个标记；安卓与网页上没有 */
+  const desktop = typeof window !== 'undefined' && window.ghxDesktop?.desktop === true
   const [url, setUrl] = useState(p.baseUrl)
   const [key, setKey] = useState(p.azureKey)
   const [showKey, setShowKey] = useState(false)
@@ -688,50 +691,84 @@ export function SettingsPage(p: Props) {
 
           <div className="section-title">版本与更新</div>
           <div className="panel">
-            <div className="kv-row">
-              <span>当前版本</span>
-              <b className="mono">v{p.version}</b>
-            </div>
-            <div className="kv-row">
-              <span>状态</span>
-              <b style={{ color: p.hasUpdate ? 'var(--green)' : 'var(--text-dim)' }}>
-                {p.hasUpdate
-                  ? `可更新至 v${p.latestVersion}${p.latestIsBeta ? '（测试版）' : ''}`
-                  : ago(p.updateCheckedAt)}
-              </b>
-            </div>
-            <button
-              className={`btn block ${p.hasUpdate ? 'primary' : 'ghost'}`}
-              style={{ marginTop: 10 }}
-              onClick={p.onCheckUpdate}
-            >
-              <Icon name={p.hasUpdate ? 'download' : 'refresh'} size={14} />
-              {p.hasUpdate
-                ? `发现新版本 v${p.latestVersion}${p.latestIsBeta ? '（测试版）' : ''}`
-                : '检查更新'}
-            </button>
+            {desktop ? (
+              /*
+               * 桌面版不自动更新：新版是换一个 exe，进程没法覆盖自己，也没有安装器。
+               * 「更新通道」是安卓 stable/beta 的概念，桌面上只会让人以为点一下就能升，
+               * 所以整段换成去 Release 的入口。
+               */
+              <>
+                <div className="kv-row">
+                  <span>当前版本</span>
+                  <b className="mono">v{p.version} · Windows 桌面版</b>
+                </div>
+                <div className="hint" style={{ marginTop: 8 }}>
+                  换新版：到 Releases 下载 ghx-x.y.z-win-x64.exe，关掉旧窗口后用新文件覆盖即可。
+                  令牌、保险库与设置都存在用户目录，换包不会丢。
+                </div>
+                <button
+                  className="btn ghost block"
+                  style={{ marginTop: 10 }}
+                  onClick={() =>
+                    void openExternal(`https://github.com/${UPDATE_OWNER}/${UPDATE_REPO}/releases`)
+                  }
+                >
+                  <Icon name="download" size={14} />
+                  打开 Releases
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="kv-row">
+                  <span>当前版本</span>
+                  <b className="mono">v{p.version}</b>
+                </div>
+                <div className="kv-row">
+                  <span>状态</span>
+                  <b style={{ color: p.hasUpdate ? 'var(--green)' : 'var(--text-dim)' }}>
+                    {p.hasUpdate
+                      ? `可更新至 v${p.latestVersion}${p.latestIsBeta ? '（测试版）' : ''}`
+                      : ago(p.updateCheckedAt)}
+                  </b>
+                </div>
+                <button
+                  className={`btn block ${p.hasUpdate ? 'primary' : 'ghost'}`}
+                  style={{ marginTop: 10 }}
+                  onClick={p.onCheckUpdate}
+                >
+                  <Icon name={p.hasUpdate ? 'download' : 'refresh'} size={14} />
+                  {p.hasUpdate
+                    ? `发现新版本 v${p.latestVersion}${p.latestIsBeta ? '（测试版）' : ''}`
+                    : '检查更新'}
+                </button>
 
-            <div className="tgl-label" style={{ marginTop: 14 }}>
-              更新通道
-            </div>
-            <div className="seg" style={{ margin: 0 }}>
-              <button className={p.updateMode === 'stable' ? 'on' : ''} onClick={() => p.onUpdateMode('stable')}>
-                正式版
-              </button>
-              <button className={p.updateMode === 'beta' ? 'on' : ''} onClick={() => p.onUpdateMode('beta')}>
-                测试版
-              </button>
-              <button className={p.updateMode === 'off' ? 'on' : ''} onClick={() => p.onUpdateMode('off')}>
-                关掉
-              </button>
-            </div>
-            <div className="hint" style={{ marginTop: 8 }}>
-              {p.updateMode === 'beta'
-                ? '测试版连预发布一起提示，能先用到新功能，但不保证稳定；装回正式版只要切回上一档再更新一次。两个通道同一个签名，可以互相覆盖安装。'
-                : p.updateMode === 'off'
-                  ? '已关闭启动检查：不会再出现红点和更新横幅；想升级时点上面的「检查更新」即可。'
-                  : '只提示正式版：标了 Pre-release 的包不会催你升级。想先试新功能，可以切到「测试版」。'}
-            </div>
+                <div className="tgl-label" style={{ marginTop: 14 }}>
+                  更新通道
+                </div>
+                <div className="seg" style={{ margin: 0 }}>
+                  <button
+                    className={p.updateMode === 'stable' ? 'on' : ''}
+                    onClick={() => p.onUpdateMode('stable')}
+                  >
+                    正式版
+                  </button>
+                  <button className={p.updateMode === 'beta' ? 'on' : ''} onClick={() => p.onUpdateMode('beta')}>
+                    测试版
+                  </button>
+                  <button className={p.updateMode === 'off' ? 'on' : ''} onClick={() => p.onUpdateMode('off')}>
+                    关掉
+                  </button>
+                </div>
+                <div className="hint" style={{ marginTop: 8 }}>
+                  {p.updateMode === 'beta'
+                    ? '测试版连预发布一起提示，能先用到新功能，但不保证稳定；装回正式版只要切回上一档再更新一次。两个通道同一个签名，可以互相覆盖安装。'
+                    : p.updateMode === 'off'
+                      ? '已关闭启动检查：不会再出现红点和更新横幅；想升级时点上面的「检查更新」即可。'
+                      : '只提示正式版：标了 Pre-release 的包不会催你升级。想先试新功能，可以切到「测试版」。'}
+                </div>
+              </>
+            )}
+
             <div className="tgl-label" style={{ marginTop: 14 }}>
               下载方式
             </div>

@@ -113,6 +113,25 @@ P0 六项与 P1 六项全部落地，外加两处顺手补齐（提交历史页�
 4. `pnpm build` 通过，APK 签名指纹与历史一致。
 5. 每个功能写清「哪些情况不支持」，不要用「应该没问题」糊过去。
 
+## v1.3.4 交付（Windows 桌面版 + 键盘不再盖住密码框，预览版）
+
+用户提了两件事：「编写 exe 程序，也就是电脑版」与「解密密钥的密码输入键盘会挡住输入框导致看不见」。
+
+| 项 | 板块 | 说明 |
+|---|---|---|
+| 弹层让开键盘 | 全局样式 | `.sheet` 是 `position: fixed; bottom: 0`，贴布局视口底边。全屏铺满（`decorFitsSystemWindows=false`）之后窗口不随键盘缩小、IME 只以 inset 上报；`.app` 用 padding 让了位，弹层一点没让，密钥密码框整个压在键盘下。现在 `--kb = max(--inset-ime, --vv-ime)`，弹层的 `bottom` 与 `max-height` 都读它 |
+| visualViewport 兜底 | 全局 | 新增 `src/lib/keyboard.ts`：`innerHeight - vv.height - vv.offsetTop`，低于 120px 当地址栏伸缩，不算键盘；浏览器 / 桌面 / 老壳没有原生 inset 时顶上 |
+| 焦点可见 | 弹层 | 键盘高度变化后，若正在编辑的框在 `.sheet` 里，等一帧 `scrollIntoView({ block: 'nearest' })` |
+| Windows 桌面版 | 新增 `electron/` | Electron 33 壳：托管 `dist/`（127.0.0.1 临时服务，避免 `file://` 的 null origin 预检）、外链交系统浏览器、下载走「另存为」；窗口 1100×780，尺寸位置记在 userData |
+| 桌面布局 | 样式 | `html[data-desktop]` 把内容列收到 860px，盖掉手机横屏的 `100%` |
+| 桌面更新入口 | 设置页 | 桌面不自动更新：隐藏「更新通道 / 应用内下载」，只留「打开 Releases」 |
+| 打包 | CI | 新增 `desktop` job（windows-latest），tag 时打 `ghx-<ver>-win-x64.exe`（portable 单文件）并挂到同一个 Release |
+
+**为什么是 Electron 而不是 `docs/cross-platform.md` 里选的 Tauri**：那份方案选 Tauri 是为了 7 MB 体积，代价是写 Rust 壳、CI 多一条工具链，而且沙箱里没法把窗口真跑起来。这次先要「能用的 exe」：Electron 直接复用同一份 `dist/`，本地能开窗口截图验收，代价是 86 MB。要压体积再按原方案换壳 —— 前端只依赖 `window.ghxDesktop` 一个标记，换壳不动业务代码。
+
+验收：`scripts/verify-keyboard.py`（19 条）、`scripts/verify-desktop.py`（14 条）。
+键盘脚本做过反向验证：把 `.sheet` 的 `bottom` 改回 `0`，5 条必挂 —— 密码框底边 738px，键盘上沿 524px，正是用户截图里的样子。
+
 ## v1.3.3 交付（底栏融球，预览版）
 
 用户贴了一套 metaball 原理（「不画边，画场」），要求底栏「改成类苹果这种」。
