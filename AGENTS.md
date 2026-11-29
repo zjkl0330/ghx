@@ -231,6 +231,27 @@ const scrollRef = useKeptScroll<HTMLDivElement>('shop:scroll')
 - 回归：`scripts/verify-restore.py`（8 条）。改这块要顺带做反向验证 ——
   把 `restorableStack` 改回恒等，脚本必须在「切回主账号」一项挂掉。
 
+### 底栏选中块：画的是场，不是位移
+
+`src/ui/TabMetaball.tsx` + `.tab-goo`（theme.css）。选中底色已经不在
+`button.on::before` 上——那里只剩 1px 描边和顶光，底色归 SVG。
+
+流程：`feGaussianBlur(σ=6)` 把形状散成 alpha 亮度场 → `feColorMatrix` 只放大
+alpha（`a*22-8`）→ 阈值 0.386 以上的像素留下。**融合是阈值线在场上重划**，
+不是两个形状贴一起，所以调"融合感"等于调 σ 与那个矩阵，不是调圆角。
+
+四条硬约束，改之前先读：
+
+| 约束 | 原因 |
+|---|---|
+| 填充必须**实色**，透明度放在容器 `opacity` | 阈值判的是 alpha；0.42 的半透明填充在 `a*22-8` 里算出来是负数，整块被抹掉 |
+| 容器从 `svg.parentElement` 取，不要让父级传 ref | 子组件 `useLayoutEffect` 早于父元素 commit ref，首帧拿到的是 null，静默跳过 → 「刚打开时块根本没画出来」 |
+| ResizeObserver 要**比对尺寸** | `observe()` 首回调无条件来一发，直接 `land()` 会把刚启动的动画抹平 |
+| σ=6 时两球心距 >16px 就断开 | 一格 118px，「跨格相融」几何上不成立；硬加终点球/起点残滴只会得到孤立的圆和挂着的残影 |
+
+新增 tab、改底栏内边距、加 dock 变体都不用动 JS：位置全来自 `offsetLeft/Width`
+的真实布局。但要保证 `.tabbar` 仍是 `TabMetaball` 的直接父级。
+
 ### 2. 缓存（`cache.ts`）
 
 GET 默认缓存，TTL 按路径：搜索 5min、`/user/repos` 60s、actions/runs 15s、其他 `/repos/*` 60s。

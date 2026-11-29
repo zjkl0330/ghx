@@ -138,6 +138,13 @@
   /* 微弱即可：底栏背后的正文已被模糊过，阴影只用来拉开一点点对比 */
   --tab-label-shadow: 0 1px 2px rgba(0, 0, 0, 0.38);
   --tab-active-base: rgba(255, 255, 255, 0.1);
+  /*
+   * 融球选中块。场叠加要求填充是**实色**：阈值判定读的是 alpha，
+   * 半透明填充（0.42）在 a*22-8 里会被整块抹掉，所以透明度交给容器
+   * 的 opacity 统一压，形状那一步只看 alpha 够不够。
+   */
+  --tab-blob: rgb(var(--accent-rgb));
+  --tab-blob-alpha: 0.38;
 
   --radius: 10px;
   /* 底栏高度：只留图标时收窄到 50px，页面让位也跟着它走 */
@@ -247,6 +254,9 @@
   --tab-fg: #3d444d;
   --tab-label-shadow: 0 1px 2px rgba(255, 255, 255, 0.85);
   --tab-active-base: rgba(255, 255, 255, 0.55);
+  /* 白玻璃上压蓝块会显脏，选中块退回「一层更亮的白」，靠蓝色文字区分 */
+  --tab-blob: #e9eff8;
+  --tab-blob-alpha: 0.82;
 }
 
 /* ---- 外观预览 ----
@@ -1187,6 +1197,51 @@ html[data-ime='1'] .actionbar {
     inset 0 1px 0 rgba(255, 255, 255, 0.2),
     inset 0 0 0 1px var(--glass-active-line),
     0 4px 16px var(--glass-active-glow);
+}
+
+/*
+ * 有融球层的底栏：底色由 SVG 负责，这里只留「玻璃」那两笔 ——
+ * 1px 内描边 + 顶部一道高光。两者都画在透明背景上，所以不会被 blob 的
+ * 半透明叠成一块脏色，idle 时看起来仍是一枚压上去的玻璃药丸。
+ *
+ * 动画期间必须让位（[data-goo='moving']）：它绑在按钮上，不会跟着液体走，
+ * 留着就是一块残影钉在出发点。返回键/切主题不会碰这个属性。
+ */
+.tabbar.with-goo button.on::before {
+  background: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 0 0 1px var(--glass-active-line),
+    0 4px 16px var(--glass-active-glow);
+  transition: opacity 0.12s linear;
+}
+
+.tabbar[data-goo='moving'] button.on::before {
+  opacity: 0;
+}
+
+/*
+ * 融球层：只画场，不接事件。
+ *
+ * z-index: -1 —— 落在底栏背景之上、::before 高光与文字之下。
+ * （负 z-index 的子元素画在父 background 之上，不是被背景盖住。）
+ *
+ * overflow: visible 是为了让 filter 的扩散区不被 SVG 自己的视口裁掉；
+ * 真正的裁切交给 .tabbar 的 overflow: hidden + 圆角，所以流出去也看不见。
+ */
+.tab-goo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  z-index: -1;
+  opacity: var(--tab-blob-alpha);
+}
+
+.tab-goo g {
+  fill: var(--tab-blob);
 }
 
 .tabbar button:active {

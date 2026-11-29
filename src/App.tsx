@@ -268,6 +268,7 @@ import { BatchSheet } from './ui/BatchSheet'
 import { BatchPickSheet } from './ui/BatchPickSheet'
 import { WorkflowSheet } from './ui/WorkflowSheet'
 import { useDescTranslation, type DescOptions } from './ui/useDescTranslation'
+import { TabMetaball } from './ui/TabMetaball'
 import { Icon } from './ui/icons'
 import './styles/theme.css'
 
@@ -3531,7 +3532,12 @@ export default function App() {
         <>
           {/* 玻璃背后的压暗层：让底栏静息时也有可采样的明暗过渡，见 theme.css */}
           <div className="glass-backdrop" aria-hidden="true" />
-          <nav className="tabbar">
+          <nav className="tabbar with-goo">
+          <TabMetaball
+            key={tabs.join('|')}
+            index={Math.max(0, tabs.indexOf(tab))}
+            animate={appearance.motion === 'full'}
+          />
           {tabs.map((key) => {
             const def = TAB_DEFS.find((t) => t.key === key)
             if (!def) return null
