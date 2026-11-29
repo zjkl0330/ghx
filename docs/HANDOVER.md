@@ -190,8 +190,10 @@ JAVA_HOME=/opt/jdk-21.0.2 /opt/gradle-8.11.1/bin/gradle assembleDebug --no-daemo
 
 `scripts/` 共 **55 个**脚本，其中 `verify-*.py` **44 个**，覆盖归档、批量、复制、下载、下载历史、分片、字体、游客模式、Markdown、镜像恢复、通知、溢出、发版说明、测速、目录、翻译保活、链接、更新、返回键、星标文件夹、操作排序、下载面板几何、备份、主副密钥、多账号隔离等。
 
-**诚实说明**：本批（v1.3.6）重跑了单元测试（1644 / 77 文件）、类型检查、构建、NPE 红线、功能盘点、返回层级（37/37）、返回键语义（5 段）、弹层键盘让位（19/19）、列表区不横拖（18/18）、桌面壳（17/17，含云盘通道），另新增云盘直存直取（21/21）。
-**没验到的**：安卓上的 CapacitorHttp 通道只确认了 `capacitor.config.json` 里 `CapacitorHttp.enabled` 已被 `cap sync` 写进 assets，沙箱里没有安卓设备/模拟器，PROPFIND 与 MKCOL 没在真机上跑过；真机首测请优先看「测试连接」这一步。
+**诚实说明**：本批（v1.3.7）重跑了单元测试（1644 / 77 文件）、类型检查、构建、NPE 红线、功能盘点、返回层级（37/37）、返回键语义（5 段）、弹层键盘让位（19/19）、列表区不横拖（18/18）、桌面壳（17/17，含云盘通道），另新增云盘直存直取（21/21）。
+**v1.3.7 修了 1.3.6 的一个隐患**：`plugins.CapacitorHttp.enabled` 会让 WebView 接管所有 http(s) 请求（见 `WebViewLocalServer.shouldInterceptRequest`），GitHub 的 `Link` 分页、ETag、ZIP 流都会被转到原生。已改为只显式调 `CapacitorHttp.request()`，配置里不再有 `plugins` 段。
+
+**没验到的**：安卓上的 CapacitorHttp 通道只确认了插件在 `Bridge.registerAllPlugins()` 里无条件注册、`request()` 不读 enabled，沙箱里没有安卓设备/模拟器，PROPFIND 与 MKCOL 没在真机上跑过；真机首测请优先看「测试连接」这一步。
 v1.3.4 的键盘让位与桌面壳、v1.3.3 的融球（29/29）、v1.3.2 的个人页翻译（13/13）、v1.3.1 的现场恢复（8/8）在各自批次验过。
 桌面 exe 由 CI 的 `windows-latest` 打（Linux 上要 wine 改 exe 资源，本地也跑通了一次，产物 `release/ghx-1.3.4-win-x64.exe` 86 MB，`file` 认成 NSIS 自解压、内层 `win-unpacked/ghx.exe` 是 PE32+）。
 v1.3.3 的融球（29/29）、v1.3.2 的个人页翻译（13/13）、v1.3.1 的现场恢复（8/8）在各自批次验过，这批没有回头改那些模块。回到底部、评论分页、
@@ -206,7 +208,7 @@ v1.3.3 的融球（29/29）、v1.3.2 的个人页翻译（13/13）、v1.3.1 的�
 
 - 补丁位 +1；满 10 进次版本（`0.9.9 → 1.0.0`）。
 - 版本号**只在 `package.json` 维护**，`scripts/sync-version.mjs` 同步到 gradle：`versionName` = 字面版本，`versionCode` = `major*10000 + minor*100 + patch`（1.2.0 → `10200`）。
-- 当前：`versionName 1.3.6` / `versionCode 10306`（准备发预发布）。
+- 当前：`versionName 1.3.7` / `versionCode 10307`（准备发预发布）。
 
 ```bash
 node scripts/bump-version.mjs 1.2.0    # 传「当前」版本，产出 1.2.1
@@ -250,7 +252,7 @@ tag 触发时版本取 tag 名，所以 **tag 必须与 `package.json` 一致**�
 - 有 → 不勾 Pre-release，并占用 `/releases/latest`（用户端会弹更新）。
 - 没有 → 预发布，`latest` 不动，静默更新。
 
-日常改动发预发布；用户确认过的版本才发正式版。当前 `latest` = **v1.3.1**（正式版）；v1.3.2 / v1.3.3 / v1.3.4 / v1.3.5 / v1.3.6 均为预发布。
+日常改动发预发布；用户确认过的版本才发正式版。当前 `latest` = **v1.3.1**（正式版）；v1.3.2 ～ v1.3.7 均为预发布。
 
 CI 第 18 步 `Verify signature` 硬校验指纹，签错直接失败——这是防止「包能装但覆盖不了」的最后一道闸。
 

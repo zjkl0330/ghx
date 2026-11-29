@@ -19,18 +19,17 @@ const config: CapacitorConfig = {
     // 禁止明文 http；不配置 server.url，保证离线可用
     androidScheme: 'https',
   },
-  plugins: {
-    /*
-     * 云盘同步要用原生请求。
-     *
-     * WebDAV 服务器基本不发 CORS 头，WebView 里 fetch 会被预检拦掉；
-     * CapacitorHttp 走 OkHttp，不发预检，也能发 PROPFIND / MKCOL 这些
-     * WebView 不常处理的方法。不开这一项，安卓上的云盘功能等于摆设。
-     */
-    CapacitorHttp: {
-      enabled: true,
-    },
-  },
+  /*
+   * 这里**不要**开 `plugins.CapacitorHttp.enabled`。
+   *
+   * 云盘同步确实需要原生请求（WebDAV 不发 CORS 头），但那个开关不是
+   * 「启用插件」，而是让 WebView 把**所有** http(s) 请求都拦下来交给原生 ——
+   * 连 GitHub API 的分页（Link 头）、ETag 缓存、ZIP 流式下载一起接管。
+   * 那些地方现在靠 fetch 的 Response 语义，被接管后头字段与 body 流都可能变。
+   *
+   * 插件本身在 Bridge.registerAllPlugins() 里无条件注册，`CapacitorHttp.request()`
+   * 直接调用就能走 OkHttp，不需要任何配置。所以只显式调用，不动全局 fetch。
+   */
 }
 
 export default config

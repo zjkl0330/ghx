@@ -786,6 +786,11 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - **目录自动建**：首次填 `ghx` 目录不存在，`davTest` 遇 404/409 走 MKCOL；`davUpload` 也一样。别把「先去网盘网页版建目录」推给用户。
   - 验收：`scripts/verify-dav.py`（21，自带 `scripts/dav-mock.py`）、`verify-desktop.py` 的云盘 3 条。反向验证过（关掉 MKCOL，4 条必挂）。
 
+- **v1.3.7**：收起 `CapacitorHttp` 的全局接管。
+  - `plugins.CapacitorHttp.enabled` 不是「启用插件」，而是让 WebView 把所有 http(s) 请求转给原生（`WebViewLocalServer.shouldInterceptRequest`）。开了它，GitHub 的 `Link` 分页、ETag、ZIP 流一起被接管，`Response` 语义会变。
+  - 插件在 `Bridge.registerAllPlugins()` 里无条件注册，`CapacitorHttp.request()` 直接调就走 OkHttp。**只显式调用，不要开 enabled**。
+  - 验收：`verify-dav.py` 21、`verify-desktop.py` 17、单测 1644。
+
 - 已知边界：发行版附件上传在 WebView 路线走不通（预检不放行 `Content-Type`），要传只能自写原生流式上传，本版未做；通知与 Watch 仅 classic 令牌；无密钥时 MyMemory 额度有限。
 
 ## AI（方案已定，未开工）

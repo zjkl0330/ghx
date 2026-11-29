@@ -18,7 +18,13 @@ function isNative(): boolean {
 
 const NATIVE_TIMEOUT = 20_000
 
-/** 原生通道：CapacitorHttp 的 method 是字符串，PROPFIND / MKCOL 都能原样发出去 */
+/**
+ * 原生通道：CapacitorHttp 的 method 是字符串，PROPFIND / MKCOL 都能原样发出去。
+ *
+ * 注意这里**不是**靠 `plugins.CapacitorHttp.enabled`：那个开关会让 WebView 接管
+ * 所有 http(s) 请求（包括 GitHub API 与 ZIP 下载）。插件在 Bridge 里无条件注册，
+ * 直接 request 就走 OkHttp —— 只影响这一条 WebDAV 通道。
+ */
 const nativeSend: DavTransport = async (req: DavRequest): Promise<DavResponse> => {
   const { CapacitorHttp } = await import('@capacitor/core')
   try {

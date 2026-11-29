@@ -113,6 +113,25 @@ P0 六项与 P1 六项全部落地，外加两处顺手补齐（提交历史页�
 4. `pnpm build` 通过，APK 签名指纹与历史一致。
 5. 每个功能写清「哪些情况不支持」，不要用「应该没问题」糊过去。
 
+## v1.3.7 交付（收起 CapacitorHttp 的全局接管，预览版）
+
+v1.3.6 为了让安卓的云盘通道走原生，开了 `plugins.CapacitorHttp.enabled`。
+翻 `@capacitor/android` 的源码才发现这个开关的语义不是「启用插件」：
+
+| 位置 | 实际行为 |
+|---|---|
+| `Bridge.registerAllPlugins()` | `CapacitorHttp` **无条件注册**，`request()` 随时可调 |
+| `WebViewLocalServer.shouldInterceptRequest` | 读 `CapacitorHttp.enabled`，为 true 时把 WebView 内所有 http(s) 请求交给 `CapacitorHttpUrlConnection` |
+| `CapacitorHttp.http()` | 不看 enabled，插件被调用就发 |
+
+也就是说，开这个开关等于让 GitHub API、`Link` 分页、ETag 缓存、ZIP 下载一起走原生 ——
+这些地方现在依赖 `fetch` 的 `Response`（头字段、`body` 流）。收窄成「只显式调
+`CapacitorHttp.request()`」，云盘通道不受影响，其余请求保持原样。
+
+验收：重跑 `verify-dav.py`（21）、`verify-desktop.py`（17）、单测 1644。
+`android/app/src/main/assets/capacitor.config.json`（由 `cap sync` 生成）里不再有
+`plugins` 段。
+
 ## v1.3.6 交付（云盘直存直取，预览版）
 
 用户一句：「没有类似篡改猴一样直接保存/读取云盘的功能啊」。

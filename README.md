@@ -14,7 +14,23 @@ Android 与 Windows 上的 GitHub 本地控制台。不给网页版当壳，直�
 
 国内访问 github.com 网页经常失败，但 `api.github.com` 通常还是通的。网页打不开 → 改不了仓库可见度、管不了令牌。ghx 就是补这个缺口：用一个装在本机的 App，通过 API 完成这些管理动作，不依赖任何后端服务。
 
-## 这一版改了什么（v1.3.6，预览版）
+## 这一版改了什么（v1.3.7，预览版）
+
+**把 1.3.6 里那个会影响全局网络请求的开关收窄了。**
+
+1.3.6 为了让安卓能发 WebDAV 请求，在 `capacitor.config.ts` 里开了
+`plugins.CapacitorHttp.enabled`。这个开关的真实语义不是「启用插件」，而是
+**让 WebView 把所有 http(s) 请求都拦下来交给原生** —— 连 GitHub API 的分页
+（`Link` 头）、ETag 缓存、ZIP 流式下载一起接管。那些地方现在依赖 `fetch`
+的 `Response` 语义，被接管后头字段与 body 流都可能变。
+
+插件本身在 `Bridge.registerAllPlugins()` 里是无条件注册的，直接调
+`CapacitorHttp.request()` 就走 OkHttp，不需要任何配置。所以这一版把开关去掉，
+只显式调用 —— 云盘同步照常，其余请求仍是原来的 `fetch`。
+
+> 预览版。按约定，正式版要你明确说一声才发。
+
+## 上一版（v1.3.6）
 
 **加了云盘直存直取：像篡改猴那样，配一次 WebDAV，之后一键备份、一键恢复。**
 
