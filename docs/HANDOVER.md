@@ -217,7 +217,7 @@ v1.3.3 的融球（29/29）、v1.3.2 的个人页翻译（13/13）、v1.3.1 的�
 
 - 补丁位 +1；满 10 进次版本（`0.9.9 → 1.0.0`）。
 - 版本号**只在 `package.json` 维护**，`scripts/sync-version.mjs` 同步到 gradle：`versionName` = 字面版本，`versionCode` = `major*10000 + minor*100 + patch`（1.2.0 → `10200`）。
-- 当前：`versionName 1.4.1` / `versionCode 10401`（未提交、未发）。上一版已发 v1.3.9（CI run `46379598384`，APK 20.4 MB / exe 85.5 MB）；v1.4.0 与本版仍在工作区。
+- 当前：`versionName 1.4.1` / `versionCode 10401`（**已发预发布**，CI run `46537279657`，build 与 desktop 两个 job 均 success，APK 20.4 MB / exe 85.5 MB）。上一版 v1.3.9（run `46379598384`）。
 
 ```bash
 node scripts/bump-version.mjs 1.2.0    # 传「当前」版本，产出 1.2.1
@@ -261,7 +261,7 @@ tag 触发时版本取 tag 名，所以 **tag 必须与 `package.json` 一致**�
 - 有 → 不勾 Pre-release，并占用 `/releases/latest`（用户端会弹更新）。
 - 没有 → 预发布，`latest` 不动，静默更新。
 
-日常改动发预发布；用户确认过的版本才发正式版。当前 `latest` = **v1.3.1**（正式版）；v1.3.2 ～ v1.4.1 均为预发布（v1.4.0 / v1.4.1 尚未发布）。
+日常改动发预发布；用户确认过的版本才发正式版。当前 `latest` = **v1.3.1**（正式版）；v1.3.2 ～ v1.4.1 均为预发布（v1.4.0 的内容随 v1.4.1 一起发出，没有单独的 v1.4.0 Release）。
 
 CI 第 18 步 `Verify signature` 硬校验指纹，签错直接失败——这是防止「包能装但覆盖不了」的最后一道闸。
 
@@ -270,6 +270,8 @@ CI 第 18 步 `Verify signature` 硬校验指纹，签错直接失败——这�
 tag 注解的 subject + body。CI 会追加安装包（APK + 桌面 exe）文件名、覆盖安装说明、`Full Changelog` 链接。所以注解要写给人看：**用户能感知的变化在前，内部重构在后**。
 
 **注解里不要用行首 `#`**：`git tag -F` 会把 `#` 开头的行当注释删掉，`## 有电脑版了` 这种小标题会整行消失（v1.3.4 踩过一次，Release 只能事后 PATCH 补）。要分段就用 `**加粗**`，或者用空行分段。
+
+**注解里也不要自己写「安装包是哪个文件」**：CI 会自动在正文尾部追加 `安装包：ghx-X.Y.Z-debug.apk` / `桌面版：ghx-X.Y.Z-win-x64.exe` 与 `Full Changelog` 链接。v1.3.9 的注解里手写了一遍、还写错成 `ghx-1.3.9.apk`（实际资产是 `-debug.apk`），结果 Release 里出现两段互相矛盾的安装说明，只能 PATCH 修。文件名由 CI 生成，别手打。
 
 ---
 
