@@ -1,13 +1,23 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react'
 import { GitHubError, type GitHubClient } from '../lib/api'
 import { compactNumber, relTime } from '../lib/format'
 import { normalizeRepo, type RawRepo } from '../lib/repos'
 import {
   buildDashboard,
   contributionGrid,
+  dayBreakdown,
   mergeEvents,
+  topRepos,
   type ContributionGrid as GridData,
   type DashboardData,
+  type DayBreakdown,
   type DayBucket,
   type GhEvent,
   type LangSlice,
@@ -28,6 +38,10 @@ const WINDOWS = [
   { days: 90, label: '90 天' },
 ] as const
 const DEFAULT_WINDOW = 14
+/** Star 排行默认露几条；展开后是全量（受仓库分页上限约束） */
+const STAR_PREVIEW = 5
+/** 展开列表最多画多少行。仓库本来就只拉了 300 个，够用 */
+const STAR_MAX = 300
 
 const LANG_COLOR: Record<string, string> = {
   TypeScript: '#3178c6',
@@ -101,6 +115,14 @@ export function DashboardPage(p: {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [windowDays, setWindowDays] = useState(DEFAULT_WINDOW)
+  /**
+   * 点中的那一天。默认「今天」，但用户点过之后要保持 —— 刷新数据时
+   * 如果选中的日子还在格子里就留着，不把人家刚点开的明细关掉。
+   */
+  const [selDay, setSelDay] = useState<string | null>(null)
+  const [starAll, setStarAll] = useState(false)
+  /** 明细容器：点格子后把它带进视口，省得「点了但什么也没看见」 */
+  const dayRef = useRef<HTMLDivElement | null>(null)
 
   const load = useCallback(
     async (fresh = false) => {
@@ -160,6 +182,55 @@ export function DashboardPage(p: {
     if (!data) return null
     return contributionGrid(data.events, { weeks: 13, offsetMinutes: tzOffset() })
   }, [data])
+
+  /**
+   * 格子里「今天」那一格。
+   *
+   * 不能直接用 `new Date()` 算：格子按本地日切，最后一列最后一个非 future
+   * 的格子就是今天，跟图上的位置天然一致。用系统时间另算一遍，跨零点时
+   * 会出现「明细是今天、描边落在昨天」。
+   */
+  const todayCell = useMemo<string | null>(() => {
+    if (!grid) return null
+    const flat = grid.weeks.flat()
+    for (let i = flat.length - 1; i >= 0; i -= 1) {
+      if (!flat[i].future) return flat[i].date
+    }
+    return null
+  }, [grid])
+
+  /** 选中的日子还可能被刷新挤掉（跨天、换账号），不在格子里就退回今天 */
+  const activeDay = useMemo<string | null>(() => {
+    if (!grid) return null
+    if (selDay && grid.weeks.some((w) => w.some((c) => c.date === selDay && !c.future))) {
+      return selDay
+    }
+    return todayCell
+  }, [grid, selDay, todayCell])
+
+  const gridDay = useMemo<DayBreakdown | null>(() => {
+    if (!data || !activeDay) return null
+    return dayBreakdown(data.events, activeDay, tzOffset())
+  }, [data, activeDay])
+
+  /**
+   * 点完格子把明细带进视口。
+   *
+   * 明细就贴在格子下面，但手机屏幕上格子常常落在下半屏，点完那一行是看不见的，
+   * 观感就是「点了没反应」。`block: 'nearest'` 只在真的看不见时滚最小距离，
+   * 已经在视口里就一动不动；不用平滑滚动 —— 动效关闭时不该还有东西在动。
+   * 只在 selDay 非空时触发，首次进页面默认选中今天不会把页面拽走。
+   */
+  useEffect(() => {
+    if (!selDay) return
+    dayRef.current?.scrollIntoView({ block: 'nearest', behavior: 'auto' })
+  }, [selDay])
+
+  /** Star 排行：预置 5 条，展开时给全量（只算 star > 0 的仓库） */
+  const starList = useMemo<RepoRank[]>(
+    () => (data ? topRepos(data.repos, 'stars', STAR_MAX) : []),
+    [data],
+  )
 
   const rate = p.client?.rate ?? null
 
@@ -270,7 +341,11 @@ export function DashboardPage(p: {
                   </span>
                 </div>
                 <div className="panel">
-                  <ContributionGrid grid={grid} />
+                  <ContributionGrid
+                    grid={grid}
+                    selected={activeDay}
+                    onSelect={setSelDay}
+                  />
                   <div className="cgrid-foot">
                     <span>
                       共 <b>{grid.total}</b> 次
@@ -282,8 +357,17 @@ export function DashboardPage(p: {
                       最多一天 <b>{grid.max}</b> 次
                     </span>
                   </div>
+                  <div ref={dayRef}>
+                    {gridDay && (
+                      <DayDetail
+                        day={gridDay}
+                        isToday={gridDay.date === todayCell}
+                        onOpenRepo={p.onOpenRepo}
+                      />
+                    )}
+                  </div>
                   <div className="hint" style={{ marginTop: 8 }}>
-                    格子来自公开事件流（上限 90 天 / 300 条），与 GitHub 主页那张贡献图口径不同，
+                    点格子看当天动了哪些仓库。格子来自公开事件流（上限 90 天 / 300 条），与 GitHub 主页那张贡献图口径不同，
                     数字对不上是正常的 —— 那张含私有贡献，只有 GraphQL 拿得到。
                   </div>
                 </div>
@@ -305,25 +389,42 @@ export function DashboardPage(p: {
               )}
             </div>
 
-            {dash.topStars.length > 0 && (
-              <>
-                <div className="section-title">Star 排行</div>
-                <div className="panel">
+            <div className="section-title">
+              Star 排行
+              {starList.length > STAR_PREVIEW && (
+                <button className="linkbtn" onClick={() => setStarAll((v) => !v)}>
+                  {starAll ? '收起' : `全部 ${starList.length} 个 ›`}
+                </button>
+              )}
+            </div>
+            <div className="panel">
+              {starList.length === 0 ? (
+                <div className="empty" style={{ padding: '16px 0' }}>
+                  {p.isSelf ? '你的仓库还没有被 star' : '这个账号的仓库还没有 star'}
+                </div>
+              ) : (
+                <>
                   <div className="dash-ranks">
-                    {dash.topStars.map((r, i) => (
+                    {(starAll ? starList : starList.slice(0, STAR_PREVIEW)).map((r, i) => (
                       <RankRow
                         key={r.fullName}
                         rank={i + 1}
                         repo={r}
-                        max={dash.topStars[0].stars}
+                        max={starList[0].stars}
                         unit="★"
                         onOpen={() => p.onOpenRepo(r.fullName)}
                       />
                     ))}
                   </div>
-                </div>
-              </>
-            )}
+                  <div className="hint" style={{ marginTop: 6 }}>
+                    {starAll
+                      ? `共 ${starList.length} 个仓库有 star，按 star 数排序（含 fork）。`
+                      : `只列前 ${Math.min(STAR_PREVIEW, starList.length)} 个，按 star 数排序（含 fork）。`}
+                    {data.reposTruncated ? ' 仓库只统计了前 300 个，更下面的看仓库列表。' : ''}
+                  </div>
+                </>
+              )}
+            </div>
 
             <div className="section-title">最近推送</div>
             <div className="panel">
@@ -466,52 +567,201 @@ function shortDay(date: string | undefined): string {
  * 用 SVG 而不是 div 网格：格子必须是正方形，div 铺满宽度会变成长条；
  * SVG 的 viewBox 能保证任何屏宽下都等比缩放。
  * `fill` 直接用 CSS 变量，颜色跟着主题与强调色走，不写死。
+ *
+ * 每个格子是按钮：手机上没有 hover，只靠 `<title>` 等于「哪天的数据都看不了」。
+ * 点一下选中，明细显示在下面；键盘用方向键在格子上走（左右一天、上下七天），
+ * 采用 roving tabindex —— 91 个格子各占一个 Tab 位，键盘用户要按 91 次才能过去。
  */
-function ContributionGrid({ grid }: { grid: GridData }) {
+function ContributionGrid(p: {
+  grid: GridData
+  selected: string | null
+  onSelect: (date: string) => void
+}) {
   const CELL = 13
   const GAP = 3
-  const W = grid.weeks.length * (CELL + GAP) - GAP
+  const W = p.grid.weeks.length * (CELL + GAP) - GAP
   const H = 7 * (CELL + GAP) - GAP
+  const flat = p.grid.weeks.flat()
+  const svgRef = useRef<SVGSVGElement | null>(null)
+
+  /**
+   * 选中变了就把焦点搬过去。
+   *
+   * 不搬的话焦点会留在旧格子上：按两次方向键，第二次的起点还是旧日期，
+   * 结果是「连按 ←← 只退了一天」或者跳到不相干的日子 —— 事件处理器拿的是
+   * 焦点所在格子的日期，而不是当前选中的日期。
+   *
+   * 只在焦点已经在这张图里时搬：用户点完格子又去点搜索框，不能被拽回来。
+   */
+  useEffect(() => {
+    if (!p.selected) return
+    const svg = svgRef.current
+    if (!svg || !svg.contains(document.activeElement)) return
+    const el = svg.querySelector<SVGRectElement>(`[data-date="${p.selected}"]`)
+    el?.focus({ preventScroll: true })
+  }, [p.selected])
+
+  /** 方向键按「天」走；落到未来格（今天之后）就停住，不让人选到不存在的日子 */
+  const step = (from: string, delta: number) => {
+    const i = flat.findIndex((c) => c.date === from)
+    if (i < 0) return
+    const j = i + delta
+    if (j < 0 || j >= flat.length || flat[j].future) return
+    p.onSelect(flat[j].date)
+  }
+
+  const onKey = (e: ReactKeyboardEvent<SVGRectElement>, date: string) => {
+    const delta =
+      e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' ? -7 : e.key === 'ArrowDown' ? 7 : 0
+    if (!delta) return
+    e.preventDefault()
+    // 起点用「选中的那天」而不是焦点所在格：两者短暂不同步时不会多跳一格
+    step(p.selected ?? date, delta)
+  }
+
   return (
     <svg
+      ref={svgRef}
       className="cgrid"
       viewBox={`0 0 ${W} ${H}`}
       preserveAspectRatio="xMidYMid meet"
-      role="img"
-      aria-label={`近 ${grid.weeks.length} 周贡献格子图，共 ${grid.total} 次活动`}
+      role="group"
+      aria-label={`近 ${p.grid.weeks.length} 周贡献格子图，共 ${p.grid.total} 次活动。点格子看当天明细`}
     >
-      {grid.weeks.map((week, wi) =>
-        week.map((c, di) =>
-          c.future ? (
+      {p.grid.weeks.map((week, wi) =>
+        week.map((c, di) => {
+          const on = c.date === p.selected
+          const x = wi * (CELL + GAP)
+          const y = di * (CELL + GAP)
+          if (c.future) {
+            return (
+              <rect
+                key={c.date}
+                className="cgrid-cell future"
+                x={x}
+                y={y}
+                width={CELL}
+                height={CELL}
+                rx={2.5}
+                fill="none"
+                stroke="currentColor"
+                strokeOpacity={0.1}
+                strokeDasharray="2 2"
+                strokeWidth={1}
+              />
+            )
+          }
+          return (
             <rect
               key={c.date}
-              x={wi * (CELL + GAP)}
-              y={di * (CELL + GAP)}
-              width={CELL}
-              height={CELL}
-              rx={2.5}
-              fill="none"
-              stroke="currentColor"
-              strokeOpacity={0.1}
-              strokeDasharray="2 2"
-              strokeWidth={1}
-            />
-          ) : (
-            <rect
-              key={c.date}
-              x={wi * (CELL + GAP)}
-              y={di * (CELL + GAP)}
+              data-date={c.date}
+              className={`cgrid-cell${on ? ' on' : ''}`}
+              x={x}
+              y={y}
               width={CELL}
               height={CELL}
               rx={2.5}
               fill={`var(--grid-${c.level})`}
+              tabIndex={on ? 0 : -1}
+              role="button"
+              aria-label={`${c.date}，${c.count} 次活动`}
+              aria-pressed={on}
+              onClick={() => p.onSelect(c.date)}
+              onKeyDown={(e) => onKey(e, c.date)}
             >
               <title>{`${c.date} · ${c.count} 次`}</title>
             </rect>
-          ),
-        ),
+          )
+        }),
       )}
     </svg>
+  )
+}
+
+const WEEKDAY = ['日', '一', '二', '三', '四', '五', '六']
+
+/** "2026-11-28" → "11-28 周五" */
+function dayLabel(date: string): string {
+  const t = Date.parse(`${date}T00:00:00Z`)
+  if (Number.isNaN(t)) return date
+  return `${date.slice(5)} 周${WEEKDAY[new Date(t).getUTCDay()]}`
+}
+
+/**
+ * 选中那一天的明细：按类型拆开 + 当天动过的仓库。
+ *
+ * 仓库最多列 5 个 —— 一天推 20 个仓库的人不少，全列出来会把下面的说明挤到
+ * 好几屏之外。剩下的给个数，想看全的去仓库列表。
+ */
+function DayDetail(p: {
+  day: DayBreakdown
+  isToday: boolean
+  onOpenRepo: (full: string) => void
+}) {
+  const MAX = 5
+  const shown = p.day.repos.slice(0, MAX)
+  const rest = p.day.repos.length - shown.length
+  return (
+    <div className="cgrid-day" aria-live="polite">
+      <div className="cgrid-day-head">
+        <b>{dayLabel(p.day.date)}</b>
+        {p.isToday && <em className="cgrid-today">今天</em>}
+        <span className="spacer" />
+        <span className="cgrid-day-total">{p.day.total > 0 ? `${p.day.total} 次` : '无活动'}</span>
+      </div>
+
+      {p.day.total > 0 && (
+        <div className="cgrid-kinds">
+          {p.day.commits > 0 && (
+            <span>
+              <i className="k-commit" />
+              提交 {p.day.commits}
+            </span>
+          )}
+          {p.day.issues > 0 && (
+            <span>
+              <i className="k-issue" />
+              Issue {p.day.issues}
+            </span>
+          )}
+          {p.day.pulls > 0 && (
+            <span>
+              <i className="k-pull" />
+              PR {p.day.pulls}
+            </span>
+          )}
+          {p.day.other > 0 && (
+            <span>
+              <i className="k-other" />
+              其它 {p.day.other}
+            </span>
+          )}
+        </div>
+      )}
+
+      {shown.length > 0 && (
+        <div className="cgrid-repos">
+          {shown.map((r) => (
+            <button key={r.fullName} className="cgrid-repo" onClick={() => p.onOpenRepo(r.fullName)}>
+              <Icon name="repo" size={12} />
+              <span className="ellipsis">{r.fullName}</span>
+              <i>{r.total} 次</i>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {rest > 0 && (
+        <div className="hint" style={{ marginTop: 6 }}>
+          还有 {rest} 个仓库，这里只列当天活动最多的 {MAX} 个。
+        </div>
+      )}
+      {p.day.total === 0 && (
+        <div className="hint" style={{ marginTop: 6 }}>
+          这天在公开事件流里没有记录。也可能是更早的活动被 300 条上限挤掉了。
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -636,7 +886,7 @@ function RankRow(p: {
     <button className="dash-rank" onClick={p.onOpen}>
       <span className="dash-rank-no">{p.rank}</span>
       <span className="dash-rank-main">
-        <span className="ellipsis">{p.repo.name}</span>
+        <span className="ellipsis">{p.repo.fullName}</span>
         <i className="dash-rank-track">
           <i style={{ width: `${Math.max(2, ratio * 100)}%` }} />
         </i>

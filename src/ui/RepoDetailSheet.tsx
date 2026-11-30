@@ -422,7 +422,7 @@ export function RepoDetailSheet(p: Props) {
       <div className="sheet" onClick={(e) => e.stopPropagation()}>
         <div className="grab" />
 
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+        <div className="sheet-head" style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
           <div style={{ minWidth: 0, flex: 1 }}>
             <h3 style={{ wordBreak: 'break-all' }}>{name}</h3>
             <div className="sheet-sub">

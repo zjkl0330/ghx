@@ -8,6 +8,7 @@ import {
   countRepos,
   contributionGrid,
   dailyActivity,
+  dayBreakdown,
   dayKey,
   gridLevel,
   languageSlices,
@@ -524,5 +525,89 @@ describe('contributionGrid', () => {
     const utc = contributionGrid(e, { weeks: 2, offsetMinutes: 0, now: NOW })
     expect(cst.weeks.flat().find((c) => c.date === '2026-11-16')?.count).toBe(3)
     expect(utc.weeks.flat().find((c) => c.date === '2026-11-15')?.count).toBe(3)
+  })
+})
+
+describe('dayBreakdown', () => {
+  it('按类型拆开：提交按 distinct_size，Issue / PR / 其它各算 1', () => {
+    const events: GhEvent[] = [
+      ev('PushEvent', '2026-11-10T01:00:00Z', { payload: { distinct_size: 3 } }),
+      ev('IssuesEvent', '2026-11-10T02:00:00Z'),
+      ev('IssuesEvent', '2026-11-10T03:00:00Z'),
+      ev('PullRequestEvent', '2026-11-10T04:00:00Z'),
+      ev('ReleaseEvent', '2026-11-10T05:00:00Z'),
+    ]
+    const d = dayBreakdown(events, '2026-11-10', CST)
+    expect(d.commits).toBe(3)
+    expect(d.issues).toBe(2)
+    expect(d.pulls).toBe(1)
+    expect(d.other).toBe(1)
+    expect(d.total).toBe(7)
+  })
+
+  it('只算指定那一天，时区口径和格子图一致', () => {
+    const events: GhEvent[] = [
+      // UTC 11-15 17:00 = 北京 11-16 01:00
+      ev('PushEvent', '2026-11-15T17:00:00Z', { payload: { distinct_size: 2 } }),
+      ev('PushEvent', '2026-11-16T01:00:00Z', { payload: { distinct_size: 5 } }),
+    ]
+    expect(dayBreakdown(events, '2026-11-16', CST).total).toBe(7)
+    expect(dayBreakdown(events, '2026-11-16', 0).total).toBe(5)
+    expect(dayBreakdown(events, '2026-11-15', CST).total).toBe(0)
+  })
+
+  it('按仓库聚合，活动多的排前面，同数按全名排', () => {
+    const events: GhEvent[] = [
+      ev('PushEvent', '2026-11-10T01:00:00Z', { repo: { name: 'zjkl0330/b' }, payload: { distinct_size: 1 } }),
+      ev('PushEvent', '2026-11-10T02:00:00Z', { repo: { name: 'zjkl0330/a' }, payload: { distinct_size: 4 } }),
+      ev('IssuesEvent', '2026-11-10T03:00:00Z', { repo: { name: 'zjkl0330/a' } }),
+      ev('IssuesEvent', '2026-11-10T04:00:00Z', { repo: { name: 'zjkl0330/c' } }),
+    ]
+    const d = dayBreakdown(events, '2026-11-10', CST)
+    expect(d.repos.map((r) => r.fullName)).toEqual(['zjkl0330/a', 'zjkl0330/b', 'zjkl0330/c'])
+    expect(d.repos[0]).toMatchObject({ name: 'a', commits: 4, issues: 1, total: 5 })
+  })
+
+  it('WatchEvent / FollowEvent 不算活动（和格子图一致）', () => {
+    const events: GhEvent[] = [
+      ev('WatchEvent', '2026-11-10T01:00:00Z'),
+      ev('FollowEvent', '2026-11-10T02:00:00Z'),
+    ]
+    const d = dayBreakdown(events, '2026-11-10', CST)
+    expect(d.total).toBe(0)
+    expect(d.repos).toEqual([])
+  })
+
+  it('0 提交的 PushEvent（只删分支）不计，不会出现「有活动但 0 次」', () => {
+    const d = dayBreakdown(
+      [ev('PushEvent', '2026-11-10T01:00:00Z', { payload: { distinct_size: 0 } })],
+      '2026-11-10',
+      CST,
+    )
+    expect(d.total).toBe(0)
+    expect(d.repos).toEqual([])
+  })
+
+  it('没有仓库名的事件照样计入总数，只是不出现在仓库列表', () => {
+    const d = dayBreakdown(
+      [ev('IssuesEvent', '2026-11-10T01:00:00Z', { repo: null })],
+      '2026-11-10',
+      CST,
+    )
+    expect(d.total).toBe(1)
+    expect(d.repos).toEqual([])
+  })
+
+  it('和 contributionGrid 对得上：格子写几次，明细就是几次', () => {
+    const events: GhEvent[] = [
+      ev('PushEvent', '2026-11-10T01:00:00Z', { payload: { distinct_size: 2 } }),
+      ev('PushEvent', '2026-11-10T09:00:00Z', { payload: { distinct_size: 1 } }),
+      ev('IssuesEvent', '2026-11-10T11:00:00Z'),
+      ev('WatchEvent', '2026-11-10T12:00:00Z'),
+    ]
+    const g = contributionGrid(events, { weeks: 13, offsetMinutes: CST, now: NOW })
+    const cell = g.weeks.flat().find((c) => c.date === '2026-11-10')
+    expect(cell?.count).toBe(4)
+    expect(dayBreakdown(events, '2026-11-10', CST).total).toBe(4)
   })
 })

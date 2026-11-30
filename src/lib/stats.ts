@@ -384,6 +384,96 @@ export function contributionGrid(
   return { weeks: grouped, total, activeDays, max, best }
 }
 
+/** 单日明细里的一个仓库 */
+export interface DayRepoRow {
+  fullName: string
+  /** 短名，窄屏上省一半宽度 */
+  name: string
+  commits: number
+  issues: number
+  pulls: number
+  other: number
+  /** 当天这个仓库贡献的活动总数 */
+  total: number
+}
+
+/** 单日明细。`date` 是本地日期（与格子图同一口径） */
+export interface DayBreakdown {
+  date: string
+  commits: number
+  issues: number
+  pulls: number
+  other: number
+  total: number
+  /** 按当天活动数降序，同数按全名排 */
+  repos: DayRepoRow[]
+}
+
+/**
+ * 某一天的活动明细。
+ *
+ * 口径必须和 `contributionGrid` 完全一致：提交按 `distinct_size` 去重计，
+ * Issue / PR / 其它各算 1，WatchEvent / FollowEvent 不算。两处各写一套的话，
+ * 迟早出现「格子写 5 次、点开写 4 次」—— 用户只会认定是 bug。
+ *
+ * 单测里有一条专门拿 grid 的 count 和这里的 total 对数。
+ */
+export function dayBreakdown(
+  events: GhEvent[],
+  date: string,
+  offsetMinutes = 0,
+): DayBreakdown {
+  const out: DayBreakdown = { date, commits: 0, issues: 0, pulls: 0, other: 0, total: 0, repos: [] }
+  const map = new Map<string, DayRepoRow>()
+
+  for (const e of events) {
+    if (dayKey(e.created_at, offsetMinutes) !== date) continue
+    const kind = classifyEvent(e.type)
+    if (kind === 'skip') continue
+    const n = kind === 'commit' ? commitsOf(e) : 1
+    // 只删分支之类会推一条 0 提交的 PushEvent，算进去就成了「有活动但 0 次」
+    if (n <= 0) continue
+
+    const full = e.repo?.name ?? ''
+    let row: DayRepoRow | null = null
+    if (full) {
+      row =
+        map.get(full) ??
+        { fullName: full, name: full.split('/').pop() || full, commits: 0, issues: 0, pulls: 0, other: 0, total: 0 }
+    }
+
+    switch (kind) {
+      case 'commit':
+        out.commits += n
+        if (row) row.commits += n
+        break
+      case 'issue':
+        out.issues += 1
+        if (row) row.issues += 1
+        break
+      case 'pull':
+        out.pulls += 1
+        if (row) row.pulls += 1
+        break
+      default:
+        out.other += 1
+        if (row) row.other += 1
+        break
+    }
+    out.total += n
+
+    if (row) {
+      row.total += n
+      map.set(full, row)
+    }
+  }
+
+  out.repos = [...map.values()].sort(
+    (a, b) => b.total - a.total || a.fullName.localeCompare(b.fullName),
+  )
+  return out
+}
+
 /** 事件流的总量统计。注意 commits 是「推送里带的提交数」，不是去重后的人工提交 */
 export function activityTotals(events: GhEvent[]): ActivityTotals {
   const out: ActivityTotals = { commits: 0, issues: 0, pulls: 0, other: 0, repos: 0, since: null }

@@ -6016,10 +6016,169 @@ button.ustat:active {
   --grid-4: rgb(var(--accent-rgb));
   display: block;
   width: 100%;
-  max-width: 260px;
+  max-width: 300px;
   height: auto;
   margin: 2px auto 0;
   color: var(--text-dim);
+  /* 双击缩放会吞掉第一次点击，格子小的时候尤其明显 */
+  touch-action: manipulation;
+}
+
+/*
+ * 格子。手机上没有 hover，所以格子必须是可点的目标：
+ * 光标 + 按下反馈 + 选中描边，让人知道「点的就是今天这格」。
+ */
+.cgrid-cell {
+  cursor: pointer;
+  transition: opacity 0.12s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cgrid-cell:hover {
+    opacity: 0.72;
+  }
+}
+
+/* 用正文色描边而不是强调色：level 4 的格子本身就是强调色，同色框看不出选中 */
+.cgrid-cell.on {
+  stroke: var(--text);
+  stroke-width: 1.5;
+  paint-order: stroke;
+}
+
+.cgrid-cell:focus-visible {
+  outline: none;
+  stroke: var(--text);
+  stroke-width: 1.5;
+  paint-order: stroke;
+}
+
+.cgrid-cell.future {
+  cursor: default;
+}
+
+/* ---- 某一天的明细（点格子后出现） ---- */
+.cgrid-day {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  animation: row-in 0.16s ease-out backwards;
+}
+
+.cgrid-day-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.cgrid-day-head b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.cgrid-today {
+  font-style: normal;
+  font-size: 9.5px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: rgba(var(--accent-rgb), 0.16);
+  color: rgb(var(--accent-rgb));
+}
+
+.cgrid-day-total {
+  font-size: 11px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.cgrid-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 7px;
+  font-size: 10.5px;
+  color: var(--text-2);
+}
+
+.cgrid-kinds span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cgrid-kinds i {
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+}
+
+.cgrid-kinds .k-commit {
+  background: rgb(var(--accent-rgb));
+}
+
+.cgrid-kinds .k-issue {
+  background: rgb(var(--chart-issue-rgb));
+}
+
+.cgrid-kinds .k-pull {
+  background: rgb(var(--chart-pull-rgb));
+}
+
+.cgrid-kinds .k-other {
+  background: var(--text-dim);
+}
+
+.cgrid-repos {
+  display: flex;
+  flex-direction: column;
+  margin-top: 4px;
+}
+
+.cgrid-repo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  text-align: left;
+  font-size: 11.5px;
+  color: var(--text-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.cgrid-repo:last-child {
+  border-bottom: 0;
+}
+
+.cgrid-repo .ellipsis {
+  flex: 1;
+  min-width: 0;
+}
+
+.cgrid-repo i {
+  flex: none;
+  font-style: normal;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 标题右侧的「全部 N 个 ›」：.section-title 是块级标题，按钮靠右不占额外一行 */
+.section-title .linkbtn {
+  float: right;
+  position: relative;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  margin-top: -2px;
+}
+
+/* 11px 的字命中区只有一行高，手指点不准；伪元素往外扩 10px，不改布局 */
+.section-title .linkbtn::after {
+  content: '';
+  position: absolute;
+  inset: -10px -6px;
 }
 
 .cgrid-foot {
@@ -7482,5 +7641,143 @@ html[data-safe='1'] .backtotop {
   .btn:not(:disabled):active,
   .icon-btn:active {
     transform: none;
+  }
+}
+
+/* ─────────────── 矮窗口（安卓小窗 / 分屏 / 横屏手机） ─────────────── */
+
+/*
+ * 安卓自由窗口与分屏里，窗口可能只有 320×360。
+ * 竖屏小窗以前完全落在响应式规则之外 —— 横屏那条只认 orientation，于是固定头部
+ * （账号栏 50 + 搜索 34 + 分段 30 + 间距）吃掉 128px，接近窗口的三分之一，
+ * 列表只剩一行半。这一节只做两件事：把固定头部压扁、让弹层头部吸住。
+ *
+ * 阈值 520：覆盖 320×360 / 360×400 / 411×450 / 640×360 / 800×420，
+ * 不碰正常竖屏（≥ 640 高）与平板横屏（1280×800）。
+ */
+@media (max-height: 520px) {
+  /* 底栏从 58 收到 50；横屏另有 46 的规则，写在后面单独保留 */
+  :root {
+    --tabbar-h: 50px;
+  }
+
+  .topbar {
+    padding: 6px 12px 5px;
+    gap: 7px;
+  }
+
+  .search {
+    margin: 2px 12px 0;
+    height: 32px;
+  }
+
+  .segrow,
+  .seg {
+    margin: 6px 12px 0;
+  }
+
+  .app.with-tabs > .page {
+    padding-bottom: calc(var(--tabbar-h) + 14px + var(--safe-bottom));
+  }
+
+  .tabbar button {
+    font-size: 9.5px;
+  }
+
+  /*
+   * 弹层多让 6vh 给内容，抓手收细。
+   * 92vh 在 400 高的窗口里是 368px，顶部仍留 32px 露出遮罩 —— 点一下就能关，
+   * 不必非得找到右上角那个叉。
+   */
+  .sheet {
+    max-height: calc(92vh - var(--kb, 0px));
+    /* 必须归零：sticky 贴的是 padding box 的顶边，留着 10px 内边距就会在
+       头部上方留一条缝，滚动的行从缝里透出来（截图里能看到上一行的一半）。 */
+    padding-top: 0;
+  }
+
+  .grab {
+    height: 3px;
+    margin-bottom: 8px;
+  }
+
+  /*
+   * 头部吸附。
+   *
+   * 以前整块 .sheet 一起滚，13 个操作翻到下面时标题与关闭按钮都不在屏幕上了：
+   * 小窗里遮罩只剩顶上一条，想关只能按系统返回。sticky + 同色背景把头部钉住，
+   * 下面滚上来的行从它背后过去。
+   *
+   * 顶部 padding 从 .sheet 挪到这里：滚动容器带 padding 时 sticky 会停在 padding
+   * 内边缘，上面留一条 10px 的缝，滚动的行会从缝里透出来。
+   */
+  .sheet-head {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: var(--surface);
+    padding-top: 10px;
+    padding-bottom: 6px;
+    box-shadow: 0 1px 0 var(--line);
+  }
+
+  /*
+   * 头部下沿给 10px 渐隐。
+   * 吸附之后，下面滚上来的行会被头部硬切一半（截图里「发行版」只剩下半行），
+   * 一条纯色边看着像渲染坏了；渐变让切口糊掉，不额外占高度。
+   */
+  .sheet-head::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -16px;
+    height: 16px;
+    background: linear-gradient(
+      to bottom,
+      var(--surface) 0%,
+      var(--surface) 38%,
+      transparent 100%
+    );
+    pointer-events: none;
+  }
+
+  /* 行也收一点，把省下的高度还给内容 */
+  .row {
+    padding: 9px 14px;
+  }
+}
+
+/*
+ * 焦点框不能用浏览器默认的黑框。
+ *
+ * 键盘或返回键把焦点落回列表行时，Chromium 会画一个 2px 纯黑 outline —— 浅色下
+ * 像给整行套了个黑边（小窗截图里一眼就能看到），深色下又几乎看不见。
+ * 换成品牌蓝、向内收，既保留「焦点在哪」的提示，也不破坏观感。
+ */
+.row:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+/* 横屏小窗保持 46px 底栏（写在后面，盖掉上面的 50） */
+@media (max-height: 520px) and (orientation: landscape) {
+  :root {
+    --tabbar-h: 46px;
+  }
+}
+
+/* 极矮（≤ 400，如 320×360）：弹层几乎全屏，标题再小一档 */
+@media (max-height: 400px) {
+  .sheet {
+    max-height: calc(96vh - var(--kb, 0px));
+  }
+
+  .page-title {
+    font-size: 18px;
+  }
+
+  .row {
+    padding: 8px 14px;
   }
 }
