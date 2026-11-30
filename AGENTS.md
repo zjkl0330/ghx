@@ -141,6 +141,12 @@ Capacitor 7 + React 19 + TypeScript + Vite。没有 router、没有 markdown 库
 
 > **动效的三条纪律（v1.3.9，theme.css 末尾那一节）**：① 只动 `opacity` / `transform`，不碰宽高与间距 —— 动画期间布局不变，`verify-motion.py` 拿「开动效 / 关动效」两种上下文的行坐标逐个比对，必须完全相等。② 一律 `backwards` 收尾，**不用** `both` / `forwards`：结束后元素要回到 `transform: none`，留一个非 none 的 transform 会让它变成 containing block，弹层里任何 `position: fixed` 的后代坐标都会跟着跑偏，而且肉眼几乎看不出来。③ 时长 0.3s 以内、依次入场总时长 0.36s 以内 —— 各 `verify-*.py` 在 500ms 后截图，到那时必须已经是终态。另：`html[data-motion='calm']` 那条全局规则**必须同时压 `animation-delay`**，只压时长的话，依次入场的 delay 还在，会看到「逐项闪现」；`prefers-reduced-motion: reduce` 时整段 `animation: none`，弹层直接出现。弹层入场**不要做透明度淡入**：0.24s 的半透明窗口里，背景列表的字会从头像与标题之间透上来，比不动更脏（遮罩负责变暗，弹层负责升起）。
 
+> **小窗的三条纪律（v1.4.0，theme.css 末尾「矮窗口」那一节）**：① 响应式别只写 `(orientation: landscape)` —— 竖屏小窗（360×400）宽小于高，横屏规则一条都不命中，固定头部会吃掉窗口的三分之一。要用 `max-height` 兜住「高度不够」这个真实约束，现阈值 520px（覆盖 320×360 / 360×400 / 411×450 / 640×360 / 800×420，不碰 ≥640 的竖屏与平板）。② 弹层头部要 `position: sticky`，**并且 `.sheet` 的 `padding-top` 必须归零** —— sticky 贴的是滚动容器 padding box 的顶边，留 10px 内边距就会在头部上方留一条缝，滚动的行从缝里透出来（v1.4.0 第一版就这样，截图里能看到「发行版」剩下半行）。顶部留白改由 `.sheet-head` 自己的 `padding-top` 承担，再给 `::after` 铺 16px 同色渐隐，把下沿的硬切糊掉。③ 小窗里 `96vh` 仍然保留「顶部露一条遮罩」，别做 100vh —— 遮罩是「点一下就能关」的退路，全屏之后只剩右上角那个叉。
+
+> **看板下钻的三条纪律（v1.4.1）**：① 日历格子是按钮，不是色块 —— 手机没有 hover，只挂 `<title>` 等于「哪天的数据都看不了」。格子和明细必须同一个口径算（`contributionGrid` 与 `dayBreakdown` 各写一套，迟早「格子写 5、点开写 4」），单测里有一条直接拿两边对数。② 方向键的起点用「当前选中日」，**不是**「焦点所在格」：焦点搬迁在 `useEffect` 里异步做，用焦点格算起点会出现「连按 ←← 只退一天」。③ 选中描边用 `var(--text)`，别用强调色 —— 最深那档格子（level 4）本身就是强调色，同色描边等于没画。另：Star 排行默认只露 5 条时必须给「全部 N 个」入口，别让第 6 个仓库没有门。
+
+> 焦点框不许留浏览器默认值：`.row` 被返回键把焦点落回时会画 2px 纯黑 outline，浅色下像给整行套黑边、深色下几乎看不见。统一 `:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px }`。
+
 > 下 zip 的坑：`/archive/refs/heads/<branch>.zip` 只是个 302，真字节在 `codeload.github.com`；自建站是透明路径代理，把 302 交出去就断了，只有 url 型反代能整段代理。公共反代里能吃 codeload 的很少（多数 403/404），所以候选顺序是「当前镜像 codeload → 用户填的反代 → 当前镜像 archive → 官方」，并且必须 HEAD 探活（Capacitor 原生 HTTP 支持 HEAD，`HttpRequestHandler` 只在非 GET/HEAD 时才挂 body）。Web 端别探活，CORS 会把 HEAD 全判死。
 
 ## 七个核心机制（改之前必须懂）
@@ -465,7 +471,7 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
 - **v0.6.8**：修「顶栏钻进状态栏」。根因是 insets 竞态 —— 启动那次 `evaluateJavascript` 落在 `about:blank`，变量随导航丢失，而 400/1600ms 的补推被 `lastTop` 去重直接 return，`--inset-top` 永久为空。现在补推 force，覆盖 300/900/2000/4000ms，`onResume` 再补一次，React 就绪后由 `Immersive.syncInsets` 主动要一次；换算抽成 `InsetsBridge`。设置页外观卡片加实时预览（真的 `.tabbar` 改绝对定位，跟随全部 `data-*`）。单测仍 709。
 - **v0.6.9**：三个东西。
   - **主页自述**：`UserPage` 之前只拉 user + repos，GitHub 个人主页那份 README（在 `{login}/{login}` 同名仓库里）从来没请求过，所以一直是空的。新增 `ProfileReadme`，内联渲染 + 300px 折叠 + 图片加速，自己账号能编辑。`ReadmeFile` 补了 `sha`（编辑不带 sha 会被 GitHub 当新建，回 422）；`branchFromBlobUrl` 从 `html_url` 反推分支，省一次 `GET /repos`。
-  - **数据看板**：`stats.ts` 纯函数 + `DashboardPage`。底栏页签 `dashboard`（默认收起，`TAB_DEFS` 里加）。只有一张 SVG 柱状图，其余是 div 拼的条 —— 不引图表库。口径：语言按仓库数不按 star、提交按 `distinct_size`、日均的分母是事件覆盖天数而不是窗口。
+  - **数据看板**：`stats.ts` 纯函数 + `DashboardPage`。底栏页签 `dashboard`（默认收起，`TAB_DEFS` 里加）。只有一张 SVG 柱状图，其余是 div 拼的条 —— 不引图表库。口径：语言按仓库数不按 star、提交按 `distinct_size`、日均的分母是事件覆盖天数而不是窗口。日历格子可点（明细走 `dayBreakdown`，与格子同口径）；Star 排行默认 5 条 + 「全部 N 个」展开。
   - **错误边界**：`Boundary.tsx` 包住页面区、留在底栏之外。起因是真实白屏 —— `/users/{o}/r` 返回 `{}` 时 `[...list]` 抛 TypeError，React 卸掉整棵树，连底栏都没了。现在崩的是那一页，导航还在，`resetKey`（路由键 / 页签）变化自动清错。
   - 顺手：`MarkdownView` 支持 `mirror`（Issue/PR 正文图片也能加速）；`<h1 align=center>` 识别成标题；`--text-dim-rgb` / `--chart-issue-rgb` / `--chart-pull-rgb` 三个新变量。
   - **踩过的坑**：代理或镜像忽略 `page` 参数时会把同一页回三遍，事件数直接翻三倍还误判成「已取到 300 条上限」→ `mergeEvents` 按 id 去重；跨域下 `x-ratelimit-*` 读不到是因为没 expose（截图 mock 已补）。
@@ -494,7 +500,7 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
 - **v0.7.3**：按 `ROADMAP.md` 的功能池推荐接了三件 —— Issue/PR 高级筛选、贡献日历、里程碑。
   - `lib/issue-filter.ts`：`IssueFilter`（作者 / 指派 / 里程碑 / 标签 / 近 N 天）、`buildIssueParams` 拼服务端 query（**作者要传 `creator` 不是 `author`**，后者是搜索 API 的限定符，写错会静默失效）、`matchesFilter` 客户端兜底（PR 端点不支持这些参数）、`activeCount` / `filterSummary` / `sinceLabel`。29 条单测。
   - `lib/milestones.ts`：`milestoneProgress`（空里程碑返回 0 而非 NaN）、`dueInfo`（7 天内 `soon`、过期 `over`、已关闭不标红）、`setMilestone` 走 `PATCH /issues/{n}`（无专用端点，传 `null` 移出）。18 条单测。
-  - `stats.ts`：`contributionGrid`（13 周 × 7 天，列从周日起，`future` 标今天之后；用 `Date.UTC` 的日历坐标推算避免时区挪一天）+ `gridLevel`（固定阈值 1 / 2-3 / 4-6 / 7+，不用分位数 —— 分位数会让整体很闲时也出深格子）。12 条单测。
+  - `stats.ts`：`contributionGrid`（13 周 × 7 天，列从周日起，`future` 标今天之后；用 `Date.UTC` 的日历坐标推算避免时区挪一天）+ `gridLevel`（固定阈值 1 / 2-3 / 4-6 / 7+，不用分位数 —— 分位数会让整体很闲时也出深格子）。12 条单测。v1.4.1 补 `dayBreakdown`（选中那天的类型拆分 + 仓库聚合，与格子同口径），7 条单测。
   - `IssueFilterSheet`：作者 / 指派（我·无人·已指派）/ 里程碑（带百分比）/ 时间四段；Issue 与 PR 共用，PR 侧写明「只能在这一页里筛」。
   - `IssuesPage` / `PullsPage`：状态分段右侧加漏斗按钮（有条件是「筛选 N」），下方一行摘要 + 清除；标签 chips 并入 `adv.label`，与弹层同一份状态。
   - `IssuePage`：加「里程碑」按钮与选择区，pill 用新的 `.detail-pills`（`.pill` 自带 `margin-left:auto`，多个会各占两端）。
@@ -831,6 +837,21 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - 三条纪律见「样式」一节；`calm` 模式补了 `animation-delay: 0s`（只压时长会逐项闪现）。
   - 踩坑：动画进行中用 Playwright 截图会拍到「双帧叠影」（前一帧背景 + 当前帧弹层），看着像弹层半透明 —— 实际渲染没这回事，所以 `verify-motion.py` 的截图挪到落定后，动效由 `getAnimations()` / `animation-delay` 数值断言证明。
   - 验收：`verify-motion.py` 17 条，反向验证（抽掉 `.page` / `.sheet` 动画与整块 delay）挂 5 条。
+
+- **v1.4.1**：看板下钻 —— 贡献日历点哪天看哪天、Star 排行可展开全量。
+  - `stats.ts` 新增 `dayBreakdown(events, date, offsetMinutes)`：与 `contributionGrid` 同口径（提交按 `distinct_size`、`WatchEvent`/`FollowEvent` 不算、0 提交的 PushEvent 不计），输出按类型拆分 + 按仓库聚合（降序）。7 条单测，其中一条直接拿格子的 `count` 与明细的 `total` 对数。
+  - `ContributionGrid` 每格变 `role=button`：点击选中、方向键左右一天/上下七天、roving tabindex（整图一个 Tab 位）、选中格 `aria-pressed`；明细 `.cgrid-day` 带 `aria-live=polite`。选中变化时 `useEffect` 把焦点搬到新格，但只在焦点本来就在图里时搬。
+  - 新增 `DayDetail`：日期 + 星期 + 「今天」标 + 次数 + 提交/Issue/PR/其它拆分 + 当天仓库（全名，最多 5 个，可点进详情）。
+  - Star 排行改用 `topRepos(repos, 'stars', 300)`，默认 5 条，标题右侧「全部 N 个 ›」展开；空态写明「还没有仓库被 star」；行改为显示全名。
+  - 样式：`.cgrid` 上限 260 → 300、`touch-action: manipulation`、`.cgrid-cell:hover/.on/:focus-visible`、`.cgrid-day` 一族、`.section-title .linkbtn` 靠右。
+  - 验收：`verify-dashdetail.py` 33 条（含「点格子零请求」「展开 5 → 8 行」「无 star 空态」）。回归：单测 1662 / 78 文件、`tsc -b`、`pnpm build`、NPE 红线、小窗 61、动效 17、键盘 19 全过。
+
+- **v1.4.0**：安卓小窗显示兼容（纯 CSS + 一个 className）。
+  - 根因：响应式只有 `(orientation: landscape)`，竖屏小窗漏在规则外，固定头部 128px 占掉 360×400 窗口的三分之一。
+  - 新增 `@media (max-height: 520px)`：顶栏 6px 内边距、搜索 32px、分段 6px，头部降到 113px；底栏 58 → 50；弹层 92vh（≤400 时 96vh）；`.sheet-head` sticky + 16px 渐隐；`.sheet` 的 `padding-top` 必须归零（否则粘性头上方漏一条缝）。
+  - 详情弹层头部补 `className="sheet-head"`，才能吃到 sticky 规则。
+  - `:focus-visible` 从浏览器默认黑框换成品牌蓝。
+  - 验收：`verify-smallwin.py` 61 条，反向验证（阈值改 100px）挂 23 条。真机自由窗口 / 分屏未测。
 
 - 已知边界：发行版附件上传在 WebView 路线走不通（预检不放行 `Content-Type`），要传只能自写原生流式上传，本版未做；通知与 Watch 仅 classic 令牌；无密钥时 MyMemory 额度有限。
 
