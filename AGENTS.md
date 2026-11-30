@@ -63,6 +63,7 @@ Capacitor 7 + React 19 + TypeScript + Vite。没有 router、没有 markdown 库
 | `storage.ts` | KV 抽象（Capacitor Preferences / localStorage / 内存） |
 | `mirrors.ts` | 下载加速站：站点表、测速、URL 拼接、**自定义站点与改地址** |
 | `update.ts` | 自更新：版本比较、加速站 URL、打开外部链接、`headReachable` 下载探活 |
+| `github-app.ts` | 跳转 GitHub App：`isGithubWebUrl`（只认 https + github.com / gist.github.com + 有路径，挡 `javascript:` 等伪协议）、`repoWebUrl`、`hasGithubApp`（桌面壳恒假）、`openInGithubApp`（原生改 WebView 地址交给 `launchIntent` 转 `ACTION_VIEW`；网页开新标签） |
 | `releases.ts` `forks.ts` `workflows.ts` | 发行版/复刻/工作流的状态与校验 |
 | `readme.ts` `markdown.ts` `images.ts` | README 解码、自研 Markdown 解析为 Block（含参考式链接展开 `expandLinkRefs`）、图片路径与镜像 |
 | `imagebytes.ts` | 私有仓库图片：raw/github 地址反解成 `contents` API 路径（分支名带斜杠时给多段候选）、blob 地址 LRU |
@@ -138,6 +139,8 @@ Capacitor 7 + React 19 + TypeScript + Vite。没有 router、没有 markdown 库
 
 > **用户主页的两个坑（v0.6.3）**：① `.avatar` 是固定尺寸容器（30 / 58px），往里塞 `<img>` 必须给 `width:100%; height:100%`，容器还要 `overflow:hidden` —— 少了这一步，460px 原图按自身尺寸绘制，整页被横向撑爆：统计卡飘到头像上、仓库列表被推出屏幕，表现上就是「个人主页打不开」。更稳的是照其它页面把 `.avatar` 直接写在 `<img>` 上。② `theme.css` 里 `.badge` 有两处定义，后一处是通知未读角标的红底方块，它会把仓库行的 Public / 私有 / 已归档标签一起染成红块。计数角标现在叫 `.badge.count`，新加标签类别再撞 `.badge`。
 
+> **动效的三条纪律（v1.3.9，theme.css 末尾那一节）**：① 只动 `opacity` / `transform`，不碰宽高与间距 —— 动画期间布局不变，`verify-motion.py` 拿「开动效 / 关动效」两种上下文的行坐标逐个比对，必须完全相等。② 一律 `backwards` 收尾，**不用** `both` / `forwards`：结束后元素要回到 `transform: none`，留一个非 none 的 transform 会让它变成 containing block，弹层里任何 `position: fixed` 的后代坐标都会跟着跑偏，而且肉眼几乎看不出来。③ 时长 0.3s 以内、依次入场总时长 0.36s 以内 —— 各 `verify-*.py` 在 500ms 后截图，到那时必须已经是终态。另：`html[data-motion='calm']` 那条全局规则**必须同时压 `animation-delay`**，只压时长的话，依次入场的 delay 还在，会看到「逐项闪现」；`prefers-reduced-motion: reduce` 时整段 `animation: none`，弹层直接出现。弹层入场**不要做透明度淡入**：0.24s 的半透明窗口里，背景列表的字会从头像与标题之间透上来，比不动更脏（遮罩负责变暗，弹层负责升起）。
+
 > 下 zip 的坑：`/archive/refs/heads/<branch>.zip` 只是个 302，真字节在 `codeload.github.com`；自建站是透明路径代理，把 302 交出去就断了，只有 url 型反代能整段代理。公共反代里能吃 codeload 的很少（多数 403/404），所以候选顺序是「当前镜像 codeload → 用户填的反代 → 当前镜像 archive → 官方」，并且必须 HEAD 探活（Capacitor 原生 HTTP 支持 HEAD，`HttpRequestHandler` 只在非 GET/HEAD 时才挂 body）。Web 端别探活，CORS 会把 HEAD 全判死。
 
 ## 七个核心机制（改之前必须懂）
@@ -170,6 +173,12 @@ Capacitor 7 + React 19 + TypeScript + Vite。没有 router、没有 markdown 库
 退一层弹一层，`to === 'none'` 才清整摞。单值会让 B 覆盖 A 的来源，两层互相指、来回鬼打墙。
 复刻面板另存 `forksRepo`，否则从复刻钻进详情后，退回面板会变成列「复刻的复刻」。
 
+**弹层里跳整页（v1.3.8）**：详情弹层的「仓库主页」「工作流」以及简介里的链接都会
+`closeSheetTo('none')` 再 `pushTo`。如果详情是从商店 / 复刻面板钻进来的，光这样等于连退三层 ——
+`App.leaveDetailFor` 把「下面那层弹层」记进 `sheetReturnRef`，`popTo` 退回到同一深度时
+`setSheet` 放回去。从仓库列表进的详情**不**记（`detailReturn === 'none'`）：退回来就该是列表，
+把已在导航时收掉的弹层再弹出来只会让人以为没退。任何新的 `pushTo` 都会让这条记录作废。
+
 ### 退回不重来：`useKeptState` / `useKeptScroll`
 
 弹层是条件渲染的，关掉就卸载，`useState` 全没。但用户的预期是「回到刚才那页」，
@@ -189,6 +198,20 @@ const scrollRef = useKeptScroll<HTMLDivElement>('shop:scroll')
   手指一碰（pointerdown / wheel / touchstart）立刻停手，不跟正在滑的人抢。
 - **卸载时记账要判 `el.isConnected`**：React 拆弹层时先改 DOM 再跑被动 effect 清理，
   这时读到的 `scrollTop` 是 0，无条件写回会把位置抹平 —— 退回来永远在顶部。
+
+**页签页与路由页也会被卸载**（这是 v1.3.8 修「点进仓库退回来变主页」的根因）：
+`App` 用 `!route && tab === 'x'` 渲染页签，路由一压上来整页就从 DOM 摘掉，
+组件里的 `useState` 全部归零。所以「浏览现场」要放 `useKeptState`：
+
+| 页面 | 键 | 留什么 |
+|---|---|---|
+| `HotPage` | `hotview:{tokenId}` | 搜索词、排序（`range` / `lang` 本来就走 `hotPref`） |
+| `StarsPage` | `starsview:{accountId}` | 搜索词、看法、语言、文件夹 |
+| `SearchPage` | `searchview:{scope}` | 类别、搜索词、结果、总数（结果也留：搜索配额 10 次/分钟） |
+
+三条纪律：① 键要带账号（`tokenId` / `accountId`）或范围（`scope`），否则切号会串；
+② **切页签要清**（`App.go()` 里 `forgetPrefix`）—— 切页签是「重新开始」，只有被路由顶掉才算「同一次浏览」；
+③ 锁屏 `forgetAll()`，搜索结果里可能有私有仓库名。
 
 ### 热门翻页与搜索记录
 
@@ -790,6 +813,24 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - `plugins.CapacitorHttp.enabled` 不是「启用插件」，而是让 WebView 把所有 http(s) 请求转给原生（`WebViewLocalServer.shouldInterceptRequest`）。开了它，GitHub 的 `Link` 分页、ETag、ZIP 流一起被接管，`Response` 语义会变。
   - 插件在 `Bridge.registerAllPlugins()` 里无条件注册，`CapacitorHttp.request()` 直接调就走 OkHttp。**只显式调用，不要开 enabled**。
   - 验收：`verify-dav.py` 21、`verify-desktop.py` 17、单测 1644。
+
+- **v1.3.8**：仓库详情新增「在 GitHub App 中打开」。
+  - 打开外链走的是 Browser 插件（Custom Tabs），Intent 里写死浏览器包名，装了 GitHub App 也不会跳。新路径是把 WebView 地址设成 github.com 页面，`Bridge.launchIntent()` 拦下非本站导航 → `ACTION_VIEW` → 系统自己挑 App / 选择器 / 浏览器。
+  - `location.assign` 收到的是拼出来的字符串，**必须先过白名单**（`isGithubWebUrl`），放行 `javascript:` 等于开脚本口子。
+  - 桌面壳没有 GitHub App：文案说实话，点击走浏览器。
+  - 验收：`verify-github-app.py` 11 条（反向验证：`hasGithubApp()` 恒真时桌面端 2 条必挂）、`verify-actionorder.py` 13 项、单测 1655。
+
+- **v1.3.8（同一批）**：返回不再丢现场。
+  - 路由压上来时页签页被卸载，`useState` 归零 —— 热门搜完点进仓库、返回就回到榜单。
+    现在热门 / 星标 / 全局搜索页的「看什么」用 `useKeptState` 保留；切页签仍清空。
+  - 商店 / 复刻里钻出来的详情，跳到整页时记下层数，退回来先回那层弹层（`leaveDetailFor` + `sheetReturnRef`）。
+  - 验收：`verify-backcontext.py` 18 条，两处反向验证各挂 3 条。
+
+- **v1.3.9**：界面动效（纯 `theme.css`，不动组件逻辑）。
+  - 弹层 32px 上滑 0.28s + 遮罩 0.2s；列表前 6 行按 16ms 递进、第 7 行起封顶 96ms；切页签整页 0.16s；按钮 / 行 / chips 按下缩放；桌面 hover 提亮；批量操作条升起、弹层关闭按钮 hover 转 90°。
+  - 三条纪律见「样式」一节；`calm` 模式补了 `animation-delay: 0s`（只压时长会逐项闪现）。
+  - 踩坑：动画进行中用 Playwright 截图会拍到「双帧叠影」（前一帧背景 + 当前帧弹层），看着像弹层半透明 —— 实际渲染没这回事，所以 `verify-motion.py` 的截图挪到落定后，动效由 `getAnimations()` / `animation-delay` 数值断言证明。
+  - 验收：`verify-motion.py` 17 条，反向验证（抽掉 `.page` / `.sheet` 动画与整块 delay）挂 5 条。
 
 - 已知边界：发行版附件上传在 WebView 路线走不通（预检不放行 `Content-Type`），要传只能自写原生流式上传，本版未做；通知与 Watch 仅 classic 令牌；无密钥时 MyMemory 额度有限。
 

@@ -18,7 +18,7 @@ describe('操作顺序解析', () => {
   it('未知 id 丢掉、重复的只留一次、缺的补在末尾', () => {
     const got = normalizeActionOrder(['zip', 'star', 'zip', '不存在的操作'])
     expect(got.slice(0, 2)).toEqual(['zip', 'star'])
-    // 12 个一个不少，且没重复
+    // 13 个一个不少，且没重复
     expect(got).toHaveLength(DETAIL_ACTIONS.length)
     expect(new Set(got).size).toBe(DETAIL_ACTIONS.length)
     expect(got).toContain('delete')

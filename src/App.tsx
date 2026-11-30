@@ -142,6 +142,7 @@ import { dismissBoot } from './lib/boot'
 import { applyAppearance, readAppearance, writeAppearance, type Appearance } from './lib/appearance'
 import { setImmersive, syncInsets } from './lib/immersive'
 import { DEFAULT_TABS, TAB_DEFS, fallbackTab, normalizeTabs, toggleTab, type TabKey } from './lib/tabs'
+import { forgetAll, forgetPrefix } from './lib/sheetstate'
 import {
   DEFAULT_CHANNEL,
   DEFAULT_SCOPE,
@@ -643,14 +644,34 @@ export default function App() {
     sheetLocked: sheet === 'visibility' && phase === 'running',
   }
 
+  /**
+   * 从详情弹层跳到整页时，记下「下面那一层弹层」是什么。
+   *
+   * 场景：APK 商店 → 点某个应用（详情弹层）→「仓库主页」。这时弹层被路由顶掉，
+   * 商店那一摞也没了 —— 按返回直接掉回热门页，等于连退三层。
+   * 只有「详情是从商店 / 复刻面板钻进来的」才记：从仓库列表进的详情，
+   * 退回来就该是列表（那是页面，不是弹层）。
+   */
+  const sheetReturnRef = useRef<{ depth: number; sheet: SheetName } | null>(null)
+
   /** 压一层页面；同一个页面连点两次只留一条 */
   const pushTo = useCallback((next: Route) => {
+    // 新的一次跳转：之前记的「回到那层弹层」作废
+    sheetReturnRef.current = null
     setRouteStack((prev) => pushRoute(prev, next))
   }, [])
 
   /** 退一层；已经在主界面就什么都不做 */
   const popTo = useCallback(() => {
+    const depth = backStateRef.current.routeDepth
+    if (depth === 0) return
+    const back = sheetReturnRef.current
     setRouteStack((prev) => popRoute(prev))
+    // 退回到「压这一层之前」的位置时，把被顶掉的弹层放回去
+    if (back && depth - 1 <= back.depth) {
+      sheetReturnRef.current = null
+      setSheet(back.sheet)
+    }
   }, [])
 
   /** 只换栈顶：仓库页签切换、切分支用，不增加返回层级 */
@@ -796,6 +817,20 @@ export default function App() {
     setDetailStack((prev) => (stackable ? [...prev, { repo: r, back: from }] : [{ repo: r, back: from }]))
     setSheet('detail')
   }, [])
+
+  /**
+   * 从详情弹层走去看整页（仓库主页 / 工作流 / 简介里的链接）。
+   *
+   * 弹层必须收起来，否则会盖住刚打开的页面；但「从哪来的」要记住：
+   * 详情是商店或复刻面板钻进来的时候，退回来先回到那一层，而不是直接掉回页签。
+   */
+  const leaveDetailFor = useCallback((next: Route) => {
+    const depth = backStateRef.current.routeDepth
+    const back = backStateRef.current.detailReturn ?? 'none'
+    closeSheetTo('none')
+    pushTo(next)
+    if (back !== 'none') sheetReturnRef.current = { depth, sheet: back }
+  }, [closeSheetTo, pushTo])
 
   /**
    * 替换栈顶那份仓库对象（star 数、描述、改名后的回写都走这里）；
@@ -1167,6 +1202,9 @@ export default function App() {
       setDetailRepo(null)
       setSheet('none')
       setRepoError(null)
+      // 搜索页的现场是按「范围」存的（全局 / 某个仓库），不区分账号 ——
+      // 换号后必须清掉，否则 B 会看到 A 搜出来的私有仓库
+      forgetPrefix('searchview:')
 
       // 恢复目标账号的现场：先看内存（刚切走那份），再看磁盘（上次关 App 前那份）
       const cached = restoreWorkspace(wsRef.current, id)
@@ -2684,6 +2722,8 @@ export default function App() {
   function lockVault() {
     const v = vaultRef.current
     wipeWorkspaces()
+    // 锁屏之后这些浏览现场不该留在内存里：搜索页的结果可能带着私有仓库名
+    forgetAll()
     const needsPassword = (v?.guarded ?? false) || secureMode === 'passphrase'
     v?.lock()
     setUnlocked(false)
@@ -2783,6 +2823,15 @@ export default function App() {
   }, [onPipelines, pipelineRepo, repos])
 
   function go(next: Tab) {
+    /*
+     * 切页签等于「重新开始这一页」：热门/星标留下的搜索词与筛选不跟过去。
+     * 只有「被路由顶掉」（点进仓库、Issue…）才留着 —— 那是同一次浏览，
+     * 退回来要原样，见 HotPage / StarsPage 里的 useKeptState。
+     */
+    if (next !== tab) {
+      if (tab === 'hot') forgetPrefix('hotview:')
+      if (tab === 'stars') forgetPrefix('starsview:')
+    }
     setTab(next)
     setRouteStack([])
   }
@@ -3736,21 +3785,23 @@ export default function App() {
           onToast={showToast}
           onOpenWorkflows={() => {
             setPipelineRepo(detailRepo)
-            closeSheetTo('none')
-            pushTo({ kind: 'actions', owner: detailRepo.owner, repo: detailRepo.name })
+            leaveDetailFor({ kind: 'actions', owner: detailRepo.owner, repo: detailRepo.name })
           }}
-          onOpenHome={() => {
-            closeSheetTo('none')
-            pushTo({ kind: 'repo', owner: detailRepo.owner, repo: detailRepo.name, tab: 'code' })
-          }}
+          onOpenHome={() =>
+            leaveDetailFor({
+              kind: 'repo',
+              owner: detailRepo.owner,
+              repo: detailRepo.name,
+              tab: 'code',
+            })
+          }
           onOpenReleases={() => {
             setSubReturn('detail')
             setSheet('releases')
           }}
           onOpenRoute={(r) => {
             // 弹层先收，再压路由：简介里的链接要真的落到页面上
-            closeSheetTo('none')
-            pushTo(r)
+            leaveDetailFor(r)
           }}
           onOpenForks={() => {
             setForksRepo(detailRepo)

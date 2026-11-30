@@ -113,6 +113,79 @@ P0 六项与 P1 六项全部落地，外加两处顺手补齐（提交历史页�
 4. `pnpm build` 通过，APK 签名指纹与历史一致。
 5. 每个功能写清「哪些情况不支持」，不要用「应该没问题」糊过去。
 
+## v1.3.9 交付（界面动效，预览版）
+
+用户一句：「继续新加动效，界面不要那么死板」。
+
+这一版只有样式，不动任何组件逻辑 —— 加的是「手感」：换屏有方向、按下有回执。
+
+| 项 | 位置 | 说明 |
+|---|---|---|
+| 弹层入场 | `theme.css` | 从下方 32px 升上来（0.28s，`cubic-bezier(.22,.9,.28,1)`），遮罩 0.2s 变暗。**不做透明度淡入**：试过 `opacity: 0`，0.24s 里弹层是半透明的，背景列表的字会从头像和标题之间透上来，比不动更脏 |
+| 列表依次入场 | `theme.css` | 前 6 行按 16ms 递进、第 7 行起统一 96ms，单行 0.22s；切页签到整屏落定 0.32s。第 7 行不封顶的话，第 6 行反而排在第 7 行后面，底部先冒出来 |
+| 切页签 | `theme.css` | `.page` 0.16s 淡入 + 上移 6px；选中页签图标 1.12 倍回弹 |
+| 按压 | `theme.css` | 按钮 0.97、图标按钮 0.92、行 0.995、chips 0.96、分段控件背景 0.16s 过渡 |
+| 桌面 hover | `theme.css` | `@media (hover:hover) and (pointer:fine)`：行 / 卡片 / 操作项换底色，按钮与 chips 提亮；触屏不给，避免点完色块粘住 |
+| 其它 | `theme.css` | 批量操作条 0.2s 升起；弹层关闭按钮 hover 转 90° |
+
+**三条纪律（写进 AGENTS）**：
+
+1. 只动 `opacity` / `transform` —— 不碰宽高与间距，动画期间布局不变；
+2. 一律 `backwards` 收尾，不用 `both` / `forwards` —— 结束后必须回到 `transform: none`，
+   否则元素变成 containing block，弹层里 `position: fixed` 的后代坐标会跑偏；
+3. 时长 0.3s 以内、依次入场总时长 0.36s 以内 —— 各 `verify-*.py` 在 500ms 后截图，
+   到那时必须已是终态。
+
+**能关**：「设置 → 外观 → 动效：精简」把时长压到 0.01ms 并把 delay 归零（只压时长不压 delay
+会看到逐项闪现）；系统「减少动态效果」整段 `animation: none`，弹层直接出现。
+
+验收：新增 `scripts/verify-motion.py`（17 条：动画名、delay 递进、落定后 `transform: none`、
+关掉再开重播、动画期间点得动、精简模式时长与 delay、系统 reduce、**有/无动效两种上下文里行坐标完全一致**）。
+反向验证：抽掉 `.page` / `.sheet` 的动画与整块 delay 后挂 5 条。
+
+## v1.3.8 交付（跳转 GitHub App + 返回不再丢现场，预览版）
+
+用户一句：「添加跳转到 Github 应用的选择」。
+
+仓库详情里新增一行「在 GitHub App 中打开」，把仓库交给系统去挑 GitHub App。
+
+| 项 | 板块 | 说明 |
+|---|---|---|
+| 新操作 | `src/lib/action-order.ts` | `DETAIL_ACTIONS` 加 `github-app`，默认排在「复制仓库地址」后面；老偏好里没有这个 id，`normalizeActionOrder` 会补在末尾 |
+| 跳转 | `src/lib/github-app.ts` | `isGithubWebUrl` 白名单（只认 https + github.com / gist.github.com + 有路径）、`repoWebUrl` 拼地址、`hasGithubApp` 判断平台、`openInGithubApp` 执行 |
+| 为什么不用 `openExternal` | `update.ts` | 那条走 Capacitor 的 Browser 插件（Custom Tabs），Intent 里写死浏览器包名，装了 GitHub App 也不会跳 |
+| 原生路径 | `Bridge.launchIntent()` | 把 WebView 地址设成 github.com 页面 → 非本站导航被拦下 → `ACTION_VIEW` 交给系统：App Links 验过就进 App，否则弹选择器 / 落回浏览器 |
+| 桌面 | `RepoDetailSheet.tsx` | `window.ghxDesktop.desktop` 为真时副标题说实话（桌面版没有 GitHub App），点击走系统浏览器 |
+| 安全 | `github-app.ts` | 字符串会原样进 `location.assign`，`javascript:` / `data:` / `intent:` 与任意主机一律拒绝 |
+
+验收：新增 `scripts/verify-github-app.py`（11 条：网页端文案与地址、App 自身不被导航走、
+桌面端文案与回执），反向验证（让 `hasGithubApp` 恒真）挂 2 条；单测 +11（1655）；
+`verify-actionorder.py` 13 项、`verify-features.py` 仓库详情 12/12。
+
+### 同一批：点进仓库再退回来，不再是「刚打开这一页」
+
+用户一句：「热门搜索点击进仓库后返回的是主页，查查还有其他返回地方是这样的跳转跨度过大」。
+
+根因是结构性的：路由（仓库页 / Issue / 设置…）压上来时，App 用 `!route && tab === 'x'`
+渲染页签，等于把整页从 DOM 摘掉 —— 组件里的 `useState` 全部归零。详情弹层里的
+「仓库主页」正是压路由那一下，所以退回来看到的是重新挂载的空页面。
+
+| 项 | 板块 | 说明 |
+|---|---|---|
+| 热门 | `HotPage.tsx` | 搜索词、排序改 `useKeptState`（按 `tokenId` 分键）；带词进来时初值直接进搜索态，不先贴榜单闪一下 |
+| 星标 | `StarsPage.tsx` | 搜索词、看法、语言、文件夹选择改 `useKeptState`（按 `accountId` 分键） |
+| 全局搜索页 | `SearchPage.tsx` | 类别、搜索词、结果、总数、`incomplete` 都留（按 `scope` 分键）—— 搜索配额 10 次/分钟，退回来不该白花一次 |
+| 商店 / 复刻 | `App.tsx` `leaveDetailFor` | 从商店 / 复刻面板钻出来的详情，跳到整页时记住「下面那一层」；`popTo` 退回到同一深度就把弹层放回去，不再连退三层 |
+| 切页签 | `App.go()` | 离开热门 / 星标时 `forgetPrefix` 清现场：切页签仍是「重新开始」，只有被路由顶掉才保留 |
+| 切账号 / 锁屏 | `activate` / `lockVault` | 清 `searchview:`（按范围存、不分账号）；锁屏 `forgetAll()`，搜索结果里的私有仓库名不留在内存 |
+
+**没改的（有意）**：从仓库列表进的详情，点「仓库主页」后退回仍是列表，不会弹出详情弹层 ——
+弹层是导航时被 App 自己收掉的，退回去再弹出来会让人以为没退。商店 / 复刻那种「弹层里还压着弹层」
+才还原，因为它们本身就是浏览现场。
+
+验收：新增 `scripts/verify-backcontext.py`（18 条，反向验证两处：把热门的 `useKeptState`
+改回 `useState` 挂 3 条；不记来源弹层挂 3 条）。
+
 ## v1.3.7 交付（收起 CapacitorHttp 的全局接管，预览版）
 
 v1.3.6 为了让安卓的云盘通道走原生，开了 `plugins.CapacitorHttp.enabled`。

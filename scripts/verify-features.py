@@ -173,7 +173,7 @@ def main():
         pg.wait_for_timeout(900)
         det = pg.inner_text('body')
         for item in ('Star', '归档', '转为私有', '仓库主页', '项目自述', '工作流', '发行版', '复刻',
-                     '复制仓库地址', '下载源码', '删除仓库'):
+                     '复制仓库地址', '在 GitHub App 中打开', '下载源码', '删除仓库'):
             need('仓库详情', item, item in det, det[:120])
         pg.screenshot(path=f'{OUT}/features-detail.png')
         pg.keyboard.press('Escape')

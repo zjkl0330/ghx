@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useKeptState } from './useKept'
 import type { GitHubClient } from '../lib/api'
 import { loadApkStore, type ApkStore } from '../lib/apkstore'
 import { descText, pickDescItems } from '../lib/desc'
@@ -119,6 +120,8 @@ function SkeletonRows({ count }: { count: number }) {
  * 超过十分钟先把旧的贴上来再静默刷新，切组合时列表原地换掉，不用干等。
  */
 export function HotPage(p: Props) {
+  /** 现场缓存的命名空间：按账号分开，换号不会看到上一个号搜了什么 */
+  const viewKey = `hotview:${p.tokenId || 'guest'}`
   const firstPref = useMemo(
     () => (p.tokenId ? recallHotPref(p.tokenId) : null),
     // 只用于首屏初值，之后由「令牌变化」那个 effect 接管
@@ -131,14 +134,24 @@ export function HotPage(p: Props) {
 
   const [range, setRange] = useState<TrendingRange>(firstRange)
   const [lang, setLang] = useState<string | null>(firstLang)
-  const [query, setQuery] = useState('')
-  const [sort, setSort] = useState<SearchSort>('best')
-  const [repos, setRepos] = useState<Repo[]>(firstEntry?.repos ?? [])
-  const [total, setTotal] = useState(firstEntry?.repos.length ?? 0)
+  /*
+   * 搜索词与排序留在会话缓存里。
+   *
+   * 这一页是「点进仓库就卸载」的：详情弹层里点「仓库主页」会把整块页面从 DOM 摘掉，
+   * 退回来时 useState 全没 —— 搜索框空了、结果换回榜单，看着像「返回到了主页」。
+   * 只留这两个「我在看什么」的字段，结果本身不缓存：回来立刻按同一个词重搜，
+   * 5 分钟内的响应还在 api 缓存里，用户几乎看不到转圈。
+   */
+  const [query, setQuery] = useKeptState(`${viewKey}:q`, '')
+  const [sort, setSort] = useKeptState<SearchSort>(`${viewKey}:sort`, 'best')
+  /** 带着搜索词进来时别先把榜单贴上去闪一下，直接进搜索态 */
+  const searching = hasKeyword(query)
+  const [repos, setRepos] = useState<Repo[]>(searching ? [] : (firstEntry?.repos ?? []))
+  const [total, setTotal] = useState(searching ? 0 : (firstEntry?.repos.length ?? 0))
   /** 这份数据是什么时候拿到/确认的，副标题用它显示「3 分钟前更新」 */
-  const [at, setAt] = useState<number | null>(firstEntry?.at ?? null)
+  const [at, setAt] = useState<number | null>(searching ? null : (firstEntry?.at ?? null))
   /** 首屏还没有内容时的骨架 */
-  const [loading, setLoading] = useState(firstEntry === null)
+  const [loading, setLoading] = useState(searching || firstEntry === null)
   /** 已经有内容、正在后台换新 */
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -179,7 +192,7 @@ export function HotPage(p: Props) {
     }
   }, [p.kv])
 
-  const searchMode = hasKeyword(query)
+  const searchMode = searching
   const storeOk = storeDone && store !== null
 
   // 热门列表基本都是英文简介，逐行机翻后读起来快很多；只翻当前这一页可见的几十行

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { GitHubClient } from '../lib/api'
 import { descText, pickDescItems } from '../lib/desc'
+import { useKeptState } from './useKept'
 import { groupByLanguage, topLanguages } from '../lib/stars'
 import {
   assignFolder,
@@ -42,13 +43,21 @@ function relTime(iso: string): string {
 }
 
 export function StarsPage(p: Props) {
+  /**
+   * 浏览现场的命名空间，按账号分开。
+   *
+   * 这页和热门一样，点进仓库就会被路由顶掉、整块卸载。搜索词、看法（列表/语言）、
+   * 语言筛选与文件夹选择要是全丢，退回来就像「回到刚打开星标的样子」。
+   * 只留这几个「我在看什么」的字段；星标列表本身不缓存，回来照常按页拉。
+   */
+  const viewKey = `starsview:${p.accountId ?? 'none'}`
   const [repos, setRepos] = useState<Repo[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useKeptState(`${viewKey}:q`, '')
   const [busy, setBusy] = useState<string | null>(null)
-  const [view, setView] = useState<View>('list')
-  const [lang, setLang] = useState<string | null>(null)
+  const [view, setView] = useKeptState<View>(`${viewKey}:view`, 'list')
+  const [lang, setLang] = useKeptState<string | null>(`${viewKey}:lang`, null)
   /** 首屏之后还能不能继续翻。之前写死 3 页，star 多的人第 151 个以后直接看不见 */
   const [nextPage, setNextPage] = useState(4)
   const [allLoaded, setAllLoaded] = useState(false)
@@ -86,7 +95,7 @@ export function StarsPage(p: Props) {
 
   /** 星标文件夹：纯本地，按账号分片 */
   const [folders, setFolders] = useState<StarFolderStore>(() => readStarFolders(p.accountId))
-  const [folderSel, setFolderSel] = useState<FolderSelection>('all')
+  const [folderSel, setFolderSel] = useKeptState<FolderSelection>(`${viewKey}:folder`, 'all')
   const [folderSheet, setFolderSheet] = useState<
     { kind: 'assign'; repo: Repo } | { kind: 'manage' } | null
   >(null)

@@ -467,7 +467,10 @@ html[data-motion='calm'] *::before,
 html[data-motion='calm'] *::after {
   animation-duration: 0.01ms !important;
   animation-iteration-count: 1 !important;
+  /* 延迟也要压掉：只压时长的话，依次入场的 delay 还在，会看到逐项闪现 */
+  animation-delay: 0s !important;
   transition-duration: 0.01ms !important;
+  transition-delay: 0s !important;
   scroll-behavior: auto !important;
 }
 
@@ -7211,4 +7214,273 @@ html[data-safe='1'] .backtotop {
 
 .tk-keys:active {
   background: var(--surface-2);
+}
+
+/* ─────────────────── 动效（v1.3.9） ─────────────────── */
+
+/*
+ * 这一节只做两件事：换屏有方向感、按下有回执。
+ *
+ * 三条硬约束（动这里之前先读一遍）：
+ *
+ * 1. 只动 opacity / transform。不碰 width、height、margin、padding ——
+ *    动画期间布局不变，验收脚本量出来的坐标前后一致（verify-motion.py 守这条）。
+ * 2. 一律 `backwards` 收尾，**不用** `both` / `forwards`：结束后元素必须回到自身
+ *    transform（即 none）。留一个非 none 的 transform 会让它变成 containing block，
+ *    弹层里任何 position:fixed 的后代坐标都会跟着变。
+ * 3. 时长压在 0.3s 以内、依次入场总时长压在 0.36s 以内 —— 列表 500ms 后截图
+ *    （各 verify-*.py 的节奏）必须已经是终态，否则截图对不上基线。
+ */
+
+@keyframes mask-in {
+  from { opacity: 0; }
+}
+
+/*
+ * 弹层只上滑、不做透明度淡入。
+ *
+ * 试过 from { opacity: 0 }：0.24s 里弹层是半透明的，背景列表的文字会从头像、
+ * 标题之间透上来（运维截图里一眼就能看见「两页叠着」），比不动还脏。
+ * 遮罩已经负责「变暗」，弹层自己负责「从底下升起来」。
+ */
+@keyframes sheet-up {
+  from {
+    transform: translateY(32px);
+  }
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.96);
+  }
+}
+
+/* 选中页签的图标轻轻弹一下。别用大力回弹（0.5 以上），玻璃底栏会显得廉价 */
+@keyframes tab-pop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+
+/* ── 进入 ── */
+
+.mask {
+  animation: mask-in 0.2s ease-out backwards;
+}
+
+.sheet {
+  animation: sheet-up 0.28s cubic-bezier(0.22, 0.9, 0.28, 1) backwards;
+}
+
+.page {
+  animation: page-in 0.16s ease-out backwards;
+}
+
+/*
+ * 列表依次入场：只给前 6 行递进，第 7 行起统一等 96ms 再一起淡入。
+ * 不这么做的话，第 7 行 delay 是 0、第 6 行反而排后面，底部会先冒出来。
+ *
+ * 0.22s + 96ms 封顶：从切页签到整屏落定 0.32s 左右。再长就开始「慢」了 ——
+ * 用户点完页签是等内容的，不是在欣赏动画。
+ */
+.rows > .row,
+.shop-grid > .shop-card {
+  animation: row-in 0.22s ease-out backwards;
+}
+
+.rows > .row:nth-child(1),
+.shop-grid > .shop-card:nth-child(1) { animation-delay: 0s; }
+.rows > .row:nth-child(2),
+.shop-grid > .shop-card:nth-child(2) { animation-delay: 0.016s; }
+.rows > .row:nth-child(3),
+.shop-grid > .shop-card:nth-child(3) { animation-delay: 0.032s; }
+.rows > .row:nth-child(4),
+.shop-grid > .shop-card:nth-child(4) { animation-delay: 0.048s; }
+.rows > .row:nth-child(5),
+.shop-grid > .shop-card:nth-child(5) { animation-delay: 0.064s; }
+.rows > .row:nth-child(6),
+.shop-grid > .shop-card:nth-child(6) { animation-delay: 0.08s; }
+.rows > .row:nth-child(n + 7),
+.shop-grid > .shop-card:nth-child(n + 7) { animation-delay: 0.096s; }
+
+.toast {
+  animation: toast-in 0.18s cubic-bezier(0.22, 0.9, 0.28, 1) backwards;
+}
+
+.tabbar button.on svg {
+  animation: tab-pop 0.28s cubic-bezier(0.34, 1.3, 0.64, 1);
+}
+
+/* ── 按压回执 ── */
+
+.btn {
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+.btn:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+.icon-btn {
+  transition: transform 0.12s ease, background-color 0.14s ease, filter 0.12s ease;
+}
+
+.icon-btn:active {
+  transform: scale(0.92);
+}
+
+/*
+ * 行是整宽按钮，缩太多会在两侧露出 2px 缝；0.995 只在按下瞬间给一点「陷进去」。
+ * 背景变化留给 hover 与 selected，不用在这里抢。
+ */
+.row,
+.shop-card,
+.actrow,
+.linkrow {
+  transition: transform 0.12s ease, background-color 0.14s ease;
+}
+
+.row:active,
+.shop-card:active {
+  transform: scale(0.995);
+}
+
+.actrow:active {
+  transform: scale(0.996);
+}
+
+.linkrow:active {
+  transform: scale(0.99);
+}
+
+.chip {
+  transition: transform 0.12s ease, background-color 0.14s ease, color 0.14s ease,
+    filter 0.14s ease;
+}
+
+.chip:active {
+  transform: scale(0.96);
+}
+
+/* 分段控件（热门的时间范围）切换时背景滑过去，不要硬切 */
+.seg button {
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+/* ── 桌面：鼠标指上去要有反应（触屏不给 hover，避免按下后色块粘住） ── */
+
+@media (hover: hover) and (pointer: fine) {
+  .row:hover {
+    background: var(--surface-2);
+  }
+
+  /* selected 的行 hover 时不能被上面那条冲掉 */
+  .row.selected:hover {
+    background: var(--blue-soft);
+  }
+
+  .shop-card:hover {
+    background: var(--surface-2);
+  }
+
+  .actrow:hover {
+    background: var(--surface-3);
+  }
+
+  .btn:not(:disabled):hover,
+  .icon-btn:hover {
+    filter: brightness(1.08);
+  }
+
+  /*
+   * 用 brightness 而不是换底色：chip 有 on / 文件夹 / 语言多种变体，
+   * 换 background 会跟 .chip.on 的特异性打架，提亮则对所有变体都安全。
+   */
+  .chip:hover {
+    filter: brightness(1.08);
+  }
+}
+
+/* ── 关闭：系统偏好与「动效：精简」都要能真的关掉 ── */
+
+
+/* 批量操作条从底栏后面升上来：它是「进入选择模式」的信号，硬切会让人一愣 */
+@keyframes bar-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+.actionbar {
+  animation: bar-up 0.2s cubic-bezier(0.22, 0.9, 0.28, 1) backwards;
+}
+
+/* 弹层右上角的关闭：鼠标指上去转 90°，比单纯变亮更像「可以关掉」 */
+.sheet-head .icon-btn svg {
+  transition: transform 0.18s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sheet-head .icon-btn:hover svg {
+    transform: rotate(90deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mask,
+  .sheet,
+  .page,
+  .rows > .row,
+  .shop-grid > .shop-card,
+  .toast,
+  .actionbar,
+  .tabbar button.on svg {
+    animation: none;
+  }
+
+  .sheet-head .icon-btn svg {
+    transition: none;
+  }
+
+  /* 系统减弱动效时，hover 也不再转 —— 转动本身就是动效 */
+  .sheet-head .icon-btn:hover svg {
+    transform: none;
+  }
+
+  .row,
+  .shop-card,
+  .actrow,
+  .linkrow,
+  .chip,
+  .btn,
+  .icon-btn,
+  .seg button {
+    transition: none;
+  }
+
+  .row:active,
+  .shop-card:active,
+  .actrow:active,
+  .linkrow:active,
+  .chip:active,
+  .btn:not(:disabled):active,
+  .icon-btn:active {
+    transform: none;
+  }
 }

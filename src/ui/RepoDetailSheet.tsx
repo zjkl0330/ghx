@@ -5,6 +5,7 @@ import type { AuditEntry, Repo, Visibility } from '../lib/types'
 import type { Route } from '../lib/routes'
 import { parseTopics, topicsToInput } from '../lib/topics'
 import { openExternal } from '../lib/update'
+import { hasGithubApp, openInGithubApp, repoWebUrl } from '../lib/github-app'
 import { copyText } from '../lib/clipboard'
 import { linkifyUrls } from '../lib/mdlink'
 import {
@@ -79,6 +80,7 @@ const ACTION_META: Record<DetailActionId, { label: string; icon: IconName }> = {
   releases: { label: '发行版', icon: 'package' },
   forks: { label: '复刻', icon: 'fork' },
   'repo-url': { label: '复制仓库地址', icon: 'copy' },
+  'github-app': { label: '在 GitHub App 中打开', icon: 'external' },
   zip: { label: '下载源码 ZIP', icon: 'download' },
   delete: { label: '删除仓库', icon: 'trash' },
 }
@@ -348,6 +350,28 @@ export function RepoDetailSheet(p: Props) {
     </>
   )
 
+  /**
+   * 交给系统去挑 GitHub App。
+   *
+   * 和「复制仓库地址」不同，这里真的把界面交出去：Projects、Discussions、
+   * 组织设置、Wiki 编辑这些 App 里没做的页面，官方 App 里都有。桌面壳没有 GitHub App，
+   * 就只能落回浏览器，所以副标题按平台说实话，别让人以为点了会原地出现一个 App。
+   */
+  acts['github-app'] = action(
+    'github-app',
+    'external',
+    '在 GitHub App 中打开',
+    hasGithubApp() ? '没装 GitHub App 就交给浏览器' : '桌面版没有 GitHub App，直接用浏览器',
+    async () => {
+      const url = repoWebUrl(p.repo.full_name)
+      if (!url) throw new Error(`仓库名不合法，拼不出地址：${p.repo.full_name}`)
+      if (!(await openInGithubApp(url))) {
+        throw new Error('系统没接住这次跳转，浏览器可能拦了新标签')
+      }
+      p.onToast(hasGithubApp() ? '已交给系统：装了 GitHub App 会跳过去' : '已用浏览器打开')
+    },
+  )
+
   acts.zip = action(
     'zip',
     'download',
@@ -545,7 +569,7 @@ export function RepoDetailSheet(p: Props) {
         )}
 
         {arranging && (
-          /* 控制条放在列表顶上：12 行铺满一屏时，底部的「完成」会被推到屏幕外 */
+          /* 控制条放在列表顶上：13 行铺满一屏时，底部的「完成」会被推到屏幕外 */
           <div className="reorder-bar">
             <span>点箭头调整，改完自动保存</span>
             <button className="linkbtn" onClick={resetOrder}>
@@ -558,7 +582,7 @@ export function RepoDetailSheet(p: Props) {
         )}
 
         {arranging ? (
-          /* 排序态：列出全部 12 项，包括当前仓库看不到的权限项 —— 用户是在排「自己的习惯」，
+          /* 排序态：列出全部 13 项，包括当前仓库看不到的权限项 —— 用户是在排「自己的习惯」，
              不该因为此刻点开的是别人的仓库就少排几项 */
           <div className="acts reorder">
             {order.map((id, i) => {

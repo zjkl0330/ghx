@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useKeptState } from './useKept'
 import type { GitHubClient } from '../lib/api'
 import {
   SEARCH_KINDS,
@@ -48,13 +49,22 @@ export function SearchPage(p: {
   onToast: (s: string) => void
 }) {
   const scopeKinds = SEARCH_KINDS.filter((k) => k.key !== 'repos' && k.key !== 'users')
-  const [kind, setKind] = useState<SearchKind>(p.scope ? 'code' : 'repos')
-  const [term, setTerm] = useState('')
-  const [rows, setRows] = useState<Row[] | null>(null)
-  const [total, setTotal] = useState(0)
+  /*
+   * 搜过什么、搜到了什么，留在会话缓存里。
+   *
+   * 这一页是路由：点一条结果进去（仓库 / Issue / 文件），返回时整页重新挂载。
+   * 只留「当前标签页」的话，退回来看见的是一个空搜索页 —— 和热门搜索那次
+   * 「返回变成主页」是同一类问题。结果本身也留着：搜索接口有 10 次/分钟的配额，
+   * 退回来不该白花一次；要新鲜的自己再点一次「搜索」。
+   */
+  const viewKey = `searchview:${p.scope ?? 'all'}`
+  const [kind, setKind] = useKeptState<SearchKind>(`${viewKey}:kind`, p.scope ? 'code' : 'repos')
+  const [term, setTerm] = useKeptState(`${viewKey}:term`, '')
+  const [rows, setRows] = useKeptState<Row[] | null>(`${viewKey}:rows`, null)
+  const [total, setTotal] = useKeptState(`${viewKey}:total`, 0)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [incomplete, setIncomplete] = useState(false)
+  const [incomplete, setIncomplete] = useKeptState(`${viewKey}:incomplete`, false)
   /** 头像取不到就退回首字母，避免列表里出现一排破图 */
   const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({})
 

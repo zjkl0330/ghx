@@ -9,7 +9,7 @@
 
 export const ACTION_ORDER_KEY = 'ghx.repo.actionorder'
 
-/** 12 个操作，顺序即默认顺序 */
+/** 13 个操作，顺序即默认顺序 */
 export const DETAIL_ACTIONS = [
   'star',
   'edit',
@@ -21,6 +21,7 @@ export const DETAIL_ACTIONS = [
   'releases',
   'forks',
   'repo-url',
+  'github-app',
   'zip',
   'delete',
 ] as const

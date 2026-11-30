@@ -25,6 +25,7 @@ ORDER_DEFAULT = [
     '发行版',
     '复刻',
     '复制仓库地址',
+    '在 GitHub App 中打开',
     '下载源码 ZIP',
     '删除仓库',
 ]
@@ -41,6 +42,7 @@ ACTS_DEFAULT = [
     '发行版',
     '复刻',
     '复制仓库地址',
+    '在 GitHub App 中打开',
     '下载源码 ZIP',
     '删除仓库',
 ]
@@ -76,14 +78,14 @@ def main():
 
         assert '调整操作顺序' in pg.inner_text('.sheet'), '详情里没有排序入口'
         assert acts(pg) == ACTS_DEFAULT, f'初始顺序不是默认：{acts(pg)}'
-        print('[0] 详情 12 项操作，顺序与默认一致')
+        print('[0] 详情 13 项操作，顺序与默认一致')
 
         # ── 1. 进排序态 ──
         pg.click('.linkbtn:has-text("调整操作顺序")')
         pg.wait_for_selector('.reorder-row', timeout=6000)
         before = order(pg)
         assert before == ORDER_DEFAULT, f'排序态应列出全部 12 项：{before}'
-        print('[1] 排序态列出 12 项（含当前仓库不可用的）')
+        print('[1] 排序态列出 13 项（含当前仓库不可用的）')
 
         # ── 2. 把「下载源码 ZIP」上移一格 ──
         idx = before.index('下载源码 ZIP')
@@ -106,7 +108,7 @@ def main():
         pg.wait_for_timeout(500)
         shown = acts(pg)
         assert shown.index('下载源码 ZIP') == idx - 1, f'列表顺序没跟着变：{shown}'
-        assert len(shown) == 12, f'应有 12 个操作，实际 {len(shown)}'
+        assert len(shown) == 13, f'应有 13 个操作，实际 {len(shown)}'
         pg.screenshot(path=f'{OUT}/detail-ordered.png')
         print('[4] 完成：列表按新顺序渲染')
 
