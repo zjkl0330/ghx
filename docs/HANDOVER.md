@@ -196,6 +196,8 @@ JAVA_HOME=/opt/jdk-21.0.2 /opt/gradle-8.11.1/bin/gradle assembleDebug --no-daemo
 **诚实说明**：本批（v1.3.9）重跑了单元测试（1655 / 78 文件）、类型检查、构建、NPE 红线、返回现场（18/18）、站内跳转、返回层级（37）、返回键（5 段）、键盘让位（19/19）、列表不横拖（18/18）、功能盘点、热门翻页、商店、操作顺序（13 项）、跳转 GitHub App（11/11）、云盘（21/21）、桌面壳（17/17），另新增界面动效（17/17，含反向验证挂 5 条）。**没跑成的一项**：`verify-backtotop.py` 要真实 `GHX_TOKEN`（首屏 30 条真数据），沙箱里没有有效令牌，这轮跳过了 —— 它验的是回到顶部按钮，和这批纯样式改动无关。
 **v1.3.7 修了 1.3.6 的一个隐患**：`plugins.CapacitorHttp.enabled` 会让 WebView 接管所有 http(s) 请求（见 `WebViewLocalServer.shouldInterceptRequest`），GitHub 的 `Link` 分页、ETag、ZIP 流都会被转到原生。已改为只显式调 `CapacitorHttp.request()`，配置里不再有 `plugins` 段。
 
+**tag 注解里别再手写 APK 文件名**：v1.3.9 的注解写成 `ghx-1.3.9.apk`，实际资产叫 `ghx-1.3.9-debug.apk`（`debug` 只是 gradle 变体，签名是 release keystore 的，CI 用 `apksigner verify` + 指纹断言守着）。正文已用 `PATCH /releases/{id}` 修正；注解本身已发布，不改写 tag。下次直接写 `ghx-<ver>-debug.apk`，或只写「见下方资产」。
+
 **没验到的**：v1.3.9 的动效只在 Chromium（Linux、390×844、headful）里量过「动画名 / delay / 落定后 transform」。安卓 WebView 上的实际帧率没测 —— 低端机上「30 行同时入场」是否掉帧、玻璃底栏 + 弹层 transform 同时跑会不会卡，得真机看；系统「减少动态效果」在安卓上的映射依赖 WebView 对 `prefers-reduced-motion` 的支持（Chromium 内核支持，但部分定制 ROM 的开关未必透传）。上一批遗留：v1.3.8 的「在 GitHub App 中打开」只在浏览器里验到「点开的是对的 github.com 地址、App 不被导航走」。原生那一跳依赖 Capacitor 的 `Bridge.launchIntent()`（非本站导航一律 `ACTION_VIEW`），沙箱没有安卓设备，没在真机上确认过 GitHub App 是否接住 App Links；系统里没装 GitHub App 时会落回默认浏览器，这一点由系统行为兜底。更早遗留：安卓上的 CapacitorHttp 通道只确认了插件在 `Bridge.registerAllPlugins()` 里无条件注册、`request()` 不读 enabled，PROPFIND 与 MKCOL 没在真机上跑过；真机首测请优先看「测试连接」这一步。
 **返回现场只保「看什么」，不保「看到哪」**：热门搜索退回来会停在第 1 页（重新搜一次，结果来自缓存），列表与 Issue 的滚动位置还没恢复；通知页的「只看未读」、个人页的仓库排序仍在重挂载时复位。这几处是同一类（路由层卸载），要补就照 `useKeptState` 的写法加键。
 v1.3.4 的键盘让位与桌面壳、v1.3.3 的融球（29/29）、v1.3.2 的个人页翻译（13/13）、v1.3.1 的现场恢复（8/8）在各自批次验过。
@@ -212,7 +214,7 @@ v1.3.3 的融球（29/29）、v1.3.2 的个人页翻译（13/13）、v1.3.1 的�
 
 - 补丁位 +1；满 10 进次版本（`0.9.9 → 1.0.0`）。
 - 版本号**只在 `package.json` 维护**，`scripts/sync-version.mjs` 同步到 gradle：`versionName` = 字面版本，`versionCode` = `major*10000 + minor*100 + patch`（1.2.0 → `10200`）。
-- 当前：`versionName 1.3.9` / `versionCode 10309`（准备发预发布）。
+- 当前：`versionName 1.3.9` / `versionCode 10309`（**已于 2026-11-30 发预发布**：CI run `46379598384` success，`build` 与 `desktop` 两个 job 全绿；产物 `ghx-1.3.9-debug.apk` 20.4 MB、`ghx-1.3.9-win-x64.exe` 85.5 MB（exe 头 `4D 5A`、CI 日志 `版本信息：1.3.9`、APK 证书指纹校验通过）；`latest` 未动）。
 
 ```bash
 node scripts/bump-version.mjs 1.2.0    # 传「当前」版本，产出 1.2.1
