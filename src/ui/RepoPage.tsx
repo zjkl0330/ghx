@@ -13,11 +13,12 @@ import { openArchive } from '../lib/update'
 import { PageHeader, PageState } from './PageHeader'
 import { IssuesPage } from './IssuesPage'
 import { PullsPage } from './PullsPage'
+import { ReleasesPage } from './ReleasesPage'
 import { Icon } from './icons'
 import { useDescTranslation, type DescOptions } from './useDescTranslation'
 
 /**
- * 仓库主页：代码 / Issues / PR 三个内联页签，加一排常用动作。
+ * 仓库主页：代码 / Issues / PR / 发行版 四个内联页签，加一排常用动作。
  *
  * 「动作」不内联而跳到流水线页面：那边已经有完整的运行记录与筛选，
  * 这里再抄一遍只会两套逻辑各自长歪。
@@ -45,7 +46,8 @@ export function RepoPage(p: {
   onOpenRefs: () => void
   onOpenHome: () => void
   onOpenReadme: () => void
-  onOpenReleases: () => void
+  /** 打开发行版面板；带 tag 时直接展开那一条（从「发行版」页签点进来） */
+  onOpenReleases: (tag?: string) => void
   onOpenForks: () => void
   onOpenWorkflows: () => void
   onOpenSettings: () => void
@@ -179,7 +181,7 @@ export function RepoPage(p: {
               <button className="chip" onClick={p.onOpenReadme}>
                 <Icon name="book" size={12} /> 自述
               </button>
-              <button className="chip" onClick={p.onOpenReleases}>
+              <button className="chip" onClick={() => p.onOpenReleases()}>
                 <Icon name="tag" size={12} /> 发行版
               </button>
               <button className="chip" onClick={p.onOpenRefs}>
@@ -282,6 +284,18 @@ export function RepoPage(p: {
             me={p.me}
             registerBack={p.registerBack}
             onOpen={p.onOpenIssue}
+          />
+        )}
+
+        {p.tab === 'releases' && (
+          <ReleasesPage
+            key={`releases-${p.reloadKey}`}
+            client={p.client}
+            owner={p.owner}
+            repo={p.repo}
+            reloadKey={p.reloadKey}
+            onOpen={p.onOpenReleases}
+            onToast={p.onToast}
           />
         )}
 

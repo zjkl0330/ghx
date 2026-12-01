@@ -34,6 +34,8 @@ export function ttlFor(path: string): number {
   // 单个仓库的 star 状态：为了打开详情时那个星标图标不至于闪
   if (p.startsWith('/user/starred/')) return 30_000
   if (p === '/user/starred') return 60_000
+  // 别人的星标页：翻来覆去看同一个人的收藏很常见，一分钟内不重复打网络
+  if (/^\/users\/[^/]+\/starred$/.test(p)) return 60_000
   if (p === '/user/repos') return 60_000
   // 运行详情里步骤状态变化快
   if (p.endsWith('/jobs')) return 20_000
@@ -45,6 +47,8 @@ export function ttlFor(path: string): number {
   if (p.includes('/contents')) return 45_000
   // 分支与标签变动更慢
   if (p.endsWith('/branches') || p.endsWith('/tags')) return 2 * 60_000
+  // 语言构成要扫全树，但重命名一个文件也不会变多少，5 分钟够
+  if (p.endsWith('/languages')) return 5 * 60_000
   // PR 的 diff 一旦打开很少变，翻来覆去看同一份别重复拉
   if (p.includes('/pulls/') && (p.endsWith('/files') || p.endsWith('/commits'))) return 3 * 60_000
   if (p.endsWith('/issues') || p.endsWith('/pulls') || p.includes('/issues/') || p.includes('/pulls/')) {

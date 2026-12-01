@@ -194,11 +194,30 @@ export interface Stargazer {
  * 上游对比结果。
  * `status` 是 GitHub 给的语义：identical / ahead / behind / diverged。
  */
+export interface CompareCommit {
+  sha: string
+  commit: { message: string; author: { name?: string; date?: string } | null }
+  author?: { login?: string } | null
+}
+
+export interface CompareFile {
+  filename: string
+  status: 'added' | 'removed' | 'modified' | 'renamed' | 'copied' | 'changed'
+  additions: number
+  deletions: number
+  changes: number
+  patch?: string
+  previous_filename?: string
+}
+
 export interface CompareResult {
   status: 'identical' | 'ahead' | 'behind' | 'diverged'
   ahead_by: number
   behind_by: number
   total_commits: number
+  /** 对比分支时才有；fork 上游对比只用前面的计数 */
+  commits?: CompareCommit[]
+  files?: CompareFile[]
 }
 
 export interface Page<T> {

@@ -6,6 +6,7 @@ import type { RepoSort } from '../lib/sort'
 import type { RepoFilterVisibility } from '../lib/repos'
 import type { Repo } from '../lib/types'
 import { Icon } from './icons'
+import { langColor } from '../lib/lang-color'
 
 /** 顶栏空间紧，排序按钮只放两三个字的简称 */
 const SORT_SHORT: Record<RepoSort, string> = {
@@ -16,21 +17,6 @@ const SORT_SHORT: Record<RepoSort, string> = {
   name: '名称',
 }
 
-const LANG_COLOR: Record<string, string> = {
-  TypeScript: '#3178c6',
-  JavaScript: '#f1e05a',
-  Kotlin: '#A97BFF',
-  Java: '#b07219',
-  Python: '#3572A5',
-  'C++': '#f34b7d',
-  Rust: '#dea584',
-  Go: '#00ADD8',
-  HTML: '#e34c26',
-  CSS: '#563d7c',
-  Shell: '#89e051',
-  Dart: '#00B4AB',
-  Swift: '#F05138',
-}
 
 function relTime(iso: string): string {
   const t = Date.parse(iso)
@@ -325,7 +311,7 @@ export function RepoList(p: Props) {
                     <span className="row-meta">
                       {r.language && (
                         <span>
-                          <span className="dot" style={{ background: LANG_COLOR[r.language] ?? '#8b949e' }} />
+                          <span className="dot" style={{ background: langColor(r.language) }} />
                           {r.language}
                         </span>
                       )}

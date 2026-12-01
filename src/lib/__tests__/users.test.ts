@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   FOLLOW_PAGE_SIZE,
+  USER_STAR_SORTS,
   displayName,
   followPath,
   forkCount,
@@ -11,6 +12,7 @@ import {
   userFacts,
   userKindLabel,
   userRepoSummary,
+  visibleStarredRepos,
   visibleUserRepos,
   type UserRepoView,
 } from '../users'
@@ -230,5 +232,49 @@ describe('visibleUserRepos：脏数据兜底', () => {
     expect(visibleUserRepos(null as unknown as Repo[], opts)).toEqual([])
     expect(visibleUserRepos({} as unknown as Repo[], opts)).toEqual([])
     expect(visibleUserRepos(undefined as unknown as Repo[], opts)).toEqual([])
+  })
+})
+
+describe('visibleStarredRepos', () => {
+  const starred = [
+    repo({ name: 'low', owner: 'bob', full_name: 'bob/low', stargazers_count: 3, pushed_at: '2026-01-01T00:00:00Z' }),
+    repo({ name: 'hot', owner: 'alice', full_name: 'alice/hot', stargazers_count: 900, pushed_at: '2026-05-01T00:00:00Z' }),
+    repo({ name: 'mid', owner: 'carol', full_name: 'carol/mid', stargazers_count: 40, pushed_at: '2025-01-01T00:00:00Z' }),
+  ]
+
+  it('最近加星保持服务端顺序，不重排', () => {
+    // 服务端按 created 倒序给，星标数恰好是乱的 —— 一旦本地重排就露馅
+    expect(visibleStarredRepos(starred, 'recent').map((r) => r.name)).toEqual(['low', 'hot', 'mid'])
+  })
+
+  it('按星标数降序', () => {
+    expect(visibleStarredRepos(starred, 'stars').map((r) => r.name)).toEqual(['hot', 'mid', 'low'])
+  })
+
+  it('同名不同 owner 时按全名排，顺序稳定', () => {
+    const dup = [
+      repo({ name: 'same', owner: 'zed', full_name: 'zed/same' }),
+      repo({ name: 'same', owner: 'amy', full_name: 'amy/same' }),
+    ]
+    expect(visibleStarredRepos(dup, 'name').map((r) => r.full_name)).toEqual([
+      'amy/same',
+      'zed/same',
+    ])
+  })
+
+  it('不过滤 fork：别人 star 一个 fork 也是他的收藏', () => {
+    const withFork = [...starred, repo({ name: 'myfork', full_name: 'bob/myfork', fork: true })]
+    expect(visibleStarredRepos(withFork, 'recent')).toHaveLength(4)
+  })
+
+  it('脏数据兜底，不改原数组', () => {
+    expect(visibleStarredRepos(null as unknown as Repo[], 'recent')).toEqual([])
+    const before = [...starred]
+    visibleStarredRepos(starred, 'stars')
+    expect(starred).toEqual(before)
+  })
+
+  it('三个排序键与界面上的按钮一一对应', () => {
+    expect(USER_STAR_SORTS.map((s) => s.key)).toEqual(['recent', 'stars', 'name'])
   })
 })

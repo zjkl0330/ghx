@@ -1,20 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { GitHubError, type GitHubClient } from '../lib/api'
-import { getUser, isFollowing, setFollowing, userRepos, type UserProfile } from '../lib/repo-admin'
+import { getUser, isFollowing, setFollowing, userRepos, userStarred, type UserProfile } from '../lib/repo-admin'
 import { descText, pickDescItems } from '../lib/desc'
 import { compactNumber, relTime } from '../lib/format'
 import type { Repo } from '../lib/types'
 import type { Route } from '../lib/routes'
 import {
   USER_REPO_SORTS,
+  USER_STAR_SORTS,
   displayName,
   forkCount,
   userFacts,
   userKindLabel,
   userRepoSummary,
+  visibleStarredRepos,
   visibleUserRepos,
   type FollowKind,
   type UserRepoSort,
+  type UserStarSort,
 } from '../lib/users'
 import { repoPageUrl } from '../lib/mirrors'
 import { copyText } from '../lib/clipboard'
@@ -24,28 +27,8 @@ import { ProfileReadme } from './ProfileReadme'
 import { Icon } from './icons'
 import { UserListSheet } from './UserListSheet'
 import { useDescTranslation, type DescOptions } from './useDescTranslation'
+import { langColor } from '../lib/lang-color'
 
-const LANG_COLOR: Record<string, string> = {
-  TypeScript: '#3178c6',
-  JavaScript: '#f1e05a',
-  Kotlin: '#A97BFF',
-  Java: '#b07219',
-  Python: '#3572A5',
-  'C++': '#f34b7d',
-  Rust: '#dea584',
-  Go: '#00ADD8',
-  HTML: '#e34c26',
-  CSS: '#563d7c',
-  Shell: '#89e051',
-  Dart: '#00B4AB',
-  Swift: '#F05138',
-  C: '#555555',
-  'C#': '#178600',
-  Ruby: '#701516',
-  PHP: '#4F5D95',
-  Vue: '#41b883',
-  Svelte: '#ff3e00',
-}
 
 const REPO_PAGE = 30
 
@@ -89,6 +72,14 @@ export function UserPage(p: {
   const [sort, setSort] = useState<UserRepoSort>('pushed')
   const [sourceOnly, setSourceOnly] = useState(false)
   const [followSheet, setFollowSheet] = useState<FollowKind | null>(null)
+  /** 仓库 / 星标两个页签。GitHub 的个人主页也是这么分的 */
+  const [tab, setTab] = useState<'repos' | 'starred'>('repos')
+  const [stars, setStars] = useState<Repo[]>([])
+  const [starPage, setStarPage] = useState(1)
+  const [starsLoaded, setStarsLoaded] = useState(false)
+  const [starBusy, setStarBusy] = useState(false)
+  const [starErr, setStarErr] = useState<string | null>(null)
+  const [starSort, setStarSort] = useState<UserStarSort>('recent')
 
   useEffect(() => {
     if (!followSheet || !p.registerBack) return
@@ -132,7 +123,69 @@ export function UserPage(p: {
     void load()
   }, [load])
 
-  const shown = useMemo(() => visibleUserRepos(repos, { sort, sourceOnly }), [repos, sort, sourceOnly])
+  /**
+   * 换人先清场。
+   * 否则顶着「@B 的星标」，下面还是 @A 的收藏 —— 等多账号切换时最容易被当成数据错。
+   */
+  useEffect(() => {
+    setTab('repos')
+    setStars([])
+    setStarPage(1)
+    setStarsLoaded(false)
+    setStarErr(null)
+    setStarSort('recent')
+  }, [p.login, p.client])
+
+  const loadStars = useCallback(
+    async (next: number, fresh = false) => {
+      if (!p.client) {
+        setStarsLoaded(true)
+        return
+      }
+      setStarBusy(true)
+      setStarErr(null)
+      try {
+        const list = await userStarred(p.client, p.login, {
+          page: next,
+          perPage: REPO_PAGE,
+          fresh,
+          self: isSelf,
+        })
+        setStars((cur) => {
+          if (next === 1) return list
+          const seen = new Set(cur.map((r) => r.full_name))
+          return [...cur, ...list.filter((r) => !seen.has(r.full_name))]
+        })
+        setStarPage(next)
+        setStarsLoaded(true)
+      } catch (err) {
+        setStarErr((err as Error).message)
+      } finally {
+        setStarBusy(false)
+      }
+    },
+    [p.client, p.login, isSelf],
+  )
+
+  // 懒加载：不点「星标」就不花这次请求。翻页也走这里，靠 starsLoaded 判断只拉首屏
+  useEffect(() => {
+    if (tab !== 'starred' || starsLoaded) return
+    void loadStars(1)
+  }, [tab, starsLoaded, loadStars])
+
+  // 组织账号不能 star 仓库，GitHub 上也没有这个页签
+  const canSeeStars = !!user && user.type !== 'Organization'
+
+  /** 状态里留着 tab，但组织账号一律按仓库渲染，避免没数据的空页签 */
+  const activeTab: 'repos' | 'starred' = canSeeStars ? tab : 'repos'
+
+  const shown = useMemo(
+    () =>
+      activeTab === 'repos'
+        ? visibleUserRepos(repos, { sort, sourceOnly })
+        : visibleStarredRepos(stars, starSort),
+    [activeTab, repos, sort, sourceOnly, stars, starSort],
+  )
   const forks = useMemo(() => forkCount(repos), [repos])
 
   // 这个人的仓库列表也要翻：翻的是当前筛出来的前 60 条，跟列表页同一个上限
@@ -180,8 +233,15 @@ export function UserPage(p: {
     )
   }
 
+  /** 刷新只刷眼前这一屏：在星标页点刷新，不该顺带重拉这个人的仓库 */
+  function refresh() {
+    if (activeTab === 'starred') void loadStars(1, true)
+    else void load(true)
+  }
+
   const facts = user ? userFacts(user) : []
   const hasMore = repos.length > 0 && repos.length % REPO_PAGE === 0
+  const hasMoreStars = stars.length > 0 && stars.length % REPO_PAGE === 0
 
   return (
     <>
@@ -190,7 +250,7 @@ export function UserPage(p: {
         sub={user ? userKindLabel(user.type) : '正在读取资料'}
         onBack={p.onBack}
         right={
-          <button className="icon-btn" onClick={() => void load(true)} aria-label="刷新">
+          <button className="icon-btn" onClick={refresh} aria-label="刷新">
             <Icon name="refresh" size={17} />
           </button>
         }
@@ -302,26 +362,74 @@ export function UserPage(p: {
             />
 
             <div className="usec">
+              {/* 组织不能 star 仓库，两个页签只留仓库那个 */}
+              {canSeeStars && (
+                <div
+                  className="seg"
+                  style={{ margin: '0 16px 10px' }}
+                  role="tablist"
+                  aria-label="仓库或星标"
+                >
+                  <button
+                    role="tab"
+                    aria-selected={activeTab === 'repos'}
+                    className={activeTab === 'repos' ? 'on' : ''}
+                    onClick={() => setTab('repos')}
+                  >
+                    仓库
+                  </button>
+                  <button
+                    role="tab"
+                    aria-selected={activeTab === 'starred'}
+                    className={activeTab === 'starred' ? 'on' : ''}
+                    onClick={() => setTab('starred')}
+                  >
+                    星标
+                  </button>
+                </div>
+              )}
+
               <div className="usec-head">
                 <span className="section-title" style={{ margin: 0 }}>
-                  仓库 · {shown.length}
+                  {activeTab === 'repos' ? '仓库' : '星标'} · {shown.length}
                 </span>
                 <span className="hint" style={{ margin: 0 }}>
-                  {userRepoSummary(repos)}
+                  {activeTab === 'repos'
+                    ? userRepoSummary(repos)
+                    : starErr
+                      ? '读取失败'
+                      : !starsLoaded
+                        ? '正在读取'
+                        : stars.length === 0
+                          ? '还没有星标'
+                          : // 标题已经写了总数，这里只在还能翻页时提示「这只是前一页」
+                            hasMoreStars
+                            ? `已载入 ${stars.length} 个`
+                            : ''}
                 </span>
               </div>
 
               <div className="chips usec-chips">
-                {USER_REPO_SORTS.map((s) => (
-                  <button
-                    key={s.key}
-                    className={`chip${sort === s.key ? ' on' : ''}`}
-                    onClick={() => setSort(s.key)}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-                {forks > 0 && (
+                {activeTab === 'repos'
+                  ? USER_REPO_SORTS.map((s) => (
+                      <button
+                        key={s.key}
+                        className={`chip${sort === s.key ? ' on' : ''}`}
+                        onClick={() => setSort(s.key)}
+                      >
+                        {s.label}
+                      </button>
+                    ))
+                  : USER_STAR_SORTS.map((s) => (
+                      <button
+                        key={s.key}
+                        className={`chip${starSort === s.key ? ' on' : ''}`}
+                        onClick={() => setStarSort(s.key)}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                {activeTab === 'repos' && forks > 0 && (
                   <button
                     className={`chip${sourceOnly ? ' on' : ''}`}
                     onClick={() => setSourceOnly((v) => !v)}
@@ -332,12 +440,22 @@ export function UserPage(p: {
               </div>
             </div>
 
+            {activeTab === 'starred' && starErr && (
+              <div className="errline" style={{ margin: '10px 16px' }}>
+                {starErr}
+              </div>
+            )}
+
             <div className="rows">
-              {shown.length === 0 && (
+              {shown.length === 0 && !(activeTab === 'starred' && starErr) && (
                 <div className="empty">
-                  {repos.length === 0
-                    ? '这个账号没有公开仓库'
-                    : '当前筛选下没有仓库，换排序或关掉「只看源仓库」'}
+                  {activeTab === 'repos'
+                    ? repos.length === 0
+                      ? '这个账号没有公开仓库'
+                      : '当前筛选下没有仓库，换排序或关掉「只看源仓库」'
+                    : !starsLoaded
+                      ? '正在读取星标…'
+                      : `${p.login} 还没有 star 过仓库`}
                 </div>
               )}
               {shown.map((r) => (
@@ -353,6 +471,8 @@ export function UserPage(p: {
                   </span>
                   <span className="row-main">
                     <span className="row-l1">
+                      {/* 星标列表里 owner 各不相同，只写仓库名会认不出是谁的 */}
+                      {activeTab === 'starred' && <span className="row-owner">{r.owner}/</span>}
                       <span className="row-name">{r.name}</span>
                       {r.fork && <span className="badge">fork</span>}
                       {r.private && <span className="badge">私有</span>}
@@ -374,7 +494,7 @@ export function UserPage(p: {
                         <span>
                           <span
                             className="dot"
-                            style={{ background: LANG_COLOR[r.language] ?? '#8b949e' }}
+                            style={{ background: langColor(r.language) }}
                           />
                           {r.language}
                         </span>
@@ -389,20 +509,35 @@ export function UserPage(p: {
               ))}
             </div>
 
-            {hasMore && (
+            {(activeTab === 'repos' ? hasMore : hasMoreStars) && (
               <button
                 className="btn ghost"
                 style={{ margin: '12px 16px 8px', width: 'calc(100% - 32px)' }}
-                disabled={moreBusy}
-                onClick={() => void loadMore()}
+                disabled={activeTab === 'repos' ? moreBusy : starBusy}
+                onClick={() =>
+                  activeTab === 'repos' ? void loadMore() : void loadStars(starPage + 1)
+                }
               >
-                {moreBusy ? '正在加载…' : '加载更多仓库'}
+                {(activeTab === 'repos' ? moreBusy : starBusy)
+                  ? '正在加载…'
+                  : activeTab === 'repos'
+                    ? '加载更多仓库'
+                    : '加载更多星标'}
               </button>
             )}
 
             <div className="hint" style={{ padding: '8px 16px 28px' }}>
-              每页 30 个仓库，按 GitHub 的默认口径只列这个账号名下的（含 fork）。
-              {isSelf ? '私有仓库只有你自己看得到。' : ''}
+              {activeTab === 'repos' ? (
+                <>
+                  每页 30 个仓库，按 GitHub 的默认口径只列这个账号名下的（含 fork）。
+                  {isSelf ? '私有仓库只有你自己看得到。' : ''}
+                </>
+              ) : (
+                <>
+                  每页 30 个，按加星时间倒序。这里只会有公开仓库 —— 别人 star 的私有仓库，
+                  GitHub 不对外展示{isSelf ? '；你自己的私有收藏在底部「星标」页能看全' : ''}。
+                </>
+              )}
             </div>
           </>
         )}

@@ -30,6 +30,13 @@ describe('ttlFor 分档', () => {
     expect(ttlFor('/user/starred')).toBe(60_000)
   })
 
+  it('别人的星标页与自己的同档，但不吃 /user 那一档', () => {
+    expect(ttlFor('/users/torvalds/starred')).toBe(60_000)
+    expect(ttlFor('/users/torvalds/starred?page=2')).toBe(60_000)
+    // 别把「查用户资料」也顺手拉长到一分钟以上
+    expect(ttlFor('/users/torvalds')).toBe(DEFAULT_TTL)
+  })
+
   it('查询参数不影响分档', () => {
     expect(ttlFor('/user/repos?page=2')).toBe(ttlFor('/user/repos'))
   })

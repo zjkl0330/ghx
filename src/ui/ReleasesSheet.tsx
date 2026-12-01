@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { githubUrlAt } from '../lib/mirrors'
 import type { GitHubClient } from '../lib/api'
 import { deleteTag } from '../lib/refs'
@@ -39,6 +39,8 @@ interface Props {
   onAudit: (detail: string) => void
   /** 打开统一下载面板：和「检查更新」的安装包共用一套测速与选线 */
   onDownloadAsset: (release: Release, asset: ReleaseAsset) => void
+  /** 从「发行版」页签点进来时带上 tag：面板展开那一条，不用自己再翻 */
+  initialTag?: string | null
 }
 
 /** 附件上限给个软提醒：超过这个体积在手机上走内存缓冲容易失败 */
@@ -139,6 +141,8 @@ export function ReleasesSheet(p: Props) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<number | null>(null)
+  /** 已经定位过的 tag。用户手动收起后，列表刷新不该把它又撑开 */
+  const focused = useRef<string | null>(null)
   const [confirmId, setConfirmId] = useState<number | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
 
@@ -182,6 +186,19 @@ export function ReleasesSheet(p: Props) {
   useEffect(() => {
     void load()
   }, [load])
+
+  // 定位到指定 tag：先展开，再等下一帧滚（展开前高度还没撑开）
+  useEffect(() => {
+    const tag = p.initialTag
+    if (!tag || focused.current === tag || list.length === 0) return
+    const hit = list.find((r) => r.tag_name === tag)
+    if (!hit) return
+    focused.current = tag
+    setExpanded(hit.id)
+    requestAnimationFrame(() => {
+      document.getElementById(`rel-${hit.id}`)?.scrollIntoView({ block: 'nearest', behavior: 'auto' })
+    })
+  }, [p.initialTag, list])
 
   async function create() {
     if (!p.client || busy) return
@@ -434,7 +451,7 @@ export function ReleasesSheet(p: Props) {
             const open = expanded === r.id
             const editing = editId === r.id
             return (
-              <div className="rel" key={r.id}>
+              <div className="rel" key={r.id} id={`rel-${r.id}`}>
                 <button
                   className="rel-head"
                   onClick={() => setExpanded(open ? null : r.id)}

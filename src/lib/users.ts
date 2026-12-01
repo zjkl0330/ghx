@@ -53,6 +53,44 @@ export function visibleUserRepos(repos: Repo[], opts: UserRepoView): Repo[] {
   return sorted
 }
 
+/**
+ * 星标列表的排序。
+ *
+ * `recent` 不是本地排序 —— 原样保留服务端顺序（`sort=created` 即加星时间倒序）。
+ * 加星时间要额外带 `application/vnd.github.star+json` 才给，多一层解析只为
+ * 在某一行写「加星于 3 天前」，不值。
+ */
+export type UserStarSort = 'recent' | 'stars' | 'name'
+
+export const USER_STAR_SORTS: { key: UserStarSort; label: string }[] = [
+  { key: 'recent', label: '最近加星' },
+  { key: 'stars', label: '星标最多' },
+  { key: 'name', label: '名称' },
+]
+
+/**
+ * 星标列表不做 fork 过滤：别人 star 一个 fork 也是他的选择，
+ * 用「只看源仓库」那套规则去筛，反而会让人以为列表少了一截。
+ */
+export function visibleStarredRepos(repos: Repo[], sort: UserStarSort): Repo[] {
+  // 304 与接口换版都可能给 null；非数组一律当空列表
+  const safe = Array.isArray(repos) ? repos : []
+  if (sort === 'recent') return safe
+  const sorted = [...safe]
+  if (sort === 'stars') {
+    sorted.sort(
+      (a, b) =>
+        b.stargazers_count - a.stargazers_count ||
+        stamp(b.pushed_at) - stamp(a.pushed_at) ||
+        a.full_name.localeCompare(b.full_name),
+    )
+  } else {
+    // 星标列表来自不同 owner，同名不同人很常见，按全名排才有稳定顺序
+    sorted.sort((a, b) => a.full_name.localeCompare(b.full_name, 'en', { sensitivity: 'base' }))
+  }
+  return sorted
+}
+
 /** fork 数量，用来决定「只看源仓库」这个开关要不要显示 */
 export function forkCount(repos: Repo[]): number {
   return repos.filter((r) => r.fork).length

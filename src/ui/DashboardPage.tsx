@@ -26,6 +26,7 @@ import {
 import type { Repo } from '../lib/types'
 import { PageState } from './PageHeader'
 import { Icon } from './icons'
+import { langColor } from '../lib/lang-color'
 
 const REPO_PAGE = 100
 const REPO_MAX_PAGES = 3
@@ -43,27 +44,6 @@ const STAR_PREVIEW = 5
 /** 展开列表最多画多少行。仓库本来就只拉了 300 个，够用 */
 const STAR_MAX = 300
 
-const LANG_COLOR: Record<string, string> = {
-  TypeScript: '#3178c6',
-  JavaScript: '#f1e05a',
-  Kotlin: '#A97BFF',
-  Java: '#b07219',
-  Python: '#3572A5',
-  'C++': '#f34b7d',
-  Rust: '#dea584',
-  Go: '#00ADD8',
-  HTML: '#e34c26',
-  CSS: '#563d7c',
-  Shell: '#89e051',
-  Dart: '#00B4AB',
-  Swift: '#F05138',
-  C: '#555555',
-  'C#': '#178600',
-  Ruby: '#701516',
-  PHP: '#4F5D95',
-  Vue: '#41b883',
-  Svelte: '#ff3e00',
-}
 
 /** 当前时区的偏移分钟数（东八区 480）。stats 里的日切按它算 */
 function tzOffset(): number {
@@ -848,7 +828,7 @@ function ActivityChart({ days }: { days: DayBucket[] }) {
 }
 
 function LangRow({ slice }: { slice: LangSlice }) {
-  const color = LANG_COLOR[slice.language] ?? 'rgb(var(--accent-rgb))'
+  const color = langColor(slice.language)
   // 「其它 N 种」没有对应语言色，用中性色
   const isOther = slice.language.startsWith('其它 ')
   return (

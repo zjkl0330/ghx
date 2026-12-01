@@ -156,6 +156,42 @@ export async function markThreadDone(client: ApiClient, id: string) {
   await client.request<null>(`/notifications/threads/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
+/**
+ * 单条通知的订阅状态。
+ *
+ * `subscribed` 与 `ignored` 是两件事：前者是「有新回复就进收件箱」，
+ * 后者是「这条彻底静音」。界面上只做前者，ignored 原样带回来只用于显示。
+ */
+export interface ThreadSubscription {
+  subscribed: boolean
+  ignored: boolean
+  reason: string | null
+}
+
+export async function getThreadSubscription(
+  client: ApiClient,
+  id: string,
+): Promise<ThreadSubscription> {
+  const { data } = await client.request<ThreadSubscription>(
+    `/notifications/threads/${encodeURIComponent(id)}/subscription`,
+    {},
+    { fresh: true },
+  )
+  return data ?? { subscribed: false, ignored: false, reason: null }
+}
+
+/** 订阅 / 取消订阅。取消是 DELETE，GitHub 对已取消的再 DELETE 也返回 204 */
+export async function setThreadSubscription(
+  client: ApiClient,
+  id: string,
+  subscribed: boolean,
+) {
+  await client.request<null>(`/notifications/threads/${encodeURIComponent(id)}/subscription`, {
+    method: subscribed ? 'PUT' : 'DELETE',
+    ...(subscribed ? { body: JSON.stringify({ subscribed: true }) } : {}),
+  })
+}
+
 /** 全标已读。传 last_read_at 可以只清到某个时间点之前 */
 export async function markAllRead(client: ApiClient, lastReadAt?: string) {
   await client.request<null>('/notifications', {

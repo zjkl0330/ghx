@@ -2132,6 +2132,61 @@ h1.title {
   color: var(--blue-text);
 }
 
+/*
+ * 语言占比条。
+ *
+ * 段之间不留缝、圆角只加在外层 —— 每段各自圆角会像一排彩色胶囊，
+ * 看不出「这是一整条」。overflow:hidden 顺带把首尾段的直角裁掉。
+ * 高度取 7px：再细在小窗里就只剩一条发丝线，再粗会抢过四宫格。
+ */
+.langbar {
+  margin: 2px 0 14px;
+}
+
+.langbar-track {
+  display: flex;
+  height: 7px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--line);
+}
+
+.langbar-track > span {
+  display: block;
+  height: 100%;
+}
+
+.langbar-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  margin-top: 7px;
+  font-size: 10.5px;
+  color: var(--text-2);
+}
+
+.langbar-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.langbar-legend i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+
+/* 百分比用弱化色，语言名才是主角 */
+.langbar-legend b {
+  font-weight: 600;
+  color: var(--text-dim);
+  margin-left: 1px;
+}
+
 /* Watch / 创建时间这类次要指标：小一号、低对比，不抢四宫格的注意力 */
 .det-subline {
   display: flex;

@@ -838,6 +838,22 @@ export class GitHubClient {
   }
 
   /**
+   * 同一个仓库里任意两个 ref 的对比（分支、标签都能比）。
+   *
+   * 分支名里的 `/` 如果整段 encode 会变成 `%2F`，GitHub 的路径解析认不出；
+   * 逐段编码、保留斜杠才对。`...` 分隔符必须原样留着。
+   */
+  async compareRefs(owner: string, name: string, base: string, head: string) {
+    const encRef = (s: string) => s.split('/').map(encodeURIComponent).join('/')
+    const { data, rate, scopes } = await this.request<CompareResult>(
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/compare/${encRef(base)}...${encRef(head)}`,
+      {},
+      { fresh: true },
+    )
+    return { data, rate, scopes }
+  }
+
+  /**
    * 上游的最新正式发行版。
    *
    * 没有发过版（或只有草稿 / 预发布）时 GitHub 返回 404，这不是错误，
@@ -856,6 +872,22 @@ export class GitHubClient {
       if (e.status === 404) return { data: null, rate: this.rate }
       throw err
     }
+  }
+
+  /**
+   * 各语言的字节数，用来画占比条。
+   *
+   * 返回的是 `{ TypeScript: 120345, CSS: 800 }` 这种原始字节，不是百分比 ——
+   * 百分比要按「排在前几门、剩下的合并成其它」重算，放界面侧算更灵活。
+   * 这个端点按仓库算一次要扫全树，但结果几乎不变，缓存五分钟。
+   */
+  async languages(owner: string, name: string) {
+    const { data, rate } = await this.request<Record<string, number>>(
+      `/repos/${owner}/${name}/languages`,
+      {},
+      {},
+    )
+    return { data: data ?? {}, rate }
   }
 }
 

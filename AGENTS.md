@@ -59,6 +59,8 @@ Capacitor 7 + React 19 + TypeScript + Vite。没有 router、没有 markdown 库
 | `tokens.ts` | 令牌体检：`probeToken`、过期分级、风险 scope |
 | `repos.ts` | 仓库归一化、筛选（`RepoFilterVisibility` 四档：全部/公开/私有/**归档**）、`countBy`（公开+私有=全部，都不含归档）、批量动作计划 `planBatch` / `runBatchActions` |
 | `repo-meta.ts` | 仓库详情的元信息文案：`forkStatusText`（落后 / 领先 / 一致 / 已分叉，回答「要不要同步」而不是报数字）、`forkNeedsSync`（只在真的落后时提醒）、`licenseLabel`（`NOASSERTION` 当没有）、`dateOnly`、`forkOrigin`（parent 优先，只有 source 时标间接来源） |
+| `lang-color.ts` | 语言色唯一来源（50 门，按 linguist 官方值）+ `langColor()`。以前在 `RepoList` / `UserPage` / `DashboardPage` / `RepoDetailSheet` 各抄一份且互不一致，同一门语言在不同页面会一个有色一个灰 |
+| `lang-share.ts` | `languageShares()`：`{语言: 字节}` → 占比列表。前 `limit` 门单列，其余合并「其它 N 种」；百分比以 0.1% 为单位取整后把差额补给最大项，保证总和 100 |
 | `sort.ts` `stars.ts` `topics.ts` | 排序、语言分组、话题解析 |
 | `snapshot.ts` | 仓库列表冷启动快照 |
 | `storage.ts` | KV 抽象（Capacitor Preferences / localStorage / 内存） |
@@ -145,6 +147,8 @@ Capacitor 7 + React 19 + TypeScript + Vite。没有 router、没有 markdown 库
 > **小窗的三条纪律（v1.4.0，theme.css 末尾「矮窗口」那一节）**：① 响应式别只写 `(orientation: landscape)` —— 竖屏小窗（360×400）宽小于高，横屏规则一条都不命中，固定头部会吃掉窗口的三分之一。要用 `max-height` 兜住「高度不够」这个真实约束，现阈值 520px（覆盖 320×360 / 360×400 / 411×450 / 640×360 / 800×420，不碰 ≥640 的竖屏与平板）。② 弹层头部要 `position: sticky`，**并且 `.sheet` 的 `padding-top` 必须归零** —— sticky 贴的是滚动容器 padding box 的顶边，留 10px 内边距就会在头部上方留一条缝，滚动的行从缝里透出来（v1.4.0 第一版就这样，截图里能看到「发行版」剩下半行）。顶部留白改由 `.sheet-head` 自己的 `padding-top` 承担，再给 `::after` 铺 16px 同色渐隐，把下沿的硬切糊掉。③ 小窗里 `96vh` 仍然保留「顶部露一条遮罩」，别做 100vh —— 遮罩是「点一下就能关」的退路，全屏之后只剩右上角那个叉。
 
 > **看板下钻的三条纪律（v1.4.1）**：① 日历格子是按钮，不是色块 —— 手机没有 hover，只挂 `<title>` 等于「哪天的数据都看不了」。格子和明细必须同一个口径算（`contributionGrid` 与 `dayBreakdown` 各写一套，迟早「格子写 5、点开写 4」），单测里有一条直接拿两边对数。② 方向键的起点用「当前选中日」，**不是**「焦点所在格」：焦点搬迁在 `useEffect` 里异步做，用焦点格算起点会出现「连按 ←← 只退一天」。③ 选中描边用 `var(--text)`，别用强调色 —— 最深那档格子（level 4）本身就是强调色，同色描边等于没画。另：Star 排行默认只露 5 条时必须给「全部 N 个」入口，别让第 6 个仓库没有门。
+
+> **语言占比的三条纪律（v1.4.3）**：① **百分比加起来必须等于 100** —— 各段 `width` 是百分比，加起来 99.9% 时轨道右侧会露出一条灰底，看起来像少了一段；用「0.1% 为单位取整 + 差额补给最大项」，不要为了好看硬塞四舍五入。② **未知语言用灰，不要哈希出颜色** —— 灰表示「不在表里」，随机色会让人以为那是某一门具体语言，而且同一门语言换台设备就变个色。③ **这段是补充信息，失败就不显示** —— 不弹 toast、不写错误行、不占位；详情页主信息（star / fork / 语言 / 推送时间）已经在四宫格里，彩条只是补一个比例。
 
 > **仓库详情的三条纪律（v1.4.2）**：① 列表接口里的 `parent` / `source` 是完整仓库对象，`normalizeRepo` 要递归拍平 owner，否则「Fork 自」会渲染成 `[object Object]/ghx`；但只留全名 / star 数 / 默认分支，整个对象塞进列表缓存会让每个 fork 多背几百个字段（真要打开上游时按名字重拉一份，快照里的 star 数本来就旧）。② 上游对比失败**不能隐藏那一行** —— 上游被删 / 转私有 / 改过默认分支都会 404，但「Fork 自 xxx」仍然成立，降级成「无法与上游比较」即可，琥珀色的「落后」提示要跟着去掉。③ 需要额外请求才有内容的入口（star 名单、上游最新版）必须写降级文案：401 说「要令牌」、404 说「没发过版」，别一律当成「没有」——用户分不清「没人 star」和「没权限看」。
 
@@ -841,6 +845,29 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - 三条纪律见「样式」一节；`calm` 模式补了 `animation-delay: 0s`（只压时长会逐项闪现）。
   - 踩坑：动画进行中用 Playwright 截图会拍到「双帧叠影」（前一帧背景 + 当前帧弹层），看着像弹层半透明 —— 实际渲染没这回事，所以 `verify-motion.py` 的截图挪到落定后，动效由 `getAnimations()` / `animation-delay` 数值断言证明。
   - 验收：`verify-motion.py` 17 条，反向验证（抽掉 `.page` / `.sheet` 动画与整块 delay）挂 5 条。
+
+- **v1.5.0**：把「GitHub 有、App 没有」的四项补齐 —— 发行版页签、任意两分支对比、关闭原因、单条通知订阅。
+  - `routes.ts`：`RepoTab` 加 `releases`（五个页签一行放得下，「发行版」三字不裁）；新增 `compare` 路由，`routeKey` 必须带 `base...head`，否则同仓库换个方向会被 `pushRoute` 当成重复路由吞掉；`routeLabel` 是穷尽 switch，加路由不补会直接编译失败 —— 这次就是这么被拦下的。
+  - `ReleasesPage`：只读列表（预发布 / 草稿标、附件数、累计下载），点某条把 tag 交给 `ReleasesSheet`，面板用 `initialTag` 定位展开：先 `setExpanded`，下一帧再 `scrollIntoView`。展开前高度还没撑开，同一帧滚会滚空。创建 / 编辑 / 删附件一律不重写，那套已经带翻译与审计。
+  - `compare.ts` + `ComparePage`：**`ahead_by` 是 head 比 base 多**，写反整页结论就反；`asPullFiles` 把 compare 的 `files` 转成 `PullFile` 复用 `DiffView`，折叠、400 行截断、二进制提示都不用再写；分支名的 `/` 逐段编码，`...` 分隔符原样保留。
+  - `IssuePage`：关闭前弹「已完成 / 不计划修复」，对应 `state_reason` 的 `completed` / `not_planned`；PR 不弹（GitHub 的 PR 没有 not_planned 这一档），重新打开也不提原因。
+  - `notifications.ts`：`getThreadSubscription` / `setThreadSubscription`。打开面板**必须先 GET 真实状态** —— 默认假定「已订阅」会把本来没订阅的人越点越错；取消订阅是 DELETE，204 也算成功。
+  - 验收：`verify-150.py` 25 条（五页签不换行、发行版定位展开、对比统计与交换、关闭原因请求体、订阅 DELETE）。
+
+- **v1.4.3**：语言占比条 —— 详情页四宫格下补一条彩条，前四门按字节铺开、其余合并「其它 N 种」；语言色表收成一份。
+  - `api.ts`：`languages(owner, name)` 返回原始字节 `{ 语言: 字节 }`，百分比在界面侧算（排前几门、怎么合并是展示决策，不该写死在请求层）。
+  - `cache.ts`：`/languages` 单独 5 分钟 TTL —— 这个端点要扫全树，但重命名一个文件也不会变多少。
+  - `lang-share.ts`：**百分比总和必须是 100**。逐项 `round()` 会得到 33.3×3 = 99.9，用户会以为算错；改成以 0.1% 为单位取整，差额补到字节最多的一项。排序按字节降序、同字节按名字，否则对象键顺序随接口抖动，每次打开图例顺序都不同。
+  - `lang-color.ts`：收敛 4 份重复表（原本 `RepoList` / `UserPage` 有 C / C# / Ruby / PHP / Vue / Svelte，`RepoDetailSheet` / `DashboardPage` 没有）。未知语言统一灰 `#8b949e`，**不按名字哈希出随机色** —— 那会让同一门未收录语言每次颜色都变。
+  - `RepoDetailSheet`：`langs` 为 `null` 表示在取、`[]` 表示没有可识别语言（整块不出现）。失败不弹错，语言是补充信息。
+
+  - **用户主页星标页签（同一版补的）**：之前只能看仓库，别人 star 过什么完全看不到（GitHub 个人主页本来就是仓库 / 星标两栏）。
+  - `repo-admin.ts`：`userStarred(login, { self })`。**自己走 `/user/starred`、别人走 `/users/{login}/starred`** —— 后者即使带着令牌也只回公开仓库，自己的私有收藏会凭空少一截。
+  - **同一个函数里两个坑**：`userRepos` / `userStarred` 的返回都要过 `normalizeRepo`。接口给的 `owner` 是 `{login, avatar_url}` 对象，直接写 `{r.owner}` 会抛 React #31「Objects are not valid as a React child」。这个 bug 一直藏着，因为仓库列表从没渲染过 owner；星标行为了区分同名仓库必须写 `owner/name`，一写就炸。
+  - `users.ts`：`visibleStarredRepos` 的 `recent` **保持服务端顺序**（加星时间要额外 `application/vnd.github.star+json` 才给，为一行小字不值）；星标列表**不做 fork 过滤** —— 别人 star 一个 fork 也是他的选择，套「只看源仓库」会让人以为列表少了一截；名称排序按 `full_name`，不同 owner 同名仓库才有稳定顺序。
+  - `UserPage`：懒加载（不点「星标」不发请求）、来回切页签不重拉、刷新只刷当前页签；组织账号不显示星标页签（GitHub 上也没有）；空列表说「还没 star 过仓库」，与「没有公开仓库」分开。
+  - `cache.ts`：`/users/{login}/starred` 走 60 秒档，与 `/user/starred` 同档；**不要顺手把 `/users/{login}` 也拉长**。
+  - 验收：`verify-userstar.py` 36 条（懒加载、两个端点、owner 前缀、三种排序、翻页去重、空/失败/组织降级、刷新只刷当前页签、无横向溢出）；语言占比条 `verify-langbar.py` 27 条，反向验证（上限 4 → 2）挂 4 条。
 
 - **v1.4.2**：仓库详情补全 —— fork 来源与上游状态、star 名单、许可证/话题/主页、Watch 与创建时间、归档横幅、模板标。
   - `types.ts`：新增 `RepoRef`（full_name / owner / name / default_branch / stargazers_count / forks_count / pushed_at / private / archived）；`Repo` 补 `license` / `parent` / `source` / `network_count` / `subscribers_count` / `is_template`。

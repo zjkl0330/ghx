@@ -1,18 +1,21 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import type { GitHubClient } from '../lib/api'
 import {
   canUseNotifications,
+  getThreadSubscription,
   groupByRepo,
   listNotifications,
   markAllRead,
   markThreadDone,
   markThreadRead,
   notificationsUnsupportedHint,
+  setThreadSubscription,
   reasonText,
   subjectMeta,
   subjectTarget,
   unreadCount,
   type NotificationThread,
+  type ThreadSubscription,
 } from '../lib/notifications'
 import { relTime } from '../lib/format'
 import { PageHeader, PageState } from './PageHeader'
@@ -45,6 +48,9 @@ export function NotificationsPage(p: {
   const [notModified, setNotModified] = useState(false)
   const [unreadOnly, setUnreadOnly] = useState(true)
   const [busy, setBusy] = useState(false)
+  /** 展开订阅设置的那条通知 id（同一时间只开一条，避免整屏都是面板） */
+  const [subFor, setSubFor] = useState<string | null>(null)
+  const [subState, setSubState] = useState<Record<string, ThreadSubscription>>({})
 
   const supported = canUseNotifications(p.scopes, p.tokenKind)
 
@@ -85,6 +91,34 @@ export function NotificationsPage(p: {
     // 只在信号变化时跑
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.reloadKey])
+
+  /** 点铃铛先拉一次真实状态：默认假定「已订阅」会把没订阅的人越点越错 */
+  async function openSub(t: NotificationThread) {
+    if (subFor === t.id) {
+      setSubFor(null)
+      return
+    }
+    setSubFor(t.id)
+    if (subState[t.id] || !p.client) return
+    try {
+      const s = await getThreadSubscription(p.client, t.id)
+      setSubState((cur) => ({ ...cur, [t.id]: s }))
+    } catch (err) {
+      p.onToast((err as Error).message)
+      setSubFor(null)
+    }
+  }
+
+  async function toggleSub(t: NotificationThread) {
+    const cur = subState[t.id]
+    if (!cur || !p.client) return
+    const next = !cur.subscribed
+    await act(async () => {
+      await setThreadSubscription(p.client!, t.id, next)
+      // 订阅成功后 ignored 必然被清掉，否则界面会同时说「已订阅」和「已静音」
+      setSubState((s) => ({ ...s, [t.id]: { ...cur, subscribed: next, ignored: false } }))
+    }, next ? '已订阅这条' : '已取消订阅这条')
+  }
 
   async function act(fn: () => Promise<unknown>, ok: string) {
     if (busy) return
@@ -162,8 +196,10 @@ export function NotificationsPage(p: {
             </div>
             {g.threads.map((t) => {
               const meta = subjectMeta(t.subject.type)
+              const sub = subState[t.id]
               return (
-                <div className={`row notif-row${t.unread ? ' unread' : ''}`} key={t.id}>
+                <Fragment key={t.id}>
+                <div className={`row notif-row${t.unread ? ' unread' : ''}`}>
                   <span className="file-ic">
                     <Icon name={meta.icon} size={16} />
                   </span>
@@ -185,6 +221,15 @@ export function NotificationsPage(p: {
                   </div>
                   <button
                     className="icon-btn"
+                    aria-label={subFor === t.id ? '收起订阅设置' : '订阅设置'}
+                    aria-expanded={subFor === t.id}
+                    disabled={busy}
+                    onClick={() => void openSub(t)}
+                  >
+                    <Icon name="bell" size={15} />
+                  </button>
+                  <button
+                    className="icon-btn"
                     aria-label="标记完成"
                     disabled={busy}
                     onClick={() => void act(() => markThreadDone(p.client!, t.id), '已移出收件箱')}
@@ -192,14 +237,42 @@ export function NotificationsPage(p: {
                     <Icon name="check" size={16} />
                   </button>
                 </div>
+
+                {subFor === t.id && (
+                  <div className="labelpick">
+                    {!sub ? (
+                      <div className="muted">正在读取订阅状态…</div>
+                    ) : (
+                      <>
+                        <div className="hint" style={{ marginTop: 0 }}>
+                          {sub.ignored
+                            ? '这条已被静音（Ignored），不会再有新提醒。'
+                            : sub.subscribed
+                              ? '已订阅：这条有新回复就会进收件箱。'
+                              : '未订阅：新回复不会进你的收件箱。'}
+                        </div>
+                        <div className="chips" style={{ padding: 0, marginTop: 6 }}>
+                          <button
+                            className={`chip${sub.subscribed ? ' on' : ''}`}
+                            disabled={busy}
+                            onClick={() => void toggleSub(t)}
+                          >
+                            {sub.subscribed ? '取消订阅' : '订阅这条'}
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+                </Fragment>
               )
             })}
           </div>
         ))}
 
         <div className="hint" style={{ padding: '4px 16px 24px' }}>
-          标记完成（✓）会让这条通知不再出现在收件箱里，等同于网页上的 Done。
-          点标题会跳到对应的 Issue / PR。
+          标记完成（✓）会让这条通知不再出现在收件箱里，等同于网页上的 Done；
+          铃铛只管这一条要不要继续提醒。点标题会跳到对应的 Issue / PR。
         </div>
       </div>
     </>

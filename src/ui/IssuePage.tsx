@@ -94,6 +94,8 @@ export function IssuePage(p: {
   const [pickingLock, setPickingLock] = useState(false)
   const [milestones, setMilestones] = useState<Milestone[] | null>(null)
   const [pickingMilestone, setPickingMilestone] = useState(false)
+  /** 关 Issue 前先问一句「为什么关」：GitHub 会把 completed / not_planned 分开统计 */
+  const [pickingClose, setPickingClose] = useState(false)
 
   /**
    * 正文与评论各走一套翻译：正文换了要立刻重翻，评论是后到的，
@@ -216,13 +218,33 @@ export function IssuePage(p: {
   async function toggleState() {
     if (!issue || !p.client) return
     const closing = issue.state === 'open'
+    // 重新打开没有原因可选；PR 也没有「不计划修复」这一档，直接关
+    if (!closing || issue.pull_request) {
+      setPickingClose(false)
+      await guard(
+        () =>
+          updateIssue(p.client!, p.owner, p.repo, p.number, {
+            state: closing ? 'closed' : 'open',
+            ...(closing ? { state_reason: 'completed' as const } : {}),
+          }),
+        closing ? '已关闭' : '已重新打开',
+      )
+      return
+    }
+    setPickingClose((v) => !v)
+  }
+
+  /** 选完原因再发请求；reason 与 GitHub 的 state_reason 一一对应 */
+  async function closeWith(reason: 'completed' | 'not_planned') {
+    if (!issue || !p.client) return
+    setPickingClose(false)
     await guard(
       () =>
         updateIssue(p.client!, p.owner, p.repo, p.number, {
-          state: closing ? 'closed' : 'open',
-          ...(closing ? { state_reason: 'completed' as const } : {}),
+          state: 'closed',
+          state_reason: reason,
         }),
-      closing ? '已关闭' : '已重新打开',
+      reason === 'completed' ? '已关闭（已完成）' : '已关闭（不计划修复）',
     )
   }
 
@@ -401,7 +423,12 @@ export function IssuePage(p: {
             </div>
 
             <div className="btnrow">
-              <button className="btn ghost" disabled={busy} onClick={() => void toggleState()}>
+              <button
+                className="btn ghost"
+                disabled={busy}
+                aria-expanded={open ? pickingClose : undefined}
+                onClick={() => void toggleState()}
+              >
                 <Icon name={open ? 'archive' : 'refresh'} size={14} />
                 {open ? '关闭 Issue' : '重新打开'}
               </button>
@@ -426,6 +453,28 @@ export function IssuePage(p: {
                 {issue.locked ? '解锁' : '锁定'}
               </button>
             </div>
+
+            {pickingClose && (
+              <div className="labelpick">
+                <div className="chips" style={{ padding: '0' }}>
+                  <button className="chip" disabled={busy} onClick={() => void closeWith('completed')}>
+                    已完成
+                    <span className="chip-n">确实做完了</span>
+                  </button>
+                  <button
+                    className="chip"
+                    disabled={busy}
+                    onClick={() => void closeWith('not_planned')}
+                  >
+                    不计划修复
+                    <span className="chip-n">不做了 / 重复</span>
+                  </button>
+                </div>
+                <div className="hint" style={{ marginTop: 6 }}>
+                  只影响 GitHub 上的关闭原因统计，之后随时可以重新打开。
+                </div>
+              </div>
+            )}
 
             {((issue.assignees?.length ?? 0) > 0 || issue.milestone) && (
               <div className="detail-pills">

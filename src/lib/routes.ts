@@ -40,10 +40,12 @@ export type Route =
   /** 单次提交：提交信息 + 改动文件 + diff */
   | { kind: 'commit'; owner: string; repo: string; sha: string }
   | { kind: 'refs'; owner: string; repo: string }
+  /** 任意两个分支 / 标签的对比。GitHub 的 compare 端点要 base...head */
+  | { kind: 'compare'; owner: string; repo: string; base: string; head: string }
   | { kind: 'actions'; owner: string; repo: string }
   | { kind: 'admin'; owner: string; repo: string }
   /**
-   * GitHub 有、App 还没有的页面（releases / wiki / discussions / compare…）。
+   * GitHub 有、App 还没有的页面（wiki / discussions / projects…）。
    *
    * 以前这类链接直接交给系统浏览器 —— 用户的原话是「GitHub 跳转不能跳到
    * 浏览器网址」，所以改成一页说明：路径原样显示、可复制、能退回仓库，
@@ -51,7 +53,7 @@ export type Route =
    */
   | { kind: 'webOnly'; path: string }
 
-export type RepoTab = 'code' | 'issues' | 'pulls' | 'actions'
+export type RepoTab = 'code' | 'issues' | 'pulls' | 'actions' | 'releases'
 
 /** 压一层。同一个路由连续压两次没意义（连点两下），直接忽略 */
 export function pushRoute(stack: Route[], next: Route): Route[] {
@@ -120,6 +122,8 @@ export function routeKey(r: Route): string {
       return `${r.kind}:${r.owner}/${r.repo}#${r.number}`
     case 'webOnly':
       return `webOnly:${r.path}`
+    case 'compare':
+      return `compare:${r.owner}/${r.repo}:${r.base}...${r.head}`
     case 'code':
       return `code:${r.owner}/${r.repo}:${r.ref ?? ''}:${r.path}:${r.find ?? ''}`
     case 'edit':
@@ -180,6 +184,8 @@ export function routeLabel(r: Route): string {
       return r.sha.slice(0, 7)
     case 'refs':
       return '分支与标签'
+    case 'compare':
+      return `${r.base} → ${r.head}`
     case 'actions':
       return '工作流'
     case 'admin':
@@ -194,6 +200,7 @@ export const REPO_TABS: { key: RepoTab; label: string }[] = [
   { key: 'code', label: '代码' },
   { key: 'issues', label: 'Issues' },
   { key: 'pulls', label: 'PR' },
+  { key: 'releases', label: '发行版' },
   { key: 'actions', label: '动作' },
 ]
 

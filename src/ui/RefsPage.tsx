@@ -31,6 +31,8 @@ export function RefsPage(p: {
   onBack: () => void
   onToast: (s: string) => void
   onOpenRef: (ref: string) => void
+  /** 进对比页：base 是基准，head 是要看的那一边 */
+  onCompare: (base: string, head: string) => void
 }) {
   const [tab, setTab] = useState<Tab>('branches')
   const [branches, setBranches] = useState<Branch[]>([])
@@ -42,6 +44,9 @@ export function RefsPage(p: {
   const [base, setBase] = useState(p.defaultBranch)
   const [busy, setBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  const [compareOpen, setCompareOpen] = useState(false)
+  const [cmpBase, setCmpBase] = useState(p.defaultBranch)
+  const [cmpHead, setCmpHead] = useState('')
 
   const load = useCallback(
     async (silent = false) => {
@@ -70,6 +75,14 @@ export function RefsPage(p: {
   useEffect(() => {
     void load()
   }, [load])
+
+  /** 打开对比面板：默认「默认分支 … 第一个别的分支」，绝大多数场景就是这个方向 */
+  function openCompare() {
+    const first = branches.find((b) => b.name !== p.defaultBranch)?.name ?? branches[0]?.name ?? ''
+    setCmpBase(p.defaultBranch)
+    setCmpHead((cur) => (cur && branches.some((b) => b.name === cur) ? cur : first))
+    setCompareOpen(true)
+  }
 
   async function submit() {
     if (!p.client || busy) return
@@ -146,6 +159,56 @@ export function RefsPage(p: {
           </button>
         </div>
 
+        <div className="chips" style={{ paddingTop: 10, paddingBottom: 0 }}>
+          <button className="chip" onClick={openCompare} disabled={branches.length < 2}>
+            <Icon name="branch" size={12} />
+            对比两个分支
+          </button>
+        </div>
+
+        {compareOpen && (
+          <div className="panel" style={{ margin: '12px 16px' }}>
+            <div className="field" style={{ marginTop: 0 }}>
+              <label>基准（base）</label>
+              <select className="input" value={cmpBase} onChange={(e) => setCmpBase(e.target.value)}>
+                {branches.map((b) => (
+                  <option key={b.name} value={b.name}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field" style={{ marginTop: 10 }}>
+              <label>对比（head）</label>
+              <select className="input" value={cmpHead} onChange={(e) => setCmpHead(e.target.value)}>
+                {branches.map((b) => (
+                  <option key={b.name} value={b.name}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="hint" style={{ marginTop: 6 }}>
+              结果是「head 比 base 多了什么」。选同一个分支时 GitHub 会回 identical。
+            </div>
+            <div className="btnrow" style={{ marginTop: 10, padding: 0 }}>
+              <button className="btn ghost" onClick={() => setCompareOpen(false)}>
+                取消
+              </button>
+              <button
+                className="btn primary"
+                disabled={!cmpBase || !cmpHead || cmpBase === cmpHead}
+                onClick={() => {
+                  setCompareOpen(false)
+                  p.onCompare(cmpBase, cmpHead)
+                }}
+              >
+                对比
+              </button>
+            </div>
+          </div>
+        )}
+
         {adding && (
           <div className="panel" style={{ margin: '12px 16px' }}>
             <div className="field" style={{ marginTop: 0 }}>
@@ -198,6 +261,15 @@ export function RefsPage(p: {
                     </span>
                     <span className="row-meta mono">{shortSha(b.commit.sha)}</span>
                   </div>
+                  {!isDefault && (
+                    <button
+                      className="btn ghost tiny"
+                      onClick={() => p.onCompare(p.defaultBranch, b.name)}
+                      aria-label={`对比 ${p.defaultBranch} 与 ${b.name}`}
+                    >
+                      对比
+                    </button>
+                  )}
                   {!isDefault && (
                     <button
                       className="icon-btn"

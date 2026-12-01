@@ -5,6 +5,8 @@ import type { AuditEntry, CompareResult, Release, Repo, Visibility } from '../li
 import type { Route } from '../lib/routes'
 import { parseTopics, topicsToInput } from '../lib/topics'
 import { dateOnly, forkNeedsSync, forkOrigin, forkStatusText, licenseLabel } from '../lib/repo-meta'
+import { langColor } from '../lib/lang-color'
+import { languageShares, type LangShare } from '../lib/lang-share'
 import { openExternal } from '../lib/update'
 import { hasGithubApp, openInGithubApp, repoWebUrl } from '../lib/github-app'
 import { copyText } from '../lib/clipboard'
@@ -35,7 +37,7 @@ interface Props {
   onOpenHome: () => void
   onOpenReadme: () => void
   onOpenWorkflows: () => void
-  onOpenReleases: () => void
+  onOpenReleases: (tag?: string) => void
   onOpenForks: () => void
   /**
    * 有多个账号时点 Star 走这里：先选账号再动手。
@@ -94,22 +96,6 @@ const ACTION_META: Record<DetailActionId, { label: string; icon: IconName }> = {
   delete: { label: '删除仓库', icon: 'trash' },
 }
 
-const LANG_COLOR: Record<string, string> = {
-  TypeScript: '#3178c6',
-  JavaScript: '#f1e05a',
-  Kotlin: '#A97BFF',
-  Java: '#b07219',
-  Python: '#3572A5',
-  'C++': '#f34b7d',
-  Rust: '#dea584',
-  Go: '#00ADD8',
-  HTML: '#e34c26',
-  CSS: '#563d7c',
-  Shell: '#89e051',
-  Dart: '#00B4AB',
-  Swift: '#F05138',
-}
-
 export function RepoDetailSheet(p: Props) {
   const [starred, setStarred] = useState<boolean | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -135,6 +121,8 @@ export function RepoDetailSheet(p: Props) {
   /** 上游最新正式发行版；没发过版就是 null，不是错误 */
   const [upLatest, setUpLatest] = useState<Release | null>(null)
   const [upLoading, setUpLoading] = useState(false)
+  /** 语言占比。null 表示还在取，空数组表示这门仓库没有可识别的语言 */
+  const [langs, setLangs] = useState<LangShare[] | null>(null)
   const origin = forkOrigin(p.repo)
 
   useEffect(() => {
@@ -191,6 +179,29 @@ export function RepoDetailSheet(p: Props) {
       alive = false
     }
   }, [p.client, owner, name, p.starTick])
+
+  /**
+   * 语言构成，画占比条用。
+   *
+   * 失败就整块不出现：这是补充信息，不该因为它弹错误提示，
+   * 更不该让一个可选请求失败把详情页看起来搞坏了。
+   */
+  useEffect(() => {
+    let alive = true
+    setLangs(null)
+    if (!p.client) return () => { alive = false }
+    p.client
+      .languages(owner, name)
+      .then(({ data }) => {
+        if (alive) setLangs(languageShares(data))
+      })
+      .catch(() => {
+        if (alive) setLangs([])
+      })
+    return () => {
+      alive = false
+    }
+  }, [p.client, owner, name])
 
   /**
    * fork 的上游状态。
@@ -631,10 +642,7 @@ export function RepoDetailSheet(p: Props) {
           <div>
             <b style={{ display: 'flex', alignItems: 'center', gap: 5, justifyContent: 'center' }}>
               {p.repo.language && (
-                <span
-                  className="dot"
-                  style={{ background: LANG_COLOR[p.repo.language] ?? '#8b949e' }}
-                />
+                <span className="dot" style={{ background: langColor(p.repo.language) }} />
               )}
               {p.repo.language ?? '—'}
             </b>
@@ -645,6 +653,34 @@ export function RepoDetailSheet(p: Props) {
             <i>最后推送</i>
           </div>
         </div>
+
+        {/* 语言占比：GitHub 侧栏那条彩条。以前只显示「主语言」一个词，
+            看不出 TypeScript 是占八成还是只占一点 */}
+        {langs && langs.length > 0 && (
+          <div className="langbar">
+            <div
+              className="langbar-track"
+              role="img"
+              aria-label={`语言占比：${langs.map((l) => `${l.name} ${l.pct}%`).join('，')}`}
+            >
+              {langs.map((l) => (
+                <span
+                  key={l.name}
+                  style={{ width: `${l.pct}%`, minWidth: l.pct > 0 ? 1 : 0, background: l.color }}
+                />
+              ))}
+            </div>
+            <div className="langbar-legend">
+              {langs.map((l) => (
+                <span key={l.name}>
+                  <i style={{ background: l.color }} />
+                  {l.rest ? `其它 ${l.restCount} 种` : l.name}
+                  <b>{l.pct}%</b>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* 次要指标单独一行小字，不挤进四宫格：Watch 和创建时间不是每天看的东西，
             但「这仓库多久了、多少人订阅」在判断要不要用时又确实有用 */}

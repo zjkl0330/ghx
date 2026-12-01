@@ -249,6 +249,7 @@ import { ThreadSheet } from './ui/ThreadSheet'
 import { ProfilePage } from './ui/ProfilePage'
 import { PullPage } from './ui/PullsPage'
 import { RefsPage } from './ui/RefsPage'
+import { ComparePage } from './ui/ComparePage'
 import { ReleasesSheet } from './ui/ReleasesSheet'
 import { StargazersSheet } from './ui/StargazersSheet'
 import { RepoAdminPage } from './ui/RepoAdminPage'
@@ -485,6 +486,8 @@ export default function App() {
   const [mirrorReturn, setMirrorReturn] = useState<SheetName>('none')
   /** 自述/发行版/复刻面板的返回目标：仓库详情弹层 or 直接回仓库主页 */
   const [subReturn, setSubReturn] = useState<SheetName>('detail')
+  /** 从「发行版」页签点进来时，面板直接展开这个 tag；其余入口为 null */
+  const [releaseFocus, setReleaseFocus] = useState<string | null>(null)
 
   // ── 统一下载：更新包 / 发行版附件 / 源码 ZIP 共用一个面板 ─────────────
   /** 应用内下载还是交给浏览器。默认交给浏览器：环境不支持时不会卡住 */
@@ -3289,8 +3292,9 @@ export default function App() {
             setSubReturn('none')
             setSheet('readme')
           }}
-          onOpenReleases={() => {
+          onOpenReleases={(tag) => {
             if (routeRepo) setDetailRepo(routeRepo)
+            setReleaseFocus(tag ?? null)
             setSubReturn('none')
             setSheet('releases')
           }}
@@ -3450,6 +3454,33 @@ export default function App() {
           onOpenRef={(ref) =>
             replaceTopTo({ kind: 'code', owner: route.owner, repo: route.repo, path: '', ref })
           }
+          onCompare={(base, head) =>
+            pushTo({ kind: 'compare', owner: route.owner, repo: route.repo, base, head })
+          }
+        />
+      )}
+
+      {route?.kind === 'compare' && (
+        <ComparePage
+          client={client}
+          owner={route.owner}
+          repo={route.repo}
+          base={route.base}
+          head={route.head}
+          onBack={popTo}
+          onSwap={() =>
+            replaceTopTo({
+              kind: 'compare',
+              owner: route.owner,
+              repo: route.repo,
+              base: route.head,
+              head: route.base,
+            })
+          }
+          onOpenCommit={(sha) =>
+            pushTo({ kind: 'commit', owner: route.owner, repo: route.repo, sha })
+          }
+          onToast={showToast}
         />
       )}
 
@@ -3817,7 +3848,8 @@ export default function App() {
               tab: 'code',
             })
           }
-          onOpenReleases={() => {
+          onOpenReleases={(tag) => {
+            setReleaseFocus(tag ?? null)
             setSubReturn('detail')
             setSheet('releases')
           }}
@@ -3880,6 +3912,7 @@ export default function App() {
           onClose={() => closeSheetTo(subReturn)}
           onToast={showToast}
           onAudit={(detail) => void logAudit('release', detailRepo.full_name, detail)}
+          initialTag={releaseFocus}
           onDownloadAsset={(release, asset) =>
             openDownload(
               assetTarget({

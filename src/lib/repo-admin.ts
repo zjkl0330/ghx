@@ -8,6 +8,7 @@
 
 import type { ApiClient } from './api'
 import type { IssueUser } from './issues'
+import { normalizeRepo, type RawRepo } from './repos'
 import type { Repo } from './types'
 
 export interface RepoSettingsPatch {
@@ -207,12 +208,40 @@ export async function userRepos(
     direction: 'desc',
     type: opts.type ?? 'owner',
   })
-  const { data } = await client.request<Repo[]>(
+  const { data } = await client.request<RawRepo[]>(
     `/users/${enc(login)}/repos?${query.toString()}`,
     {},
     { fresh: opts.fresh },
   )
-  return data ?? []
+  // 必须过一遍 normalizeRepo：接口给的 owner 是 `{login, avatar_url}` 对象，
+  // 直接渲染会变成「Objects are not valid as a React child」
+  return (data ?? []).map(normalizeRepo)
+}
+
+/**
+ * 某个账号 star 过的仓库，按加星时间倒序。
+ *
+ * 星标列表是公开数据，未登录也能读，但**只含公开仓库**。自己要去
+ * `/user/starred`：`/users/{自己的名字}/starred` 即使带令牌也只给公开的，
+ * 私有仓库的星标会凭空少一截 —— 这正是「看不了别人的 star」里最容易被搞反的一处。
+ */
+export async function userStarred(
+  client: ApiClient,
+  login: string,
+  opts: { page?: number; perPage?: number; fresh?: boolean; self?: boolean } = {},
+): Promise<Repo[]> {
+  const query = new URLSearchParams({
+    per_page: String(opts.perPage ?? 30),
+    page: String(opts.page ?? 1),
+    sort: 'created',
+    direction: 'desc',
+  })
+  const path = opts.self
+    ? `/user/starred?${query.toString()}`
+    : `/users/${enc(login)}/starred?${query.toString()}`
+  const { data } = await client.request<RawRepo[]>(path, {}, { fresh: opts.fresh })
+  // 和 userRepos 同理：owner 要拍平，星标行才敢直接写 `{owner}/{name}`
+  return (data ?? []).map(normalizeRepo)
 }
 
 /**
