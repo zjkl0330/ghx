@@ -433,9 +433,17 @@ user / notifications / search / profile / settings / tokens / audit
 - 版本号只在 `package.json`；`scripts/sync-version.mjs`（`pnpm cap:sync` 会调）把它同步到 `android/app/build.gradle` 的 `versionName` 与 `versionCode`（`major*10000 + minor*100 + patch`）。两处要一致。
 - **README 只写「现在是什么样」，不写版本更新历史**：每个版本改了什么写在 tag 注解、`ROADMAP.md` 与 `docs/HANDOVER.md` 里。README 里再出现「上一版 / v1.x 改了什么」的段落就是跑偏了 —— 那是 Changes 该干的活，堆在自述里会让第一次来的人看不到重点。
 - 流程：改代码 → `tsc -b` → `vitest run` → `pnpm build` → 提交推 `main` → 打**注解 tag** 推上去。CI 见到 `refs/tags/v*` 才构建签名 APK 并 `softprops/action-gh-release` 发版；普通 push 只留 workflow artifact，**Releases 页不会出现新版本**。
+- **打 tag 只许用这一行，`--cleanup=verbatim` 不能省**（省了正文里的 `### 小节` 会整行消失，见下条）：
+
+```bash
+git tag -a v<X.Y.Z> --cleanup=verbatim -F /tmp/tagmsg.txt
+git push origin refs/tags/v<X.Y.Z>
+```
+
+  推完必须回验一次正文：`GET /repos/{o}/{r}/releases/tags/v<X.Y.Z>` 看 `body` 里小节标题还在不在 —— CI 只会照抄 tag 注解，注解缺了正文就缺了。
 - **正式版与预发布的开关写在 tag 注解里**：默认 `prerelease: true`（不占 `/releases/latest`、不催别人升级）；注解里出现 `<!-- release: stable -->` 时 CI 走另一条发布步骤，`prerelease: false` + `make_latest: true`。HTML 注释在 Release 页面渲染时看不见，所以机器标记和给人看的说明可以放在同一份注解里。
 - 发版说明直接取 tag 注解（`%(contents:subject)` + `%(contents:body)`），所以内容写在 tag 里，不写进代码。
-- **`git tag -a -F notes.txt` 默认 `--cleanup=strip`，会把以 `#` 开头的行当注释删掉** —— 正文里的 `## 小节标题` 会整行消失，Releases 上只剩连成一片的段落。v0.7.7 与 v0.8.2 都踩过（v0.8.2 事后用 `PATCH /releases/{id}` 补回正文）。要么加 `--cleanup=verbatim`，要么小节标题改用 `**加粗**`。
+- **`git tag -a -F notes.txt` 默认 `--cleanup=strip`，会把以 `#` 开头的行当注释删掉** —— 正文里的 `## 小节标题` 会整行消失，Releases 上只剩连成一片的段落。v0.7.7、v0.8.2、v1.5.0 都踩过（每次都是事后用 `PATCH /releases/{id}` 补正文）。**根因不在 CI 也不在 `%(contents:body)`，是 tag 对象里本来就没有那几行** —— 先 `git tag -l --format='%(contents)' vX.Y.Z` 确认，别去改 workflow。
 - 一旦 tag 推上去，`main` 上的后续文档修正不会进这个 Release 的正文与源码包；要改正文用 `PATCH /repos/{owner}/{repo}/releases/{release_id}`（按 tag 名的端点只支持 GET，会 404）。
 - 推送镜像偶尔 `cannot lock ref`：推临时分支上传对象，再 `PATCH /git/refs/heads/main`（`force:false`）。
 - **当 `github.com:443` 不通时（这个环境长期如此），`git push` / `git fetch` 会超时（22 MB 的字体对象尤其），改走 Git Data API**：
