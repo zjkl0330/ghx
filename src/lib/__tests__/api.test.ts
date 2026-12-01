@@ -18,8 +18,12 @@ describe('describeError', () => {
     expect(describeError(403, { message: 'API rate limit exceeded' })).toContain('限流')
     expect(describeError(403, { message: 'Resource not accessible' })).toContain('权限不足')
   })
-  it('422 指向组织策略', () => {
-    expect(describeError(422, { message: 'Validation Failed' })).toContain('组织策略')
+  it('422 不再一口咬定是组织策略', () => {
+    const text = describeError(422, { message: 'Validation Failed' })
+    // 建仓库时可能是组织策略，热门页只读搜索报 422 时就不是 —— 文案要两头都留
+    expect(text).toContain('组织策略')
+    expect(text).toContain('参数')
+    expect(text).toContain('422')
   })
   it('5xx 归为服务异常', () => {
     expect(describeError(502, {})).toContain('服务异常')

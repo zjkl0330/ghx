@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useKeptState } from './useKept'
-import type { GitHubClient } from '../lib/api'
+import type { GitHubClient, GitHubError } from '../lib/api'
 import { loadApkStore, type ApkStore } from '../lib/apkstore'
 import { descText, pickDescItems } from '../lib/desc'
 import {
@@ -61,6 +61,14 @@ interface Props {
    * 匿名配额只有 10 次/分钟（搜索接口），所以连预取都要停掉。
    */
   readOnly?: boolean
+  /**
+   * 匿名客户端，只用于降级重试。
+   *
+   * 热门榜与公开搜索不需要任何权限，但当前账号的令牌可能读不了 search
+   * （细粒度令牌没勾读权限、组织策略、或者令牌本身被吊销）——
+   * 这时不该让整个榜单空白，拿匿名额度再要一次。
+   */
+  fallback?: GitHubClient | null
 }
 
 function relTime(iso: string | undefined): string {
@@ -155,6 +163,8 @@ export function HotPage(p: Props) {
   /** 已经有内容、正在后台换新 */
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** 这次用的是匿名额度：当前账号的令牌读不了搜索，界面要说一声，不然用户以为号被盗了 */
+  const [degraded, setDegraded] = useState(false)
   /** 搜索结果不返回「我是否 star 过」，这里只记本次会话里的手动操作 */
   const [starred, setStarred] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState<string | null>(null)
@@ -281,6 +291,7 @@ export function HotPage(p: Props) {
       setLog([])
       setHasMore(false)
       setPage(1)
+      setDegraded(false)
       return
     }
     if (changed) {
@@ -302,6 +313,7 @@ export function HotPage(p: Props) {
       setHasMore(false)
       setPage(1)
       setMoreError(null)
+      setDegraded(false)
       setLog(peekSearchLog(id) ?? [])
       seq.current += 1
     }
@@ -311,7 +323,19 @@ export function HotPage(p: Props) {
       const saved = await loadSearchLog(p.kv, id)
       if (alive && saved.length > 0) setLog(saved)
       const pref = recallHotPref(id) ?? (await loadHotPref(p.kv, id))
-      if (!alive || !pref) return
+      if (!alive) return
+      /*
+       * 新账号还没存过筛选条件时不能直接 return：range / lang 还停在上一个账号
+       * 选的值，B 一进来就看到 A 选的「本月 · Rust」。这里显式回到默认，
+       * 和首屏 firstPref 为空时的初值保持一致。
+       */
+      if (!pref) {
+        if (changed) {
+          setRange('week')
+          setLang(null)
+        }
+        return
+      }
       const entry = await loadHotEntry(p.kv, id, pref.range, pref.lang)
       if (!alive) return
       setRange(pref.range)
@@ -366,9 +390,10 @@ export function HotPage(p: Props) {
       if (cached && cached.repos.length > 0) setRefreshing(true)
       else setLoading(true)
 
-      try {
+      /** 一次完整取数。抽成函数是为了「令牌读不了搜索」时换个 client 原样重放 */
+      const ask = async (c: GitHubClient) => {
         if (!searchMode) {
-          const { data } = await client.searchRepos(trendingQuery(range, lang), {
+          const { data } = await c.searchRepos(trendingQuery(range, lang), {
             perPage: HOT_PAGE_SIZE,
             fresh,
           })
@@ -387,7 +412,7 @@ export function HotPage(p: Props) {
           if (p.tokenId) void saveHotEntry(p.kv, p.tokenId, range, lang, ranked)
         } else {
           const q = repoSearchQuery(query, { language: lang })
-          const { data, total: count } = await client.searchRepos(q, {
+          const { data, total: count } = await c.searchRepos(q, {
             sort,
             perPage: HOT_PAGE_SIZE,
             page: 1,
@@ -401,9 +426,33 @@ export function HotPage(p: Props) {
           setHasMore(data.length === HOT_PAGE_SIZE && data.length < count && count > HOT_PAGE_SIZE)
           setMoreError(null)
         }
+      }
+
+      try {
+        await ask(client)
+        // 正常拿到数据：之前若降级过（换回能用的账号、或令牌恢复了）就把提示撤掉
+        setDegraded(false)
       } catch (err) {
         if (seq.current !== mine) return
-        setError((err as Error).message)
+        const status = (err as GitHubError).status
+        const fb = p.fallback
+        /*
+         * 热门榜与公开搜索不需要权限，麻烦的是「某个账号的令牌读不了 search」：
+         * 细粒度令牌没勾读权限、组织策略、令牌被吊销，GitHub 在这几种情况下
+         * 未必给 401，422「Validation Failed」也会冒出来。别的账号都好使、
+         * 切过来一片空白，就是这么来的。
+         * 榜单是公开数据，拿匿名额度再要一次比让用户看着空页面强。
+         */
+        if (fb && fb !== client && (status === 401 || status === 403 || status === 422)) {
+          try {
+            await ask(fb)
+            if (seq.current === mine) setDegraded(true)
+          } catch (err2) {
+            if (seq.current === mine) setError((err2 as Error).message)
+          }
+        } else {
+          setError((err as Error).message)
+        }
       } finally {
         if (seq.current === mine) {
           setLoading(false)
@@ -674,6 +723,12 @@ export function HotPage(p: Props) {
         {p.readOnly && (
           <div className="page-sub guest-tip" style={{ padding: '2px 16px 6px' }}>
             游客模式 · 只读公开榜单，导入令牌后可 star
+          </div>
+        )}
+
+        {degraded && !error && (
+          <div className="page-sub" style={{ padding: '8px 16px 0' }}>
+            当前账号的令牌读不了搜索，这份榜单走的是匿名额度（不影响浏览）。
           </div>
         )}
 

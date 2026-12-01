@@ -3044,6 +3044,7 @@ export default function App() {
       {!route && tab === 'hot' && (
         <HotPage
           client={client ?? guestClient}
+          fallback={guestClient}
           readOnly={!client}
           kv={kvRef.current}
           tokenId={activeId ?? GUEST_ID}

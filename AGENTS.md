@@ -854,6 +854,12 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - 踩坑：动画进行中用 Playwright 截图会拍到「双帧叠影」（前一帧背景 + 当前帧弹层），看着像弹层半透明 —— 实际渲染没这回事，所以 `verify-motion.py` 的截图挪到落定后，动效由 `getAnimations()` / `animation-delay` 数值断言证明。
   - 验收：`verify-motion.py` 17 条，反向验证（抽掉 `.page` / `.sheet` 动画与整块 delay）挂 5 条。
 
+- **v1.5.1**：多账号下热门榜被单账号的令牌拖垮 —— 截图里是一条「组织策略拒绝」加整页空白。
+  - `HotPage` 新增 `fallback`（匿名 client）：请求抛 401 / 403 / 422 时用匿名额度原样重放一次，成功后顶部一行说明「当前账号的令牌读不了搜索，这份榜单走的是匿名额度」，**不弹红条**。匿名也失败就照常报错，不假装成功。
+  - `api.ts` 的 422 文案不再一口咬定组织策略 —— 那句本是给「建仓库」写的，套到只读搜索上纯属误导。改为「请求未被接受（422）：参数或可见度不符合要求，也可能是组织策略限制」。
+  - 换账号时新号还没存过热门偏好，`range` / `lang` 要回默认（本周 / 全部语言）：原代码 `if (!pref) return` 会让 B 一进来看到 A 选的「今日 · TypeScript」。
+  - 验收：`verify-multiacct.py` 16 条（A 正常 → 加 B → B 的 search 被 mock 成 422 → 榜单照出、说明出现、无红条、筛选复位 → 切回 A 提示消失、筛选还在），并断言请求日志里 B 的 422 之后确实有一次 anon 200。
+
 - **v1.5.0**：把「GitHub 有、App 没有」的四项补齐 —— 发行版页签、任意两分支对比、关闭原因、单条通知订阅。
   - `routes.ts`：`RepoTab` 加 `releases`（五个页签一行放得下，「发行版」三字不裁）；新增 `compare` 路由，`routeKey` 必须带 `base...head`，否则同仓库换个方向会被 `pushRoute` 当成重复路由吞掉；`routeLabel` 是穷尽 switch，加路由不补会直接编译失败 —— 这次就是这么被拦下的。
   - `ReleasesPage`：只读列表（预发布 / 草稿标、附件数、累计下载），点某条把 tag 交给 `ReleasesSheet`，面板用 `initialTag` 定位展开：先 `setExpanded`，下一帧再 `scrollIntoView`。展开前高度还没撑开，同一帧滚会滚空。创建 / 编辑 / 删附件一律不重写，那套已经带翻译与审计。

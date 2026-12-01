@@ -110,7 +110,11 @@ export function describeError(status: number, body: unknown): string {
       if (raw.message?.includes('already_exists')) {
         return '同名资源已存在'
       }
-      return '组织策略拒绝：可见度可能仅允许 owner 修改'
+      /*
+       * 422 不止一种来源：建仓库撞上组织策略、参数不合法、search 分页越界都会用它。
+       * 以前这里一口咬定「组织策略」，热门页只读搜索报 422 时就成了误导。
+       */
+      return '请求未被接受（422）：参数或可见度不符合要求，也可能是组织策略限制'
     case 451:
       return '仓库因法律原因不可用'
     default:
