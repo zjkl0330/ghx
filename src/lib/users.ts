@@ -31,7 +31,10 @@ function stamp(iso?: string | null): number {
  * 时间缺失的沉底而不是排最前（`Date.parse` 失败给 0，排序后自然在末尾）。
  */
 export function visibleUserRepos(repos: Repo[], opts: UserRepoView): Repo[] {
-  const list = opts.sourceOnly ? repos.filter((r) => !r.fork) : repos
+  // 304 走缓存时 data 可能是 null，接口换版本也可能给个对象而不是数组；
+  // 这里只要不是数组就当空列表，别让整页被一个 [] 展开炸掉
+  const safe = Array.isArray(repos) ? repos : []
+  const list = opts.sourceOnly ? safe.filter((r) => !r.fork) : safe
   const sorted = [...list]
   if (opts.sort === 'stars') {
     sorted.sort(

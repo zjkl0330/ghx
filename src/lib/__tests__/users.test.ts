@@ -223,3 +223,12 @@ describe('hasMoreFollowers', () => {
     expect(hasMoreFollowers(0)).toBe(false)
   })
 })
+
+describe('visibleUserRepos：脏数据兜底', () => {
+  it('传 null / 非数组时不炸，当成空列表', () => {
+    const opts = { sort: 'pushed' as const, sourceOnly: false }
+    expect(visibleUserRepos(null as unknown as Repo[], opts)).toEqual([])
+    expect(visibleUserRepos({} as unknown as Repo[], opts)).toEqual([])
+    expect(visibleUserRepos(undefined as unknown as Repo[], opts)).toEqual([])
+  })
+})

@@ -250,6 +250,7 @@ import { ProfilePage } from './ui/ProfilePage'
 import { PullPage } from './ui/PullsPage'
 import { RefsPage } from './ui/RefsPage'
 import { ReleasesSheet } from './ui/ReleasesSheet'
+import { StargazersSheet } from './ui/StargazersSheet'
 import { RepoAdminPage } from './ui/RepoAdminPage'
 import { RepoPage } from './ui/RepoPage'
 import { SearchPage } from './ui/SearchPage'
@@ -817,6 +818,27 @@ export default function App() {
     setDetailStack((prev) => (stackable ? [...prev, { repo: r, back: from }] : [{ repo: r, back: from }]))
     setSheet('detail')
   }, [])
+
+  /**
+   * 按 full_name 打开仓库详情。
+   *
+   * fork 的 parent 只是列表里带下来的一份快照（star 数、默认分支都可能是旧的），
+   * 直接拿它开详情会让用户看到一个过期页面。所以先按名字拉一份完整的，
+   * 拉不到（上游被删 / 转私有 / 无权限）就老实报错，不要假装打开了。
+   */
+  const openRepoByName = useCallback(
+    async (fullName: string) => {
+      const [o, n] = fullName.split('/')
+      if (!client || !o || !n) return
+      try {
+        const { data } = await client.repo(o, n)
+        if (data) openDetail(data, 'detail')
+      } catch (err) {
+        showToast((err as Error).message || '打不开这个仓库')
+      }
+    },
+    [client, openDetail, showToast],
+  )
 
   /**
    * 从详情弹层走去看整页（仓库主页 / 工作流 / 简介里的链接）。
@@ -3821,6 +3843,11 @@ export default function App() {
             closeSheetTo('none')
             pushTo({ kind: 'user', login })
           }}
+          onOpenStargazers={() => {
+            setSubReturn('detail')
+            setSheet('stargazers')
+          }}
+          onOpenParent={(fullName) => void openRepoByName(fullName)}
           onDownloadArchive={() =>
             openDownload(
               archiveTarget({
@@ -3881,6 +3908,21 @@ export default function App() {
           onMultiFork={multiAccounts.length > 1 ? () => void openMulti('fork') : undefined}
           accountCount={multiAccounts.length}
           forkTick={forkTick}
+        />
+      )}
+
+      {sheet === 'stargazers' && detailRepo && (
+        <StargazersSheet
+          repo={detailRepo}
+          client={client}
+          login={activeRecord?.login ?? null}
+          onClose={() => closeSheetTo(subReturn)}
+          onToast={showToast}
+          onOpenUser={(login) => {
+            // 收掉弹层再压用户页：留着弹层会盖住刚打开的页面
+            closeSheetTo('none')
+            pushTo({ kind: 'user', login })
+          }}
         />
       )}
 

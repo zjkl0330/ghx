@@ -111,18 +111,50 @@ export interface RepoFilter {
 }
 
 /** GitHub 返回的 owner 是对象，平铺成 login；个别端点直接给字符串。 */
-export interface RawRepo extends Omit<Repo, 'owner'> {
+export interface RawRepo extends Omit<Repo, 'owner' | 'parent' | 'source'> {
   owner: string | { login: string }
+  /** fork 时才有；这里也是完整的仓库对象，owner 同样是对象 */
+  parent?: RawRepo | null
+  source?: RawRepo | null
+}
+
+/** 从完整仓库对象里摘出界面要用的那几项 */
+function toRef(raw: RawRepo | null | undefined): import('./types').RepoRef | null {
+  if (!raw || !raw.full_name) return null
+  const o = raw.owner as string | { login?: string } | undefined
+  const owner = typeof o === 'string' ? o : (o?.login ?? raw.full_name.split('/')[0] ?? '')
+  return {
+    full_name: raw.full_name,
+    owner,
+    name: raw.name ?? raw.full_name.split('/')[1] ?? '',
+    description: raw.description ?? null,
+    default_branch: raw.default_branch || 'main',
+    stargazers_count: raw.stargazers_count ?? 0,
+    forks_count: raw.forks_count ?? 0,
+    pushed_at: raw.pushed_at ?? '',
+    private: !!raw.private,
+    archived: !!raw.archived,
+  }
 }
 
 /**
  * 归一化仓库对象。不做这一步，`setVisibility(r.owner, ...)` 会拼出
  * `/repos/[object Object]/x`，请求必然 404——这是真实踩过的坑。
+ *
+ * fork 的 parent / source 里 owner 同样是对象，不一起拍平的话，
+ * 「Fork 自 xxx」会渲染成 `[object Object]/ghx`。
  */
 export function normalizeRepo(raw: RawRepo): Repo {
   const o = raw.owner as string | { login?: string } | undefined
   const owner = typeof o === 'string' ? o : (o?.login ?? '')
-  return { ...raw, owner }
+  // parent / source 必须先摘出来再展开，否则 raw 的完整对象会盖掉精简后的引用
+  const { parent, source, ...rest } = raw
+  const out: Repo = { ...rest, owner }
+  const p = toRef(parent)
+  if (p) out.parent = p
+  const s = toRef(source)
+  if (s) out.source = s
+  return out
 }
 
 /** 纯函数：本地筛选，不发请求。查询同时匹配 name 与 description。 */

@@ -16,6 +16,8 @@ export type SheetName =
   | 'create'
   | 'releases'
   | 'forks'
+  /** 谁 star 了这个仓库（从详情里点 Star 数字进来） */
+  | 'stargazers'
   | 'workflow'
   | 'run'
   | 'repoPick'
@@ -108,6 +110,7 @@ export function sheetBackTarget(
     case 'releases':
     case 'forks':
     case 'readme':
+    case 'stargazers':
       return subReturn
     // 详情也可能是「商店 → 应用」或「复刻列表 → 某个复刻」钻进来的，
     // 关掉后要回那一层，不能直接掉回页签

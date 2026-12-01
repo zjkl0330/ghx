@@ -30,6 +30,26 @@ export interface TokenRecord {
   secondaryPreview?: string | null
 }
 
+/**
+ * 仓库的轻量引用。
+ *
+ * fork 的 parent / source 里塞的是完整仓库对象（含 owner 对象、几百个字段），
+ * 全部留下会让列表缓存膨胀好几倍，而界面只用得上「是谁、多少 star、默认分支」。
+ * 真正要打开它时再按 full_name 拉一份完整的。
+ */
+export interface RepoRef {
+  full_name: string
+  owner: string
+  name: string
+  description: string | null
+  default_branch: string
+  stargazers_count: number
+  forks_count: number
+  pushed_at: string
+  private: boolean
+  archived: boolean
+}
+
 export interface Repo {
   id: number
   name: string
@@ -52,6 +72,18 @@ export interface Repo {
   created_at?: string
   topics?: string[]
   default_branch: string
+  /** 许可证。GitHub 对「没选许可证」也返回一个 spdx_id 为 NOASSERTION 的对象 */
+  license?: { spdx_id: string | null; name: string } | null
+  /** fork 出来的仓库：直接上游。点「Fork 自」就是跳它 */
+  parent?: RepoRef | null
+  /** fork 链最初的那个仓库（二次 fork 时和 parent 不是同一个） */
+  source?: RepoRef | null
+  /** 整个 fork 网络里的仓库总数，含子 fork */
+  network_count?: number
+  /** 订阅（Watch）人数。注意 watchers_count 是历史坑，它等于 stargazers_count */
+  subscribers_count?: number
+  /** 模板仓库，可以从它「Use this template」 */
+  is_template?: boolean
   /** /user/repos 会返回；缺失时按“未知权限”处理，不预判为 blocked */
   permissions?: { admin: boolean; maintain?: boolean; push: boolean; pull: boolean }
 }
@@ -148,6 +180,26 @@ export interface Release {
 
 /** 复刻沿用仓库结构，只多一个创建时间，用于「复刻于」展示。 */
 export type Fork = Repo & { created_at: string }
+
+/** star 了某个仓库的人。stargazers 端点返回的就是精简后的用户对象。 */
+export interface Stargazer {
+  login: string
+  id?: number
+  avatar_url?: string
+  html_url?: string
+  type?: string
+}
+
+/**
+ * 上游对比结果。
+ * `status` 是 GitHub 给的语义：identical / ahead / behind / diverged。
+ */
+export interface CompareResult {
+  status: 'identical' | 'ahead' | 'behind' | 'diverged'
+  ahead_by: number
+  behind_by: number
+  total_commits: number
+}
 
 export interface Page<T> {
   data: T

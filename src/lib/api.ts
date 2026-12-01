@@ -11,10 +11,12 @@ import {
 import { normalizeRepo, type RawRepo } from './repos'
 import { parseLink } from './paging'
 import type {
+  CompareResult,
   Fork,
   Page,
   RateLimit,
   Release,
+  Stargazer,
   Visibility,
   Workflow,
   WorkflowJob,
@@ -794,6 +796,66 @@ export class GitHubClient {
       body: JSON.stringify({}),
     })
     return { data: data ? (normalizeRepo(data) as Fork) : null, rate, scopes }
+  }
+
+  /**
+   * 谁 star 了这个仓库。
+   *
+   * 这个端点**必须带令牌**：未认证访问直接 401（GitHub 2024 年起收紧的），
+   * 不是「配额少」而是「不让看」。所以调用方要把 401 当成正常分支处理。
+   */
+  async listStargazers(owner: string, name: string, page = 1, perPage = 40) {
+    const query = new URLSearchParams({ per_page: String(perPage), page: String(page) })
+    const { data, rate, scopes, link } = await this.request<Stargazer[]>(
+      `/repos/${owner}/${name}/stargazers?${query.toString()}`,
+      {},
+      { fresh: true },
+    )
+    return { data: data ?? [], rate, scopes, link }
+  }
+
+  /**
+   * 把 fork 和自己比一比：落后上游多少、领先多少。
+   *
+   * `basehead` 用 `上游owner:分支...自己:分支`。分支名里的 `/` 会被路径解析吞掉，
+   * 所以逐段编码；冒号本身不能编码（GitHub 靠它分隔）。
+   */
+  async compareUpstream(
+    owner: string,
+    name: string,
+    baseOwner: string,
+    baseBranch: string,
+    headBranch: string,
+  ) {
+    const enc = (s: string) => s.split(':').map(encodeURIComponent).join(':')
+    const basehead = enc(`${baseOwner}:${baseBranch}...${owner}:${headBranch}`)
+    const { data, rate, scopes } = await this.request<CompareResult>(
+      `/repos/${owner}/${name}/compare/${basehead}`,
+      {},
+      { fresh: true },
+    )
+    return { data, rate, scopes }
+  }
+
+  /**
+   * 上游的最新正式发行版。
+   *
+   * 没有发过版（或只有草稿 / 预发布）时 GitHub 返回 404，这不是错误，
+   * 是「没有」。所以这里吞掉 404 返回 null，其余错误照抛。
+   */
+  async latestRelease(owner: string, name: string) {
+    try {
+      const { data, rate } = await this.request<Release>(
+        `/repos/${owner}/${name}/releases/latest`,
+        {},
+        {},
+      )
+      return { data: data ?? null, rate }
+    } catch (err) {
+      const e = err as { status?: number }
+      if (e.status === 404) return { data: null, rate: this.rate }
+      throw err
+    }
   }
 }
 

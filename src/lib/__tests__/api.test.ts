@@ -530,3 +530,51 @@ describe('网络层失败', () => {
     expect(err).toBeInstanceOf(RateLimitError)
   })
 })
+
+describe('star 名单 / 上游对比 / 最新发行版', () => {
+  /** 记录请求 URL，顺便固定响应 */
+  function spyClient(body: unknown, status = 200) {
+    const seen: string[] = []
+    const f = (async (url: string) => {
+      seen.push(String(url))
+      return new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      })
+    }) as unknown as typeof fetch
+    return { client: new GitHubClient({ token: 't', fetchImpl: f }), seen }
+  }
+
+  it('listStargazers 带分页参数，返回用户数组', async () => {
+    const { client, seen } = spyClient([{ login: 'a' }, { login: 'b' }])
+    const { data } = await client.listStargazers('me', 'repo', 2, 40)
+    expect(data.map((u) => u.login)).toEqual(['a', 'b'])
+    expect(seen[0]).toContain('/repos/me/repo/stargazers?')
+    expect(seen[0]).toContain('per_page=40')
+    expect(seen[0]).toContain('page=2')
+  })
+
+  it('compareUpstream 用 owner:branch 语法，冒号保留、斜杠编码', async () => {
+    const { client, seen } = spyClient({ status: 'behind', ahead_by: 0, behind_by: 3, total_commits: 3 })
+    const { data } = await client.compareUpstream('me', 'fork', 'up', 'main', 'feature/x')
+    expect(data.behind_by).toBe(3)
+    expect(seen[0]).toContain('/repos/me/fork/compare/up:main...me:feature%2Fx')
+  })
+
+  it('latestRelease 遇到 404 当成「没有发行版」，不抛异常', async () => {
+    const { client } = spyClient({ message: 'Not Found' }, 404)
+    const { data } = await client.latestRelease('up', 'up')
+    expect(data).toBeNull()
+  })
+
+  it('latestRelease 有发行版时返回 tag', async () => {
+    const { client } = spyClient({ tag_name: 'v2.1.0', name: 'v2.1.0' })
+    const { data } = await client.latestRelease('up', 'up')
+    expect(data?.tag_name).toBe('v2.1.0')
+  })
+
+  it('latestRelease 遇到 500 照抛，不能把故障当成「没有」', async () => {
+    const { client } = spyClient({ message: 'boom' }, 500)
+    await expect(client.latestRelease('up', 'up')).rejects.toBeInstanceOf(GitHubError)
+  })
+})

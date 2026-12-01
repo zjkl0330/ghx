@@ -444,3 +444,55 @@ describe('执行批量动作', () => {
     expect(res[0].httpStatus).toBe(403)
   })
 })
+
+describe('normalizeRepo：fork 的 parent / source', () => {
+  const b = {
+    id: 2,
+    name: 'fork',
+    full_name: 'me/fork',
+    private: false,
+    visibility: 'public' as const,
+    archived: false,
+    disabled: false,
+    description: null,
+    language: null,
+    stargazers_count: 0,
+    forks_count: 0,
+    pushed_at: '2026-11-02T00:00:00Z',
+    default_branch: 'main',
+    fork: true,
+  }
+
+  it('parent 里的 owner 同样是对象，要一起拍平', () => {
+    const r = normalizeRepo({
+      ...b,
+      owner: { login: 'me' },
+      parent: { ...b, name: 'up', full_name: 'up/up', owner: { login: 'up' } },
+    })
+    expect(r.parent).toMatchObject({ full_name: 'up/up', owner: 'up', name: 'up', default_branch: 'main' })
+    // 不拍平的话界面会渲染成 [object Object]/up
+    expect(JSON.stringify(r.parent)).not.toContain('[object')
+  })
+
+  it('没有 parent 时不凭空造一个 null 字段', () => {
+    const r = normalizeRepo({ ...b, owner: 'me' })
+    expect('parent' in r).toBe(false)
+    expect('source' in r).toBe(false)
+  })
+
+  it('二次 fork：parent 与 source 不是同一个，两个都留', () => {
+    const r = normalizeRepo({
+      ...b,
+      owner: 'me',
+      parent: { ...b, name: 'mid', full_name: 'mid/mid', owner: 'mid' },
+      source: { ...b, name: 'root', full_name: 'root/root', owner: 'root' },
+    })
+    expect(r.parent?.full_name).toBe('mid/mid')
+    expect(r.source?.full_name).toBe('root/root')
+  })
+
+  it('parent 缺 full_name 视为无效，不写进结果', () => {
+    const r = normalizeRepo({ ...b, owner: 'me', parent: { ...b, owner: 'up', full_name: '' } })
+    expect(r.parent).toBeUndefined()
+  })
+})

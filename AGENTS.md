@@ -58,6 +58,7 @@ Capacitor 7 + React 19 + TypeScript + Vite。没有 router、没有 markdown 库
 | `savefile.ts` | 文本存/取文件双通道：原生走 `Exporter` 插件（SAF，可选 Google 云端硬盘），网页走 `<a download>` 与 `<input type=file>` |
 | `tokens.ts` | 令牌体检：`probeToken`、过期分级、风险 scope |
 | `repos.ts` | 仓库归一化、筛选（`RepoFilterVisibility` 四档：全部/公开/私有/**归档**）、`countBy`（公开+私有=全部，都不含归档）、批量动作计划 `planBatch` / `runBatchActions` |
+| `repo-meta.ts` | 仓库详情的元信息文案：`forkStatusText`（落后 / 领先 / 一致 / 已分叉，回答「要不要同步」而不是报数字）、`forkNeedsSync`（只在真的落后时提醒）、`licenseLabel`（`NOASSERTION` 当没有）、`dateOnly`、`forkOrigin`（parent 优先，只有 source 时标间接来源） |
 | `sort.ts` `stars.ts` `topics.ts` | 排序、语言分组、话题解析 |
 | `snapshot.ts` | 仓库列表冷启动快照 |
 | `storage.ts` | KV 抽象（Capacitor Preferences / localStorage / 内存） |
@@ -110,7 +111,7 @@ Capacitor 7 + React 19 + TypeScript + Vite。没有 router、没有 markdown 库
 
 ### ui（组件）
 
-`RepoList` 主列表 · `RepoDetailSheet` 仓库详情动作 · `ReadmeSheet` 自述阅读+机翻 · `StarsPage` 星标 · `HotPage` 热门/搜索 · `PipelinesPage` 流水线二级页 · `WorkflowSheet`/`RunSheet` 工作流与运行 · `LogSheet` **日志与产物** · `ReleasesSheet` **发行版列表 + 说明渲染与机翻** · `ForksSheet` · `VisibilitySheet` 批量可见度 · `CreateRepoSheet` · `SortSheet` · `MirrorSheet` **加速站管理** · `ProfilePage` 个人页 · `SettingsPage` 设置 · `TokenVault` 令牌库 · `AuditLog` · `GuardSheet`/`UnlockScreen`/`LockedScreen` 口令三件套 · `UpdateSheet` · `RepoPickerSheet` · `useDescTranslation` 简介批量机翻 hook · `icons.tsx`
+`RepoList` 主列表 · `RepoDetailSheet` 仓库详情动作 · `ReadmeSheet` 自述阅读+机翻 · `StarsPage` 星标 · `HotPage` 热门/搜索 · `PipelinesPage` 流水线二级页 · `WorkflowSheet`/`RunSheet` 工作流与运行 · `LogSheet` **日志与产物** · `ReleasesSheet` **发行版列表 + 说明渲染与机翻** · `ForksSheet` · `StargazersSheet` **star 名单（头像多源回退、最多 3 页）** · `VisibilitySheet` 批量可见度 · `CreateRepoSheet` · `SortSheet` · `MirrorSheet` **加速站管理** · `ProfilePage` 个人页 · `SettingsPage` 设置 · `TokenVault` 令牌库 · `AuditLog` · `GuardSheet`/`UnlockScreen`/`LockedScreen` 口令三件套 · `UpdateSheet` · `RepoPickerSheet` · `useDescTranslation` 简介批量机翻 hook · `icons.tsx`
 
 第二批（v0.5.3）：`RepoPage` 仓库主页（自述/发行版/分支/流水线/复刻/设置 chips + 代码/Issues/PR/动作页签）· `IssuesPage`/`IssuePage` · `PullsPage`（含 `PullPage`）/`DiffView` · `CodePage`（含 `FileEditor`）· `CommitsPage`（含 `CommitPage`）· `RefsPage` · `NotificationsPage` · `SearchPage` · `UserPage` · `RepoAdminPage` · `ComposeSheet` 新建 Issue/PR · `MarkdownView` 通用渲染（表格/任务列表）· `PageHeader`+`PageState` 统一顶栏与状态 · `useLoad` 统一加载 hook
 
@@ -144,6 +145,8 @@ Capacitor 7 + React 19 + TypeScript + Vite。没有 router、没有 markdown 库
 > **小窗的三条纪律（v1.4.0，theme.css 末尾「矮窗口」那一节）**：① 响应式别只写 `(orientation: landscape)` —— 竖屏小窗（360×400）宽小于高，横屏规则一条都不命中，固定头部会吃掉窗口的三分之一。要用 `max-height` 兜住「高度不够」这个真实约束，现阈值 520px（覆盖 320×360 / 360×400 / 411×450 / 640×360 / 800×420，不碰 ≥640 的竖屏与平板）。② 弹层头部要 `position: sticky`，**并且 `.sheet` 的 `padding-top` 必须归零** —— sticky 贴的是滚动容器 padding box 的顶边，留 10px 内边距就会在头部上方留一条缝，滚动的行从缝里透出来（v1.4.0 第一版就这样，截图里能看到「发行版」剩下半行）。顶部留白改由 `.sheet-head` 自己的 `padding-top` 承担，再给 `::after` 铺 16px 同色渐隐，把下沿的硬切糊掉。③ 小窗里 `96vh` 仍然保留「顶部露一条遮罩」，别做 100vh —— 遮罩是「点一下就能关」的退路，全屏之后只剩右上角那个叉。
 
 > **看板下钻的三条纪律（v1.4.1）**：① 日历格子是按钮，不是色块 —— 手机没有 hover，只挂 `<title>` 等于「哪天的数据都看不了」。格子和明细必须同一个口径算（`contributionGrid` 与 `dayBreakdown` 各写一套，迟早「格子写 5、点开写 4」），单测里有一条直接拿两边对数。② 方向键的起点用「当前选中日」，**不是**「焦点所在格」：焦点搬迁在 `useEffect` 里异步做，用焦点格算起点会出现「连按 ←← 只退一天」。③ 选中描边用 `var(--text)`，别用强调色 —— 最深那档格子（level 4）本身就是强调色，同色描边等于没画。另：Star 排行默认只露 5 条时必须给「全部 N 个」入口，别让第 6 个仓库没有门。
+
+> **仓库详情的三条纪律（v1.4.2）**：① 列表接口里的 `parent` / `source` 是完整仓库对象，`normalizeRepo` 要递归拍平 owner，否则「Fork 自」会渲染成 `[object Object]/ghx`；但只留全名 / star 数 / 默认分支，整个对象塞进列表缓存会让每个 fork 多背几百个字段（真要打开上游时按名字重拉一份，快照里的 star 数本来就旧）。② 上游对比失败**不能隐藏那一行** —— 上游被删 / 转私有 / 改过默认分支都会 404，但「Fork 自 xxx」仍然成立，降级成「无法与上游比较」即可，琥珀色的「落后」提示要跟着去掉。③ 需要额外请求才有内容的入口（star 名单、上游最新版）必须写降级文案：401 说「要令牌」、404 说「没发过版」，别一律当成「没有」——用户分不清「没人 star」和「没权限看」。
 
 > 焦点框不许留浏览器默认值：`.row` 被返回键把焦点落回时会画 2px 纯黑 outline，浅色下像给整行套黑边、深色下几乎看不见。统一 `:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px }`。
 
@@ -423,7 +426,8 @@ user / notifications / search / profile / settings / tokens / audit
 
 ## 版本与发布
 
-- 版本号在 `package.json`、`android/app/build.gradle`（`versionCode` = 版本×1000）、`README.md`。三处要一致。
+- 版本号只在 `package.json`；`scripts/sync-version.mjs`（`pnpm cap:sync` 会调）把它同步到 `android/app/build.gradle` 的 `versionName` 与 `versionCode`（`major*10000 + minor*100 + patch`）。两处要一致。
+- **README 只写「现在是什么样」，不写版本更新历史**：每个版本改了什么写在 tag 注解、`ROADMAP.md` 与 `docs/HANDOVER.md` 里。README 里再出现「上一版 / v1.x 改了什么」的段落就是跑偏了 —— 那是 Changes 该干的活，堆在自述里会让第一次来的人看不到重点。
 - 流程：改代码 → `tsc -b` → `vitest run` → `pnpm build` → 提交推 `main` → 打**注解 tag** 推上去。CI 见到 `refs/tags/v*` 才构建签名 APK 并 `softprops/action-gh-release` 发版；普通 push 只留 workflow artifact，**Releases 页不会出现新版本**。
 - **正式版与预发布的开关写在 tag 注解里**：默认 `prerelease: true`（不占 `/releases/latest`、不催别人升级）；注解里出现 `<!-- release: stable -->` 时 CI 走另一条发布步骤，`prerelease: false` + `make_latest: true`。HTML 注释在 Release 页面渲染时看不见，所以机器标记和给人看的说明可以放在同一份注解里。
 - 发版说明直接取 tag 注解（`%(contents:subject)` + `%(contents:body)`），所以内容写在 tag 里，不写进代码。
@@ -838,6 +842,15 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - 踩坑：动画进行中用 Playwright 截图会拍到「双帧叠影」（前一帧背景 + 当前帧弹层），看着像弹层半透明 —— 实际渲染没这回事，所以 `verify-motion.py` 的截图挪到落定后，动效由 `getAnimations()` / `animation-delay` 数值断言证明。
   - 验收：`verify-motion.py` 17 条，反向验证（抽掉 `.page` / `.sheet` 动画与整块 delay）挂 5 条。
 
+- **v1.4.2**：仓库详情补全 —— fork 来源与上游状态、star 名单、许可证/话题/主页、Watch 与创建时间、归档横幅、模板标。
+  - `types.ts`：新增 `RepoRef`（full_name / owner / name / default_branch / stargazers_count / forks_count / pushed_at / private / archived）；`Repo` 补 `license` / `parent` / `source` / `network_count` / `subscribers_count` / `is_template`。
+  - `repos.ts`：`normalizeRepo` 递归处理 `parent` / `source` —— **先把它们从 raw 里摘出来再展开**（`const { parent, source, ...rest } = raw`），否则完整对象会盖掉精简后的引用；owner 同样是对象，不拍平会渲染成 `[object Object]/ghx`。
+  - `repo-meta.ts`：`forkStatusText`（四种状态说人话）、`forkNeedsSync`（只有落后才提醒，领先/一致/分叉但没落后都不提）、`licenseLabel`（`NOASSERTION` 当没有）、`dateOnly`、`forkOrigin`（parent 优先，只有 source 时标间接来源）。13 条单测。
+  - `api.ts` 三个方法：`listStargazers`（**必须认证，未认证是 401 不是配额不足**）、`compareUpstream`（`basehead` 用 `上游owner:分支...自己:分支`，冒号不能编码、分支里的 `/` 逐段编码）、`latestRelease`（404 当「没发过版」返回 null，5xx 照抛 —— 别把故障说成没有）。
+  - `StargazersSheet`：`per_page=40`、最多 3 页（120 人）；头像走 `avatarSources` 多源回退（`avatars.githubusercontent.com` 国内常整站不通），全挂退首字母；点人先 `closeSheetTo('none')` 再 `pushTo({ kind: 'user' })`，否则弹层盖住用户页。
+  - `RepoDetailSheet`：Fork 行（落后时加 `behind` 换琥珀色）、`.det-meta` chips（模板 / 许可证 / 话题 / 主页只显示域名）、Star 数字改 `.stat-btn`（数字 + `›`）、`.det-subline`（Watch / 创建 / 复刻网络）、归档 `.det-banner`。
+  - 隐性修复：`visibleUserRepos` 拿到非数组（304 缓存 null / 接口换结构）时 `[...list]` 会 `TypeError: list is not iterable`，整页被 Boundary 接住变成错误页；现在按空列表处理，并补了单测。
+  - 验收：`verify-repometa.py` 27 条（含 compare 404 降级、名单 401 文案、点 Fork 自打开上游）。
 - **v1.4.1**：看板下钻 —— 贡献日历点哪天看哪天、Star 排行可展开全量。
   - `stats.ts` 新增 `dayBreakdown(events, date, offsetMinutes)`：与 `contributionGrid` 同口径（提交按 `distinct_size`、`WatchEvent`/`FollowEvent` 不算、0 提交的 PushEvent 不计），输出按类型拆分 + 按仓库聚合（降序）。7 条单测，其中一条直接拿格子的 `count` 与明细的 `total` 对数。
   - `ContributionGrid` 每格变 `role=button`：点击选中、方向键左右一天/上下七天、roving tabindex（整图一个 Tab 位）、选中格 `aria-pressed`；明细 `.cgrid-day` 带 `aria-live=polite`。选中变化时 `useEffect` 把焦点搬到新格，但只在焦点本来就在图里时搬。

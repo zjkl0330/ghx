@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { archiveFileName } from '../lib/archive'
 import type { GitHubClient } from '../lib/api'
-import type { AuditEntry, Repo, Visibility } from '../lib/types'
+import type { AuditEntry, CompareResult, Release, Repo, Visibility } from '../lib/types'
 import type { Route } from '../lib/routes'
 import { parseTopics, topicsToInput } from '../lib/topics'
+import { dateOnly, forkNeedsSync, forkOrigin, forkStatusText, licenseLabel } from '../lib/repo-meta'
 import { openExternal } from '../lib/update'
 import { hasGithubApp, openInGithubApp, repoWebUrl } from '../lib/github-app'
 import { copyText } from '../lib/clipboard'
@@ -51,6 +52,14 @@ interface Props {
   onDownloadArchive?: () => void
   /** 简介里的 GitHub 链接在 App 内打开 */
   onOpenRoute?: (r: Route) => void
+  /**
+   * 点「Fork 自 owner/name」去看上游仓库。
+   * 传的是 full_name 而不是对象：parent 只是一份精简快照，star 数可能已经旧了，
+   * 让 App 侧重新拉一份完整对象再开详情。
+   */
+  onOpenParent?: (fullName: string) => void
+  /** 点 Star 数字看是谁 star 的 */
+  onOpenStargazers?: () => void
   /**
    * 面板里有自己的层：编辑简介、删除确认、操作排序。
    * 返回键要先退这些，否则按一下把整张详情关掉，编辑到一半的字直接没了。
@@ -121,6 +130,12 @@ export function RepoDetailSheet(p: Props) {
   /** 操作顺序：纯本地偏好，不分账号 */
   const [order, setOrder] = useState<DetailActionId[]>(() => readActionOrder())
   const [arranging, setArranging] = useState(false)
+  /** 上游对比结果（只在 fork 仓库上取）：落后 / 领先多少提交 */
+  const [upstream, setUpstream] = useState<CompareResult | null>(null)
+  /** 上游最新正式发行版；没发过版就是 null，不是错误 */
+  const [upLatest, setUpLatest] = useState<Release | null>(null)
+  const [upLoading, setUpLoading] = useState(false)
+  const origin = forkOrigin(p.repo)
 
   useEffect(() => {
     if ((!editing && !confirmDelete && !arranging) || !p.registerBack) return
@@ -148,6 +163,14 @@ export function RepoDetailSheet(p: Props) {
     p.repo.permissions?.admin ??
     (!!p.login && p.repo.owner.toLowerCase() === p.login.toLowerCase())
 
+  const lic = licenseLabel(p.repo.license)
+  const topics = p.repo.topics ?? []
+  const homeUrl = /^https?:\/\//i.test(p.repo.homepage ?? '') ? (p.repo.homepage as string) : ''
+  /** 主页按钮上只显示域名，完整地址放 title —— 一行里塞长 URL 会把话题挤没 */
+  const homeLabel = homeUrl.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/+$/, '')
+  const subs = p.repo.subscribers_count
+  const created = dateOnly(p.repo.created_at)
+
   useEffect(() => {
     let alive = true
     setStarred(null)
@@ -168,6 +191,44 @@ export function RepoDetailSheet(p: Props) {
       alive = false
     }
   }, [p.client, owner, name, p.starTick])
+
+  /**
+   * fork 的上游状态。
+   *
+   * 两件事分开取、各自容错：compare 拿「落后 N 个提交」，latest release 拿「上游最新版本」。
+   * 任何一个失败都不该让整行消失 —— 上游被删、转私有、改过默认分支都会让 compare 404，
+   * 但「Fork 自 xxx」这条信息本身仍然成立，所以结果允许为 null，文案降级成「无法比较」。
+   */
+  useEffect(() => {
+    const parent = p.repo.parent
+    if (!p.client || !parent) {
+      setUpstream(null)
+      setUpLatest(null)
+      return
+    }
+    let alive = true
+    setUpLoading(true)
+    setUpstream(null)
+    setUpLatest(null)
+    Promise.all([
+      p.client
+        .compareUpstream(owner, name, parent.owner, parent.default_branch, p.repo.default_branch)
+        .then((r) => r.data)
+        .catch(() => null),
+      p.client
+        .latestRelease(parent.owner, parent.name)
+        .then((r) => r.data)
+        .catch(() => null),
+    ]).then(([cmp, rel]) => {
+      if (!alive) return
+      setUpstream(cmp)
+      setUpLatest(rel)
+      setUpLoading(false)
+    })
+    return () => {
+      alive = false
+    }
+  }, [p.client, owner, name, p.repo.parent, p.repo.default_branch])
 
   async function run(key: string, fn: () => Promise<void>) {
     if (busy) return
@@ -442,6 +503,39 @@ export function RepoDetailSheet(p: Props) {
           </button>
         </div>
 
+        {/* 归档仓库只读这件事，只写在副标题的一个小字里太隐蔽了 ——
+            点进来发现提交、开 Issue、发版全被拒，才知道是归档了 */}
+        {p.repo.archived && (
+          <div className="det-banner">
+            <Icon name="archive" size={13} />
+            <span>已归档，只能读：提交、开 Issue、发版都已关闭。</span>
+          </div>
+        )}
+
+        {/* Fork 来源：GitHub 网页在仓库名下面就有这一行，我们以前完全没有，
+            导致 fork 过来的仓库看不出是从哪来的，也不知道上游有没有跑远 */}
+        {origin && (
+          <button
+            className={`fork-origin${forkNeedsSync(upstream) ? ' behind' : ''}`}
+            onClick={() => p.onOpenParent?.(origin.fullName)}
+            disabled={!p.onOpenParent}
+          >
+            <span className="fo-ic">
+              <Icon name="fork" size={13} />
+            </span>
+            <span className="fo-main">
+              <b className="ellipsis">Fork 自 {origin.fullName}</b>
+              <i>
+                {upLoading
+                  ? '正在对比上游…'
+                  : forkStatusText(upstream)}
+                {!upLoading && upLatest?.tag_name ? ` · 上游最新 ${upLatest.tag_name}` : ''}
+              </i>
+            </span>
+            {p.onOpenParent && <Icon name="chevron" size={12} className="act-arrow" />}
+          </button>
+        )}
+
         {p.repo.description && (
           <div className="det-desc">
             {p.descZh ? (
@@ -480,9 +574,54 @@ export function RepoDetailSheet(p: Props) {
           </div>
         )}
 
+        {/* 许可证 / 话题 / 主页：GitHub 侧栏都有，我们以前只在「编辑」里露出，
+            看别人的仓库时这三样完全看不到 */}
+        {(lic || topics.length > 0 || homeUrl || p.repo.is_template) && (
+          <div className="det-meta">
+            {p.repo.is_template && <span className="meta-chip">模板仓库</span>}
+            {lic && (
+              <span className="meta-chip" title={p.repo.license?.name ?? lic}>
+                <Icon name="file" size={11} />
+                {lic}
+              </span>
+            )}
+            {topics.map((t) => (
+              <span className="meta-chip topic" key={t}>
+                {t}
+              </span>
+            ))}
+            {homeUrl && (
+              <button
+                className="meta-chip link"
+                title={homeUrl}
+                onClick={() => void openExternal(homeUrl)}
+              >
+                <Icon name="link" size={11} />
+                {homeLabel}
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="det-stats">
           <div>
-            <b>{p.repo.stargazers_count}</b>
+            <b>
+              {/* 数字本身就是入口：GitHub 上点 star 数也能看到名单 */}
+              {p.onOpenStargazers && p.repo.stargazers_count > 0 ? (
+                <button
+                  className="stat-btn"
+                  onClick={p.onOpenStargazers}
+                  aria-label={`查看 ${p.repo.stargazers_count} 个 star 的人`}
+                >
+                  {p.repo.stargazers_count}
+                  <span className="stat-more" aria-hidden="true">
+                    ›
+                  </span>
+                </button>
+              ) : (
+                p.repo.stargazers_count
+              )}
+            </b>
             <i>Star</i>
           </div>
           <div>
@@ -506,6 +645,22 @@ export function RepoDetailSheet(p: Props) {
             <i>最后推送</i>
           </div>
         </div>
+
+        {/* 次要指标单独一行小字，不挤进四宫格：Watch 和创建时间不是每天看的东西，
+            但「这仓库多久了、多少人订阅」在判断要不要用时又确实有用 */}
+        {(typeof subs === 'number' || created) && (
+          <div className="det-subline">
+            {typeof subs === 'number' && (
+              <span>
+                <Icon name="eye" size={11} /> {subs} 人 Watch
+              </span>
+            )}
+            {created && <span>创建于 {created}</span>}
+            {typeof p.repo.network_count === 'number' && p.repo.network_count > p.repo.forks_count && (
+              <span>复刻网络 {p.repo.network_count}</span>
+            )}
+          </div>
+        )}
 
         {error && (
           <div className="errline" style={{ marginTop: 2, marginBottom: 6 }}>

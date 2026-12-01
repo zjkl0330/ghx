@@ -188,20 +188,21 @@ JAVA_HOME=/opt/jdk-21.0.2 /opt/gradle-8.11.1/bin/gradle assembleDebug --no-daemo
 | 返回不丢现场 | `scripts/verify-backcontext.py` | 18 条全过：热门搜索 → 详情 → 仓库主页 → 返回后标题仍是「搜索」、搜索词与结果都在、没有重复发搜索请求；星标搜索词保留；全局搜索页的结果保留；商店 → 应用 → 仓库主页 → 返回回到商店（再退一层是热门）；对照组：切页签回热门榜、从列表进的详情退回来不弹详情。反向验证过：热门改回 `useState` 挂 3 条，不记来源弹层挂 3 条 |
 | 看板下钻 | `scripts/verify-dashdetail.py` | 33 条全过：日历默认选中今天且明细显示「4 次 / 提交 3 / Issue 1 / 仓库全名」；点前天格子明细换天、选中描边仍只有一个；点空格子写「无活动」并说明原因；方向键 ← → ↑ ↓ 四向与 roving tabindex（整图一个 Tab 位）；明细里点仓库打开详情、返回仍在看板；点格子零请求；Star 排行 5 行 → 展开 8 行（降序、全名、末位是最少的）→ 收起回 5 行；star 全 0 时写「还没有被 star」；无横向溢出、无脚本异常 |
 | 小窗显示兼容 | `scripts/verify-smallwin.py` | 61 条全过：五个小窗尺寸（360×400 / 320×360 / 640×360 / 800×420 / 411×450）各 11 条 —— 无横向溢出、固定头部 ≤115px、底栏 50px（横屏 46px）、列表能滚到底、弹层不越顶且顶部仍露 ≥8px 遮罩、头部 sticky、打开时在视口内、滚到底后关闭按钮完全可点、真点一下能收起；正常竖屏 390×844 三条不受影响（头部仍 128px、底栏仍 58px、弹层不吸附）；320×360 下设置页与数据看板都不横向溢出。反向验证过：把 `max-height: 520px` 改成 `100px`（等效关闭）后挂 **23 条** |
+| 仓库详情补全 | `scripts/verify-repometa.py` | 27 条全过：普通仓库不显示 Fork 行；许可证 MIT / 话题 / 主页域名在非编辑态可见；模板仓库有标记；归档仓库有「只能读」横幅；fork 仓库显示「Fork 自 up/upstream」+「落后上游 3 个提交」+「上游最新 v2.1.0」且整行琥珀色；Star 数字是可点按钮（aria-label 带人数）；名单 3 行、含人名与「组织」标；点名单里的人会离开弹层进用户页；名单 401 时说明「必须带令牌」；compare 404 时这一行仍在、降级成「无法与上游比较」且不再标琥珀色；点「Fork 自」能打开上游详情、上游自己没有第二层 Fork 行；无横向溢出、无脚本异常 |
 | 界面动效 | `scripts/verify-motion.py` | 17 条全过：切页签 `.page` 在播 `page-in`；前 6 行 delay 按 16ms 递进、第 7 行起封顶；弹层开口瞬间 `sheet-up` + `mask-in`、起点确有位移；落定后 `transform: none`（不变成 containing block）；关掉再开动画重播；列表还在入场时点一下也能进详情；精简模式时长 ≤0.001s 且 delay 归零；系统 reduce 下整页/列表/弹层全不播且弹层直出终态；**有动效与无动效两种上下文里行坐标完全一致**。反向验证过：抽掉 `.page` / `.sheet` 动画与整块 delay 后挂 5 条 |
 | 跳转 GitHub App | `scripts/verify-github-app.py` | 11 条全过：详情里有「在 GitHub App 中打开」且排在「复制仓库地址」后；副标题对网页端与桌面端说实话；点击新开 `https://github.com/zjkl0330/ghx`、App 自身不被导航走、回执写「已交给系统」；桌面壳回执写「已用浏览器打开」。反向验证过：`hasGithubApp()` 恒真时桌面端 2 条必挂 |
 | 桌面云盘通道 | `scripts/verify-desktop.py` | 追加 3 条：preload 暴露 `davRequest`；经主进程 `net.fetch` 发 PROPFIND 到本地 mock 得 207（跨域不被拦）；`file://` 地址被主进程拒绝 |
 | Windows 桌面壳 | `scripts/verify-desktop.py` | 14 条全过：CDP 连上真实窗口；url 是 `http://127.0.0.1:<随机端口>/` 而不是 `file://`；1100×780 内容区 ≥900×620；`window.ghxDesktop.desktop === true`；页面拿不到 `require` / `process`；`/..%2f..%2fpackage.json` 回 403、首页 200 text/html；无 pageerror |
 
-`scripts/` 下共 **62 个** `.py`，其中 `verify-*.py` **53 个**，覆盖归档、批量、复制、下载、下载历史、分片、字体、游客模式、Markdown、镜像恢复、通知、溢出、发版说明、测速、目录、翻译保活、链接、更新、返回键、星标文件夹、操作排序、下载面板几何、备份、主副密钥、多账号隔离、看板下钻等。
+`scripts/` 下共 **63 个** `.py`，其中 `verify-*.py` **54 个**，覆盖归档、批量、复制、下载、下载历史、分片、字体、游客模式、Markdown、镜像恢复、通知、溢出、发版说明、测速、目录、翻译保活、链接、更新、返回键、星标文件夹、操作排序、下载面板几何、备份、主副密钥、多账号隔离、看板下钻等。
 
-**诚实说明**：本批（v1.4.1）重跑了单元测试（1662 / 78 文件）、类型检查、构建、NPE 红线、小窗兼容（61/61）、界面动效（17/17）、键盘让位（19/19），新增看板下钻（33/33）。上一批（v1.4.0）的返回现场（18/18）、列表不横拖（18/18）、功能盘点、操作顺序（13 项）这批没有回头复跑 —— 改动只在 `stats.ts` 新增纯函数、`DashboardPage` 一处组件与 `theme.css` 一段样式。
+**诚实说明**：本批（v1.4.2）重跑了单元测试（1682 / 79 文件）、类型检查、构建、NPE 红线、小窗兼容（61/61）、界面动效（17/17）、键盘让位（19/19）、功能盘点（仓库详情 12/12），新增仓库详情补全（27/27）。`verify-backcontext.py` 这轮仍挂在「APK 商店」入口（`raw.githubusercontent.com` 不通，与本批改动无关，stash 对照验过）；改动只涉及 `RepoDetailSheet`、新增的 `StargazersSheet`、`api.ts` 三个方法与 `repos.ts` 的归一化。
 **这轮没跑成的三项**：`verify-layerback.py`（37 条里第 6 条「商店列表能滚起来」）、`verify-backkey.py`、`verify-apkstore.py` —— 它们都要点开「APK 商店」入口，而入口的显隐条件是 `storeDone && store !== null`，目录取自 `raw.githubusercontent.com/komi-store/...`。沙箱这会儿 `raw.githubusercontent.com` 不通（`curl` 15s 超时），入口不渲染，脚本在 `wait_for_selector('button[aria-label="APK 商店"]')` 处超时。**不是改动引起的**：把 `theme.css` 与 `RepoDetailSheet.tsx` 的改动 stash 掉、重新构建、跑同一个探针，同样只有「刷新」一个按钮。`verify-backtotop.py` 仍需要真实 `GHX_TOKEN`。上一批（v1.3.9）验过的云盘 21/21、桌面壳 17/17 这批没回头复跑 —— 改动只在看板页与 `theme.css` 的独立小节。
 **v1.3.7 修了 1.3.6 的一个隐患**：`plugins.CapacitorHttp.enabled` 会让 WebView 接管所有 http(s) 请求（见 `WebViewLocalServer.shouldInterceptRequest`），GitHub 的 `Link` 分页、ETag、ZIP 流都会被转到原生。已改为只显式调 `CapacitorHttp.request()`，配置里不再有 `plugins` 段。
 
 **tag 注解里别再手写 APK 文件名**：v1.3.9 的注解写成 `ghx-1.3.9.apk`，实际资产叫 `ghx-1.3.9-debug.apk`（`debug` 只是 gradle 变体，签名是 release keystore 的，CI 用 `apksigner verify` + 指纹断言守着）。正文已用 `PATCH /releases/{id}` 修正；注解本身已发布，不改写 tag。下次直接写 `ghx-<ver>-debug.apk`，或只写「见下方资产」。
 
-**没验到的**：v1.4.1 的日历格子只在 Chromium（headful、390×844）里点过与按过方向键。真机上有两点要确认：① 单格触控面积约 20px（300px 宽的图 / 13 列），手指点相邻两天的边界格会不会点错；② 安卓 WebView 里 SVG `<rect>` 点击后能否拿到焦点（方向键在手机上不常用，但外接键盘/读屏用户依赖它）。明细贴在格子下方，选中后 `scrollIntoView({ block: 'nearest' })` 会把它带进视口（已经在视口内就不动）；用的是 `behavior: 'auto'` 而不是平滑滚动 —— 用户关了动效时不该还有东西在动。真机上要感受的是手感：连着点相邻格子时页面会不会小幅抽动，以及明细本身较高（仓库多）时 `nearest` 只露出顶部够不够。v1.4.0 的小窗兼容只在 Chromium 里改 viewport 模拟（390×844 之外的五个尺寸），**没在真机的自由窗口 / 分屏里跑过**。三个地方得真机确认：① 小窗里 `--inset-top` 还会不会保持全屏时的值（`WindowInsetsCompat` 监听在，但 freeform 下状态栏 insets 可能不变，顶部会多留一截）；② 键盘在小窗里（窗口高 400 + 键盘 250）时 `--kb` 与 92vh 的叠加会不会把弹层压得只剩一条；③ 分屏拖分隔条连续改变高度时，媒体查询在 520 边界来回跳会不会闪。上一批遗留：v1.3.9 的动效只在 Chromium（Linux、390×844、headful）里量过「动画名 / delay / 落定后 transform」。安卓 WebView 上的实际帧率没测 —— 低端机上「30 行同时入场」是否掉帧、玻璃底栏 + 弹层 transform 同时跑会不会卡，得真机看；系统「减少动态效果」在安卓上的映射依赖 WebView 对 `prefers-reduced-motion` 的支持（Chromium 内核支持，但部分定制 ROM 的开关未必透传）。更早遗留：v1.3.8 的「在 GitHub App 中打开」只在浏览器里验到「点开的是对的 github.com 地址、App 不被导航走」。原生那一跳依赖 Capacitor 的 `Bridge.launchIntent()`（非本站导航一律 `ACTION_VIEW`），沙箱没有安卓设备，没在真机上确认过 GitHub App 是否接住 App Links；系统里没装 GitHub App 时会落回默认浏览器，这一点由系统行为兜底。更早遗留：安卓上的 CapacitorHttp 通道只确认了插件在 `Bridge.registerAllPlugins()` 里无条件注册、`request()` 不读 enabled，PROPFIND 与 MKCOL 没在真机上跑过；真机首测请优先看「测试连接」这一步。
+**没验到的**：v1.4.2 的 star 名单只在 Chromium 里用 mock 数据翻过 3 页。真机上要看两件事：① 一屏 40 个头像（`avatars.githubusercontent.com` 在多源回退里逐个试）首次打开会不会白一片；② 名单底部「再加载」在小窗里是否还在可点范围内。上游对比用的是 compare API，**私有上游**（fork 了别人的私有仓库）在令牌只有 `public_repo` 时会 404，界面降级成「无法与上游比较」—— 这是有意的降级，不是漏判，但真机上值得确认一次文案是否误导。另外 `parent` 是否随列表接口返回取决于 GitHub，若某次没带，「Fork 自」这一行就不出现（打开详情时按名字补拉一次的逻辑只在 App 侧按 full_name 打开上游时生效，详情首屏不做二次请求）。v1.4.1 的日历格子只在 Chromium（headful、390×844）里点过与按过方向键。真机上有两点要确认：① 单格触控面积约 20px（300px 宽的图 / 13 列），手指点相邻两天的边界格会不会点错；② 安卓 WebView 里 SVG `<rect>` 点击后能否拿到焦点（方向键在手机上不常用，但外接键盘/读屏用户依赖它）。明细贴在格子下方，选中后 `scrollIntoView({ block: 'nearest' })` 会把它带进视口（已经在视口内就不动）；用的是 `behavior: 'auto'` 而不是平滑滚动 —— 用户关了动效时不该还有东西在动。真机上要感受的是手感：连着点相邻格子时页面会不会小幅抽动，以及明细本身较高（仓库多）时 `nearest` 只露出顶部够不够。v1.4.0 的小窗兼容只在 Chromium 里改 viewport 模拟（390×844 之外的五个尺寸），**没在真机的自由窗口 / 分屏里跑过**。三个地方得真机确认：① 小窗里 `--inset-top` 还会不会保持全屏时的值（`WindowInsetsCompat` 监听在，但 freeform 下状态栏 insets 可能不变，顶部会多留一截）；② 键盘在小窗里（窗口高 400 + 键盘 250）时 `--kb` 与 92vh 的叠加会不会把弹层压得只剩一条；③ 分屏拖分隔条连续改变高度时，媒体查询在 520 边界来回跳会不会闪。上一批遗留：v1.3.9 的动效只在 Chromium（Linux、390×844、headful）里量过「动画名 / delay / 落定后 transform」。安卓 WebView 上的实际帧率没测 —— 低端机上「30 行同时入场」是否掉帧、玻璃底栏 + 弹层 transform 同时跑会不会卡，得真机看；系统「减少动态效果」在安卓上的映射依赖 WebView 对 `prefers-reduced-motion` 的支持（Chromium 内核支持，但部分定制 ROM 的开关未必透传）。更早遗留：v1.3.8 的「在 GitHub App 中打开」只在浏览器里验到「点开的是对的 github.com 地址、App 不被导航走」。原生那一跳依赖 Capacitor 的 `Bridge.launchIntent()`（非本站导航一律 `ACTION_VIEW`），沙箱没有安卓设备，没在真机上确认过 GitHub App 是否接住 App Links；系统里没装 GitHub App 时会落回默认浏览器，这一点由系统行为兜底。更早遗留：安卓上的 CapacitorHttp 通道只确认了插件在 `Bridge.registerAllPlugins()` 里无条件注册、`request()` 不读 enabled，PROPFIND 与 MKCOL 没在真机上跑过；真机首测请优先看「测试连接」这一步。
 **返回现场只保「看什么」，不保「看到哪」**：热门搜索退回来会停在第 1 页（重新搜一次，结果来自缓存），列表与 Issue 的滚动位置还没恢复；通知页的「只看未读」、个人页的仓库排序仍在重挂载时复位。这几处是同一类（路由层卸载），要补就照 `useKeptState` 的写法加键。
 v1.3.4 的键盘让位与桌面壳、v1.3.3 的融球（29/29）、v1.3.2 的个人页翻译（13/13）、v1.3.1 的现场恢复（8/8）在各自批次验过。
 桌面 exe 由 CI 的 `windows-latest` 打（Linux 上要 wine 改 exe 资源，本地也跑通了一次，产物 `release/ghx-1.3.4-win-x64.exe` 86 MB，`file` 认成 NSIS 自解压、内层 `win-unpacked/ghx.exe` 是 PE32+）。
@@ -217,7 +218,7 @@ v1.3.3 的融球（29/29）、v1.3.2 的个人页翻译（13/13）、v1.3.1 的�
 
 - 补丁位 +1；满 10 进次版本（`0.9.9 → 1.0.0`）。
 - 版本号**只在 `package.json` 维护**，`scripts/sync-version.mjs` 同步到 gradle：`versionName` = 字面版本，`versionCode` = `major*10000 + minor*100 + patch`（1.2.0 → `10200`）。
-- 当前：`versionName 1.4.1` / `versionCode 10401`（**已发预发布**，CI run `46537279657`，build 与 desktop 两个 job 均 success，APK 20.4 MB / exe 85.5 MB）。上一版 v1.3.9（run `46379598384`）。
+- 当前：`versionName 1.4.2` / `versionCode 10402`（未提交、未发）。上一版 v1.4.1 已发预发布（CI run `46537279657`，APK 20.4 MB / exe 85.5 MB）。
 
 ```bash
 node scripts/bump-version.mjs 1.2.0    # 传「当前」版本，产出 1.2.1
@@ -261,7 +262,7 @@ tag 触发时版本取 tag 名，所以 **tag 必须与 `package.json` 一致**�
 - 有 → 不勾 Pre-release，并占用 `/releases/latest`（用户端会弹更新）。
 - 没有 → 预发布，`latest` 不动，静默更新。
 
-日常改动发预发布；用户确认过的版本才发正式版。当前 `latest` = **v1.3.1**（正式版）；v1.3.2 ～ v1.4.1 均为预发布（v1.4.0 的内容随 v1.4.1 一起发出，没有单独的 v1.4.0 Release）。
+日常改动发预发布；用户确认过的版本才发正式版。当前 `latest` = **v1.3.1**（正式版）；v1.3.2 ～ v1.4.1 均为预发布（v1.4.0 的内容随 v1.4.1 一起发出，没有单独的 v1.4.0 Release）；v1.4.2 待发。
 
 CI 第 18 步 `Verify signature` 硬校验指纹，签错直接失败——这是防止「包能装但覆盖不了」的最后一道闸。
 
