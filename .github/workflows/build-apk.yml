@@ -172,6 +172,11 @@ jobs:
             NOTES="$(git log --no-merges --pretty='%s%n%n%b' "$RANGE")"
           fi
 
+          # `<!-- release: stable -->` 是给下面 Decide release channel 用的控制行。
+          # 它渲染时不可见，但会原样留在 Release 的 API body 里（v1.5.0 就是发完
+          # 再手动 PATCH 清掉的）。正文在这儿就剔掉，channel 那步单独读 tag 注解，不受影响。
+          NOTES="$(printf '%s\n' "$NOTES" | grep -v '^<!-- release: stable -->$' || true)"
+
           # 安装段写成 Markdown 直链而不是纯文本文件名：
           # 手机上看 Release 时，正文里的文件名不会跳转，底部的 Assets 还要再点开一层，
           # 用户找不到「电脑版」就是这么来的（v1.4.1 报过一次）。链接放正文，点一下就下。
