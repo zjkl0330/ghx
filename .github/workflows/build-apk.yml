@@ -172,12 +172,19 @@ jobs:
             NOTES="$(git log --no-merges --pretty='%s%n%n%b' "$RANGE")"
           fi
 
+          # 安装段写成 Markdown 直链而不是纯文本文件名：
+          # 手机上看 Release 时，正文里的文件名不会跳转，底部的 Assets 还要再点开一层，
+          # 用户找不到「电脑版」就是这么来的（v1.4.1 报过一次）。链接放正文，点一下就下。
+          VER="${TAG#v}"
+          DL="https://github.com/${{ github.repository }}/releases/download/${TAG}"
           {
             echo "body<<GHX_EOF"
             echo "$NOTES"
             echo ""
-            echo "安装包：ghx-${TAG#v}-debug.apk（覆盖安装，本地令牌与审计日志不丢）"
-            echo "桌面版：ghx-${TAG#v}-win-x64.exe（免安装，Windows 10/11 64 位）"
+            echo "**下载**"
+            echo ""
+            echo "- 安卓：[ghx-${VER}-debug.apk](${DL}/ghx-${VER}-debug.apk)　覆盖安装，本地令牌与审计日志不丢"
+            echo "- Windows：[ghx-${VER}-win-x64.exe](${DL}/ghx-${VER}-win-x64.exe)　免安装，双击即用"
             if [ -n "$PREV" ]; then
               echo ""
               echo "**Full Changelog**: https://github.com/${{ github.repository }}/compare/${PREV}...${TAG}"

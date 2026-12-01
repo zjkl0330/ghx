@@ -271,7 +271,9 @@ tag 注解的 subject + body。CI 会追加安装包（APK + 桌面 exe）文件
 
 **注解里不要用行首 `#`**：`git tag -F` 会把 `#` 开头的行当注释删掉，`## 有电脑版了` 这种小标题会整行消失（v1.3.4 踩过一次，Release 只能事后 PATCH 补）。要分段就用 `**加粗**`，或者用空行分段。
 
-**注解里也不要自己写「安装包是哪个文件」**：CI 会自动在正文尾部追加 `安装包：ghx-X.Y.Z-debug.apk` / `桌面版：ghx-X.Y.Z-win-x64.exe` 与 `Full Changelog` 链接。v1.3.9 的注解里手写了一遍、还写错成 `ghx-1.3.9.apk`（实际资产是 `-debug.apk`），结果 Release 里出现两段互相矛盾的安装说明，只能 PATCH 修。文件名由 CI 生成，别手打。
+**注解里也不要自己写「安装包是哪个文件」**：CI 会自动在正文尾部追加 `**下载**` 段，两个产物都写成 Markdown 直链（`releases/download/<tag>/<file>`），后面再接 `Full Changelog`。v1.3.9 的注解里手写了一遍、还写错成 `ghx-1.3.9.apk`（实际资产是 `-debug.apk`），结果 Release 里出现两段互相矛盾的安装说明。
+
+**链接必须写在正文里，不能只靠底部 Assets**：v1.4.1 发完用户问「电脑版安装包在哪」—— 手机上 Release 页面正文里只有纯文本文件名（不可点），真正的资产在页面底部还要再点开一层，等于没给入口。现在 CI 直接生成带链接的 `**下载**` 段（`.github/workflows/build-apk.yml` 的 notes 步骤），点一下就下。
 
 ---
 
