@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  COMPARE_COMMIT_CAP,
+  COMPARE_FILE_CAP,
   asPullFiles,
   commitSubject,
   compareStats,
   compareSummary,
+  compareTruncation,
   swapCompare,
 } from '../compare'
 import type { CompareResult } from '../types'
@@ -109,5 +112,46 @@ describe('commitSubject', () => {
 
   it('空信息给一句人话，不留空白行', () => {
     expect(commitSubject('   ')).toBe('（没有提交信息）')
+  })
+})
+
+describe('compareTruncation：截断提示', () => {
+  const file = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      filename: `f${i}.ts`,
+      status: 'modified' as const,
+      additions: 1,
+      deletions: 0,
+      changes: 1,
+    }))
+  const commit = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      sha: `s${i}`,
+      commit: { message: `c${i}`, author: null },
+    }))
+
+  it('文件正好到 300 个才算截断，299 不算', () => {
+    expect(compareTruncation({ ...base(), files: file(COMPARE_FILE_CAP) }).files).toBe(true)
+    expect(compareTruncation({ ...base(), files: file(COMPARE_FILE_CAP - 1) }).files).toBe(false)
+  })
+
+  it('total_commits 大于实到数才提示提交被截断', () => {
+    const r = { ...base(), total_commits: 400, commits: commit(COMPARE_COMMIT_CAP) }
+    expect(compareTruncation(r).commits).toBe(true)
+  })
+
+  it('总数与实到一致时不提示，哪怕正好 250 个', () => {
+    const r = { ...base(), total_commits: 250, commits: commit(250) }
+    expect(compareTruncation(r).commits).toBe(false)
+  })
+
+  it('没有 commits 字段时不误报', () => {
+    const { commits: _omit, ...rest } = base()
+    expect(compareTruncation({ ...rest, total_commits: 3 }).commits).toBe(false)
+  })
+
+  it('没有差异时两项都不提示', () => {
+    const r = { ...base(), status: 'identical' as const, total_commits: 0, files: [] }
+    expect(compareTruncation(r)).toEqual({ files: false, commits: false })
   })
 })

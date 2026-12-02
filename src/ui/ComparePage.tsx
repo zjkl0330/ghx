@@ -1,6 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { GitHubError, type GitHubClient } from '../lib/api'
-import { asPullFiles, commitSubject, compareStats, compareSummary } from '../lib/compare'
+import {
+  COMPARE_COMMIT_CAP,
+  COMPARE_FILE_CAP,
+  asPullFiles,
+  commitSubject,
+  compareStats,
+  compareSummary,
+  compareTruncation,
+} from '../lib/compare'
 import { relTime } from '../lib/format'
 import { shortSha } from '../lib/refs'
 import type { CompareResult } from '../lib/types'
@@ -32,18 +40,28 @@ export function ComparePage(p: {
   const [data, setData] = useState<CompareResult | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  /**
+   * 请求序号。交换方向时 base / head 一变就会重发，两个请求的耗时不一样，
+   * 先发的慢请求回来会盖掉新方向的结果 —— 屏幕上就成了「A…B 的标题 + B…A 的内容」。
+   */
+  const seq = useRef(0)
 
   const load = useCallback(async () => {
+    const mine = ++seq.current
     if (!p.client) {
       setLoading(false)
       return
     }
     setLoading(true)
     setError(null)
+    // 旧结果必须当场清掉：换方向后如果留着，新标题下面挂的是上一个方向的提交与 diff
+    setData(null)
     try {
       const { data: d } = await p.client.compareRefs(p.owner, p.repo, p.base, p.head)
+      if (mine !== seq.current) return
       setData(d ?? null)
     } catch (err) {
+      if (mine !== seq.current) return
       const status = err instanceof GitHubError ? err.status : 0
       setError(
         status === 404
@@ -51,7 +69,8 @@ export function ComparePage(p: {
           : (err as Error).message,
       )
     } finally {
-      setLoading(false)
+      // 被新请求取代时不要放开 loading：那个请求还在跑
+      if (mine === seq.current) setLoading(false)
     }
   }, [p.client, p.owner, p.repo, p.base, p.head])
 
@@ -62,6 +81,7 @@ export function ComparePage(p: {
   const stats = data ? compareStats(data) : null
   const files = useMemo(() => asPullFiles(data?.files), [data])
   const commits = data?.commits ?? []
+  const cut = data ? compareTruncation(data) : { files: false, commits: false }
 
   return (
     <>
@@ -95,7 +115,9 @@ export function ComparePage(p: {
               <span className={`pill${stats.ahead > 0 ? ' pill-open' : ''}`}>领先 {stats.ahead}</span>
               <span className="pill">落后 {stats.behind}</span>
               <span className="pill">{stats.commits} 个提交</span>
-              <span className="pill">{stats.files} 个文件</span>
+              <span className="pill">
+                {cut.files ? `≥${COMPARE_FILE_CAP}` : stats.files} 个文件
+              </span>
             </div>
 
             <div className="hint" style={{ padding: '8px 16px 0' }}>
@@ -106,8 +128,17 @@ export function ComparePage(p: {
               <>
                 <div className="list-head">
                   <b>提交</b>
-                  <span className="muted">{commits.length}</span>
+                  <span className="muted">
+                    {cut.commits ? `${commits.length} / 共 ${stats.commits}` : commits.length}
+                  </span>
                 </div>
+                {/* 提示必须放在列表开头：250 条之后没人滚得到 */}
+                {cut.commits && (
+                  <div className="hint" style={{ padding: '6px 16px 0' }}>
+                    GitHub 一次最多返回 {COMPARE_COMMIT_CAP} 个提交，这里按时间倒序列出最近
+                    {commits.length} 个；更早的提交要点进文件改动或网页看。
+                  </div>
+                )}
                 <div className="rows">
                   {commits.map((c) => (
                     <div
@@ -141,8 +172,16 @@ export function ComparePage(p: {
               <>
                 <div className="list-head">
                   <b>文件改动</b>
-                  <span className="muted">{files.length}</span>
+                  <span className="muted">
+                    {cut.files ? `${files.length} / 上限` : files.length}
+                  </span>
                 </div>
+                {cut.files && (
+                  <div className="hint" style={{ padding: '6px 16px 0' }}>
+                    GitHub 单次最多返回 {COMPARE_FILE_CAP} 个文件，这一页只能看到前
+                    {files.length} 个，剩下的不在响应里。
+                  </div>
+                )}
                 <DiffView files={files} />
               </>
             )}

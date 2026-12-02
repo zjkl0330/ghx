@@ -43,6 +43,33 @@ export interface CompareStats {
   files: number
 }
 
+/**
+ * GitHub compare 接口的硬上限。超过就悄悄截断，响应里不给「还有多少没返回」——
+ * 不提示的话，用户会以为「这个分支只改了 300 个文件」。
+ */
+export const COMPARE_FILE_CAP = 300
+export const COMPARE_COMMIT_CAP = 250
+
+export interface CompareTruncation {
+  /** 文件数已经顶到上限：真实数量只会更多，这一页拿不到 */
+  files: boolean
+  /** total_commits 大于实到的提交数：列表被截断 */
+  commits: boolean
+}
+
+export function compareTruncation(r: CompareResult): CompareTruncation {
+  const got = r.commits?.length ?? 0
+  return {
+    files: (r.files?.length ?? 0) >= COMPARE_FILE_CAP,
+    /*
+     * 用 total 与实到数量比，而不是跟 250 比：total 正好 250 时既可能是截断
+     * 也可能就是全部，按「没截断」处理 —— 少说一句比说错一句强。
+     */
+    commits: got > 0 && (r.total_commits ?? 0) > got,
+  }
+}
+
+
 export function compareStats(r: CompareResult): CompareStats {
   // total_commits 在 identical 时是 0；commits 数组可能被 GitHub 截断到 250
   return {
