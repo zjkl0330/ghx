@@ -27,6 +27,16 @@
 
         </activity>
 
+        <!--
+          手表形态（Wear OS 3 / 安卓 11 起）复用同一个 APK：
+          页面按 <html data-form> 展开手表布局，圆/方屏由 WatchBridge 判定。
+          required=false —— 这条声明只是告诉商店与系统「也支持手表」，
+          手机照样安装，不会被过滤掉。
+        -->
+        <meta-data
+            android:name="com.google.android.wearable.standalone"
+            android:value="true" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -58,6 +68,14 @@
     </application>
 
     <!-- Permissions -->
+
+    <!--
+      手表支持声明。required=false 是必须的：写 true 会让手机（包括平板）无法安装。
+      真正的形态判定在 WatchBridge，不依赖这条声明。
+    -->
+    <uses-feature
+        android:name="android.hardware.type.watch"
+        android:required="false" />
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!--

@@ -8003,3 +8003,645 @@ html[data-safe='1'] .backtotop {
     padding: 8px 14px;
   }
 }
+
+/* ─────────────────── 手表（Wear OS / 安卓 11+） ─────────────────── */
+
+/*
+ * 形态判定见 src/lib/watch.ts 与 index.html 的内联脚本：
+ * 方形小屏（≤340×400 CSS px）先打 data-form="watch"，原生 WatchBridge 再改成
+ * watch-round / watch-square。样式只用属性做前缀，**不加媒体查询** ——
+ * 媒体查询在系统字体放大后会失效，而属性是原生和首屏脚本共同维护的事实。
+ *
+ * 这里不重写组件，只做三件事：
+ * 1. 把手机上的 16px 边距换成 --watch-side（圆屏按屏宽 13vw 内缩，避开圆角）；
+ * 2. 把底栏从「悬浮玻璃胶囊」压成「一排图标」，并整体抬高，别被表盘下缘切掉；
+ * 3. 关掉毛玻璃、投影、氛围光与入场动画 —— 手表的 GPU 和电量都撑不住。
+ *
+ * 弹层在手表上没有「底部抽屉」的意义：屏幕就那么大，留一圈遮罩只会让内容更小，
+ * 所以一律全屏，圆角与把手都去掉。
+ */
+
+html[data-form^='watch'] {
+  --watch-side: 10px;
+  --watch-top: 6px;
+  --watch-bottom: 8px;
+  /* 内容列不再限宽：屏本来就窄，再收一档就没法读了 */
+  --content-max: 100%;
+  --radius: 8px;
+  --tabbar-h: 34px;
+  --tabbar-radius: 17px;
+  --tabbar-gap: 0px;
+  --tabbar-inset: 0px;
+  --glass-filter: none;
+  --glass-blur: 0px;
+  --shadow: transparent;
+}
+
+/* 圆屏：水平内缩 13vw（454px 表 → 约 30px），顶部 9vh、底部 12vh 让开表盘弧线 */
+html[data-form='watch-round'] {
+  --watch-side: 13vw;
+  --watch-top: 6.5vh;
+  --watch-bottom: 12vh;
+}
+
+/* 玻璃底栏背后的压暗/模糊层在手表上没有意义，留着只是多一层合成 */
+html[data-form^='watch'] .glass-backdrop,
+html[data-form^='watch'] .tabbar::before {
+  display: none;
+}
+
+/* 底栏：一排小图标，居中，整体抬高到表盘安全区内 */
+html[data-form^='watch'] .tabbar {
+  bottom: calc(var(--watch-bottom) + var(--safe-bottom));
+  height: var(--tabbar-h);
+  padding: 2px;
+  gap: 0;
+  border-radius: var(--tabbar-radius);
+  box-shadow: inset 0 1px 0 var(--glass-sheen);
+  background: var(--surface-2);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* 圆屏还要横向内缩，否则胶囊两端落在弧线外 */
+html[data-form='watch-round'] .tabbar {
+  left: var(--watch-side);
+  right: var(--watch-side);
+  width: auto;
+}
+
+html[data-form^='watch'] .tabbar button {
+  gap: 0;
+  border-radius: calc(var(--tabbar-radius) - 3px);
+}
+
+/* 文字在 34px 高的胶囊里会被压成一条灰线，只留图标 */
+html[data-form^='watch'] .tabbar .tab-label {
+  display: none;
+}
+
+html[data-form^='watch'] .tabbar button svg {
+  width: 17px;
+  height: 17px;
+}
+
+/* 页面末尾让位：底栏是 fixed，滚到底时最后一行不能被它压住 */
+html[data-form^='watch'] .app.with-tabs > .page {
+  padding-bottom: calc(var(--tabbar-h) + var(--watch-bottom) + 12px + var(--safe-bottom));
+}
+
+/* ── 顶栏 ──
+ * 227px 宽的表盘放不下「头像 + 账号名 + 四个图标」。不隐藏任何一个功能按钮
+ * （手表上也需要新建仓库、刷新、批量），改成整行横向滑动：图标固定 28px、不收缩，
+ * 账号名也不再 ellipsis 到看不见，滑一下就能看到后面的按钮。
+ */
+html[data-form^='watch'] .topbar {
+  gap: 5px;
+  padding: var(--watch-top) var(--watch-side) 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  /* 右缘渐隐：图标排到边界时给一个「还能往左滑」的暗示，省掉滚动条 */
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 16px), transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 16px), transparent 100%);
+  /* 渐隐会裁掉最后一个图标的右半边，往里收 4px 补回来 */
+  padding-right: calc(var(--watch-side) + 4px);
+}
+
+html[data-form^='watch'] .topbar::-webkit-scrollbar {
+  display: none;
+}
+
+html[data-form^='watch'] .topbar > * {
+  flex: none;
+}
+
+html[data-form^='watch'] .topbar .spacer {
+  display: none;
+}
+
+html[data-form^='watch'] .topbar .icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+}
+
+html[data-form^='watch'] .topbar .icon-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+html[data-form^='watch'] .avatar,
+html[data-form^='watch'] .avatar-btn {
+  width: 26px;
+  height: 26px;
+  font-size: 11px;
+}
+
+html[data-form^='watch'] .who-name {
+  font-size: 11.5px;
+  max-width: 84px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html[data-form^='watch'] .who-meta,
+html[data-form^='watch'] .who-swap {
+  display: none;
+}
+
+html[data-form^='watch'] .page-title {
+  font-size: 13.5px;
+  letter-spacing: 0;
+}
+
+html[data-form^='watch'] .page-sub {
+  font-size: 9.5px;
+  margin-top: 1px;
+}
+
+/* ── 搜索与筛选 ── */
+html[data-form^='watch'] .search {
+  margin: 2px var(--watch-side) 0;
+  height: 26px;
+  gap: 5px;
+  padding: 0 8px;
+  border-radius: 8px;
+}
+
+html[data-form^='watch'] .search input {
+  font-size: 11.5px;
+}
+
+html[data-form^='watch'] .segrow {
+  margin: 4px var(--watch-side) 0;
+  gap: 4px;
+}
+
+/*
+ * seg 默认 min-width:auto，内容（「全部 3 公开 2 私有 1」）撑住不肯缩，
+ * 右边的排序按钮就被顶出视口 6px。给它一个可收缩的下限，排序按钮不收缩。
+ */
+html[data-form^='watch'] .segrow .seg {
+  min-width: 0;
+}
+
+html[data-form^='watch'] .sortbtn {
+  flex: none;
+}
+
+/* 高度统一在这里；字号与左右内边距见下方热门页那段（两处都命中同一元素） */
+html[data-form^='watch'] .seg button {
+  height: 24px;
+  padding: 2px 0;
+  border-radius: 5px;
+}
+
+html[data-form^='watch'] .seg-n {
+  font-size: 9px;
+}
+
+html[data-form^='watch'] .sortbtn {
+  height: 24px;
+  padding: 0 7px;
+  font-size: 10px;
+  gap: 3px;
+  border-radius: 7px;
+}
+
+/*
+ * 热门页在手表上要竖着摆五层：标题 / 搜索 / 排序 / 时间 / 语言。
+ * 不压缩的话实测 227px 屏只剩 73px 给榜单，一条都看不到 ——
+ * 这里把两个 seg 的内联 margin 和 chips 的内联 padding 一起压掉（所以带 !important）。
+ */
+html[data-form^='watch'] .seg {
+  margin: 4px var(--watch-side) 0 !important;
+  padding: 1px;
+  border-radius: 7px;
+}
+
+html[data-form^='watch'] .seg button {
+  font-size: 9.5px;
+}
+
+html[data-form^='watch'] .chips {
+  padding: 4px var(--watch-side) 0 !important;
+  gap: 5px;
+}
+
+/* ── 列表 ──
+ * 行高按内容走：手表一屏只放得下两三行，靠 padding 挤不出信息量，
+ * 靠的是标题 12px / 副标题 10.5px 仍能读清。
+ */
+html[data-form^='watch'] .row {
+  gap: 6px;
+  padding: 6px var(--watch-side);
+  align-items: center;
+}
+
+/*
+ * 描述在手表上一律不显示。
+ * 227px 宽、12px 字号下，一句 20 字的简介要占三行；一行仓库 99px 高，
+ * 一屏连一条都放不下。名字 + 语言 + 星数 + 时间留下的信息量足够决定「点不点」。
+ */
+html[data-form^='watch'] .row-desc {
+  display: none;
+}
+
+html[data-form^='watch'] .row-name {
+  font-size: 12px;
+}
+
+html[data-form^='watch'] .row-meta {
+  font-size: 9px;
+  line-height: 1.4;
+  gap: 5px;
+  margin-top: 4px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+html[data-form^='watch'] .row-meta > span {
+  flex: none;
+}
+
+html[data-form^='watch'] .row-ic svg,
+html[data-form^='watch'] .row-l1 svg {
+  width: 12px;
+  height: 12px;
+}
+
+html[data-form^='watch'] .list-head {
+  padding: 6px var(--watch-side) 2px;
+}
+
+html[data-form^='watch'] .list-head b {
+  font-size: 11px;
+}
+
+/* ── 通用控件 ── */
+html[data-form^='watch'] .btn {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 11px;
+  border-radius: 8px;
+}
+
+html[data-form^='watch'] .btn.tiny {
+  height: 25px;
+  padding: 0 7px;
+  font-size: 10px;
+}
+
+html[data-form^='watch'] .btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+html[data-form^='watch'] .icon-btn {
+  width: 30px;
+  height: 30px;
+}
+
+html[data-form^='watch'] .pin-btn {
+  width: 20px;
+  height: 20px;
+}
+
+html[data-form^='watch'] .pin-btn svg {
+  width: 11px;
+  height: 11px;
+}
+
+html[data-form^='watch'] .chip {
+  padding: 3px 7px;
+  font-size: 9.5px;
+  gap: 3px;
+}
+
+html[data-form^='watch'] .pill {
+  font-size: 9px;
+  padding: 1px 5px;
+}
+
+html[data-form^='watch'] .hint {
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+
+html[data-form^='watch'] .empty {
+  padding: 18px 10px;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+html[data-form^='watch'] .empty b {
+  font-size: 12.5px;
+}
+
+html[data-form^='watch'] .section-title,
+html[data-form^='watch'] .group-title {
+  font-size: 10.5px;
+  padding-left: var(--watch-side);
+  padding-right: var(--watch-side);
+}
+
+/* 带左右 16px 外边距的横幅类：内联样式写在 JSX 里，只能 !important 盖 */
+html[data-form^='watch'] .warnbox,
+html[data-form^='watch'] .updatebar,
+html[data-form^='watch'] .dlbar,
+html[data-form^='watch'] .snapbar {
+  margin-left: var(--watch-side) !important;
+  margin-right: var(--watch-side) !important;
+}
+
+html[data-form^='watch'] .updatebar,
+html[data-form^='watch'] .dlbar {
+  padding: 6px 8px;
+  gap: 6px;
+  font-size: 10.5px;
+}
+
+html[data-form^='watch'] .warnbox {
+  padding: 6px 8px;
+  font-size: 10px;
+  gap: 5px;
+}
+
+html[data-form^='watch'] .snapbar {
+  padding: 4px 8px;
+  font-size: 9.5px;
+}
+
+/* ── 详情 / 代码 / diff ──
+ * diff 与代码一律横向滚动，绝不折行：折行之后一行变四行，手表上完全没法对齐看。
+ */
+html[data-form^='watch'] .filebar {
+  padding: 5px var(--watch-side) 4px;
+  font-size: 9.5px;
+  gap: 5px;
+}
+
+html[data-form^='watch'] .detail-pills {
+  justify-content: flex-start;
+  gap: 3px;
+}
+
+html[data-form^='watch'] .diff,
+html[data-form^='watch'] .codebox,
+html[data-form^='watch'] .md-table-wrap {
+  max-height: none;
+  border-radius: 6px;
+}
+
+html[data-form^='watch'] .diff-row,
+html[data-form^='watch'] .code-line {
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+
+html[data-form^='watch'] .md-body {
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+html[data-form^='watch'] .md-body h1 {
+  font-size: 15px;
+}
+
+html[data-form^='watch'] .md-body h2 {
+  font-size: 13.5px;
+}
+
+html[data-form^='watch'] .md-body h3 {
+  font-size: 12.5px;
+}
+
+html[data-form^='watch'] .md-body pre {
+  font-size: 9.5px;
+  padding: 6px;
+}
+
+/* 看板的三列数字在 227px 里会挤成两行，改成单列 */
+html[data-form^='watch'] .stat-row,
+html[data-form^='watch'] .statgrid,
+html[data-form^='watch'] .dash-grid {
+  grid-template-columns: 1fr !important;
+  flex-direction: column;
+}
+
+/*
+ * 仓库主页：九个动作按钮在手机上是 3×3 换行，手表上直接把整屏吃满
+ * （实测 227px 下页签栏和文件列表全在屏幕外）。
+ * 改回单行横向滚动 —— 手机端当初因为「最后两个躺在屏幕外」改成换行，
+ * 手表上没得选：宁可要一条能滑的工具条，也不能要三行铺满屏。
+ * 右缘渐隐沿用顶栏那套，暗示还能滑。
+ */
+html[data-form^='watch'] .repohead {
+  padding: 6px var(--watch-side) 2px;
+}
+
+html[data-form^='watch'] .repodesc {
+  font-size: 10.5px;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+html[data-form^='watch'] .repometa {
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 9.5px;
+}
+
+html[data-form^='watch'] .chipwrap {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding: 6px 0 2px;
+  gap: 5px;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 14px), transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 14px), transparent 100%);
+}
+
+html[data-form^='watch'] .chipwrap::-webkit-scrollbar {
+  display: none;
+}
+
+/* ── 详情 ──
+ * 四列统计在 227px 里每格只有 40px，「Python」被截成「Pythc」、「4 天前」只剩「4 …」。
+ * 改成 2×2，每格 80px，语言名和相对时间都能完整显示。
+ */
+html[data-form^='watch'] .det-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 8px 0 10px;
+  border-radius: 7px;
+}
+
+html[data-form^='watch'] .det-stats > div {
+  padding: 6px 3px;
+}
+
+html[data-form^='watch'] .det-stats b {
+  font-size: 11.5px;
+}
+
+html[data-form^='watch'] .det-stats i {
+  font-size: 9px;
+  margin-top: 2px;
+}
+
+html[data-form^='watch'] .sheet-sub {
+  font-size: 9.5px;
+  line-height: 1.45;
+}
+
+html[data-form^='watch'] .det-desc {
+  margin-top: 7px;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+/* 隐藏滚动条：WebView 的滚动条常驻 15px，占掉表盘 6.6% 的宽度 */
+html[data-form^='watch'] .page::-webkit-scrollbar,
+html[data-form^='watch'] .sheet::-webkit-scrollbar,
+html[data-form^='watch'] .pick-list::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+html[data-form^='watch'] {
+  scrollbar-width: none;
+}
+
+/* ── 弹层：全屏 ── */
+html[data-form^='watch'] .mask {
+  background: transparent;
+}
+
+html[data-form^='watch'] .sheet {
+  inset: 0;
+  max-width: 100%;
+  max-height: none;
+  height: 100%;
+  /*
+   * 全屏之后 bottom: var(--kb) 那条「抬到键盘上方」就失效了（inset 0 把它盖掉），
+   * 所以键盘高度改从底部内边距里扣 —— 手表上输入令牌、搜仓库都要弹键盘，
+   * 不扣的话最后一行输入框正好压在键盘底下。
+   */
+  padding: var(--watch-top) var(--watch-side)
+    calc(var(--watch-bottom) + 6px + var(--safe-bottom) + var(--kb, 0px));
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow-y: auto;
+}
+
+/* 下拉把手在全屏弹层里是多余的，还占 17px 高度 */
+html[data-form^='watch'] .grab {
+  display: none;
+}
+
+html[data-form^='watch'] .sheet h3 {
+  font-size: 13.5px;
+}
+
+html[data-form^='watch'] .sheet-sub {
+  font-size: 10px;
+}
+
+/* 列表类弹层在 JSX 里写死 52vh，全屏后这个上限只剩 118px，必须放开 */
+html[data-form^='watch'] .pick-list {
+  max-height: none !important;
+}
+
+html[data-form^='watch'] .pick-row {
+  padding: 8px 2px;
+  gap: 8px;
+}
+
+html[data-form^='watch'] .pick-name {
+  font-size: 12px;
+}
+
+html[data-form^='watch'] .pick-sub {
+  font-size: 9.5px;
+}
+
+html[data-form^='watch'] .field {
+  margin-top: 9px;
+}
+
+html[data-form^='watch'] .field label {
+  font-size: 10px;
+  margin-bottom: 3px;
+}
+
+html[data-form^='watch'] .field input,
+html[data-form^='watch'] .input,
+html[data-form^='watch'] .textarea {
+  height: 30px;
+  font-size: 11.5px;
+  padding: 0 8px;
+}
+
+html[data-form^='watch'] .textarea {
+  height: auto;
+  min-height: 64px;
+  padding: 6px 8px;
+}
+
+/* ── 浮层位置 ── */
+html[data-form^='watch'] .actionbar {
+  bottom: calc(var(--tabbar-h) + var(--watch-bottom) + 8px + var(--safe-bottom));
+  padding: 7px var(--watch-side);
+  gap: 6px;
+}
+
+html[data-form^='watch'] .toast {
+  bottom: auto;
+  top: 34%;
+  max-width: calc(100% - var(--watch-side) * 2);
+  font-size: 11px;
+  padding: 6px 10px;
+}
+
+/* 设置页的「实时预览」卡片：一块玻璃 tabbar 的缩小样张，手表上花 130px 展示它毫无意义 */
+html[data-form^='watch'] .look-preview {
+  display: none;
+}
+
+/* 分段按钮里「跟随系统」四个字会折成两行，宁可小半号也不折 */
+html[data-form^='watch'] .seg button {
+  white-space: nowrap;
+}
+
+/* ── 性能：关掉动效与氛围光 ──
+ * 手表上 backdrop-filter 已经关了，剩下的入场动画（每行 0.22s）会让一屏两三行
+ * 也显得拖沓；同时动画期间的可合成层会多吃几 MB 显存。
+ */
+html[data-form^='watch'] .page,
+html[data-form^='watch'] .rows > .row,
+html[data-form^='watch'] .sheet,
+html[data-form^='watch'] .mask,
+html[data-form^='watch'] .toast,
+html[data-form^='watch'] .tabbar button.on svg {
+  animation: none !important;
+}
+
+html[data-form^='watch'] .row,
+html[data-form^='watch'] .btn,
+html[data-form^='watch'] .chip {
+  transition-duration: 0.01ms;
+}
+
+/* 氛围光是一层铺到 52% 高度的径向渐变，圆屏上连边界都看不见，只剩一片发灰 */
+html[data-form^='watch'][data-bg='glow'] .app {
+  background-image: none;
+}

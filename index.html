@@ -100,6 +100,24 @@
         animation: boot-slide 1.15s ease-in-out infinite;
       }
 
+      /* 手表：227px 的表盘装不下 184px 图标 + 字标 + 进度条，整体缩到一半 */
+      @media (max-width: 340px) and (max-height: 400px) {
+        .boot-mark {
+          width: 92px;
+          height: 92px;
+        }
+
+        .boot-word {
+          margin-top: 10px;
+          font-size: 13px;
+        }
+
+        .boot-bar {
+          margin-top: 12px;
+          width: 54px;
+        }
+      }
+
       /* 精简动效：不要缩放也不要滑动，直接静止。
          系统级的「减少动画」也一起尊重，用户没进 App 改设置之前就已经生效。 */
       @media (prefers-reduced-motion: reduce) {
@@ -205,6 +223,24 @@
             root.dataset.safe = '1'
             root.dataset.font = 'system'
             root.dataset.motion = 'calm'
+          }
+
+          /*
+           * 手表形态要先按视口猜一个，React 挂载前就定下来 ——
+           * 否则首帧会按手机布局渲染，再跳成手表布局，表盘上一眼就能看见。
+           *
+           * 这里只判「像不像手表」，圆屏 / 方屏的精确区分交给原生 WatchBridge
+           * （Configuration.isScreenRound），它会在页面加载后把 data-form 改成
+           * watch-round / watch-square。猜中的一律按方屏处理：方屏不需要额外的
+           * 圆内边距，猜错也只损失留白，不会把内容裁到圆角外面。
+           *
+           * 阈值必须与 src/lib/watch.ts 的 looksLikeWatch 一致（有单测守着）。
+           */
+          var vw = window.innerWidth || document.documentElement.clientWidth || 0
+          var vh = window.innerHeight || document.documentElement.clientHeight || 0
+          if (vw > 0 && vh > 0 && vw <= 340 && vh <= 400) {
+            var vratio = vw / vh
+            if (vratio >= 0.68 && vratio <= 1.45) root.dataset.form = 'watch'
           }
         } catch (e) {}
       })()

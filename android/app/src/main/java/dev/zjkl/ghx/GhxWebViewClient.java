@@ -66,4 +66,21 @@ final class GhxWebViewClient extends BridgeWebViewClient {
         // true = 已处理。返回 true 系统才不会杀进程。
         return true;
     }
+
+    /**
+     * 页面每次加载完补一次手表形态。
+     *
+     * index.html 的内联脚本只能按视口猜，猜出来是方屏；圆屏的内缩要靠
+     * Configuration.isScreenRound()。启动时那四次全在导航完成前，多半落在 about:blank 上，
+     * 这里才是页面真正可执行 JS 的第一个稳定时机。
+     */
+    @Override
+    public void onPageFinished(WebView view, String url) {
+        super.onPageFinished(view, url);
+        try {
+            WatchBridge.apply(view.getContext(), view, true);
+        } catch (Throwable ignored) {
+            // 形态没推上去只是圆屏多留一点边距，不该影响页面本身
+        }
+    }
 }

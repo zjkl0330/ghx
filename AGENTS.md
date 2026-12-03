@@ -27,14 +27,29 @@ npx vite preview --port 4173
 xvfb-run -a python3 scripts/verify-archived.py    # 换你想跑的那个
 ```
 
-打 APK（环境已就绪，不要重新装 SDK）：
+打 APK（沙箱环境重建过，路径以这一版为准）：
 
 ```bash
-cd android && JAVA_HOME=/opt/jdk-21.0.2 /opt/gradle-8.11.1/bin/gradle assembleDebug
-# 等价写法：JAVA_HOME=/root/.sdkman/candidates/java/21.0.13.1.2-amzn ./gradlew assembleDebug
+cd android && ANDROID_HOME=/opt/android-sdk \
+  JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./gradlew assembleDebug
 # 产物 android/app/build/outputs/apk/debug/app-debug.apk
 # 对齐/签名：/opt/android-sdk/build-tools/35.0.0/{zipalign,apksigner}
 ```
+
+环境缺失时（沙箱重置后常见）按这两步补，别去连 dl.google.com 的主站：
+
+```bash
+# 0. JDK 必须是 21：Capacitor 7 的 build.gradle 写死 `sourceCompatibility 21`，
+#    sdkman 里那个 20.fx-zulu 编译时会报 "invalid source release: 21"
+# 1. Gradle 8.11.1 分发包：wrapper 会跳 github.com 然后挂死
+curl -o ~/.gradle/wrapper/dists/gradle-8.11.1-all/*/gradle-8.11.1-all.zip \
+  https://mirrors.cloud.tencent.com/gradle/gradle-8.11.1-all.zip
+# 2. Android SDK：cmdline-tools + platform 35 + build-tools 35.0.0
+curl -o /tmp/cmdline-tools.zip https://mirrors.cloud.tencent.com/AndroidSDK/commandlinetools-linux-11076708_latest.zip
+```
+
+`/root/.gradle/init.gradle` 已指向阿里云 Maven 镜像（google / public）。不配的话
+配置阶段会卡在 maven.google.com 上九分钟不动 —— 这不是死锁，是在等超时。
 
 > 别用 `java -version` 猜 JAVA_HOME：默认 java 可能是 17 或别的，AGP 8.x 要 21。上面两条路径实测都能用。
 
@@ -378,7 +393,7 @@ user / notifications / search / profile / settings / tokens / audit
 
 ## 硬约束（违反就是返工）
 
-1. **只做 Android APK**，不做 Web 版，按 390×844 触摸尺寸设计。
+1. **只做 Android APK**，不做 Web 版。基准尺寸 390×844（手机），第二形态是手表（Wear OS，见「手表适配」一节）；两者共用同一个 APK。
 2. **不引入后端**、不做账号体系、不加遥测。凡需要 `client_secret` / webhook 接收 / FCM 的功能，一律标「需后端」不做。
 3. **禁止自动 git commit / push**。做完只报告改动与未提交状态，等用户发话。
 4. 破坏性操作（删仓库、公开转私有、批量改可见度、删分支）必须二次确认。
@@ -914,6 +929,38 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
 `docs/ai-plan.md`。一句话：**默认走本地执行器** —— AI 只输出封闭枚举里的「动作」，客户端校验 + 确认 + 用自己的令牌执行，令牌一步都不离开设备。破坏性动作（删仓库、改可见度、force push、合并 PR）压根不进枚举。
 
 用户提的「环境变量代理」在 Worker 上成立，但有两个前提：工具必须是**有语义的白名单**（不能是 `gh_api(method, path, body)` 万能代理，那等于把令牌整个交出去）；并且要接受「令牌从本机搬到 Cloudflare」这个安全模型的改变，所以只能默认关闭。
+
+## 手表适配（Wear OS / 安卓 11 起）
+
+同一个 APK 跑手机与手表，不拆模块、不拆 applicationId。手机布局一行没动，手表全部靠
+`html[data-form^='watch']` 前缀的覆盖层（theme.css 末尾）与原生注入的一个属性。
+
+**判定链（三处必须给同一个答案）**：
+
+| 位置 | 职责 |
+|---|---|
+| `index.html` 内联脚本 | React 挂载前按视口猜「像不像手表」（≤340×400 且宽高比 0.68–1.45），命中打 `data-form="watch"`，避免首帧按手机布局渲染 |
+| `src/lib/watch.ts` | `looksLikeWatch` / `watchFormOf` / `applyWatchForm`，阈值与内联脚本一字不差，有 11 条单测 |
+| `WatchBridge.java` | `UiModeManager` 判 WATCH、`Configuration.isScreenRound()` 判圆屏，注入 `watch-round` / `watch-square`；非手表设备推 `phone` 纠正误判 |
+
+原生注入点：`MainActivity.setupWindow` 四连推（300/900/2000/4000ms）、`onResume`、`GhxWebViewClient.onPageFinished`。
+页面导航会丢掉 `<html>` 上的属性，所以补推必须 `force`。
+
+**圆屏与方屏的差别只有一个变量**：`--watch-side`（圆屏 13vw，方屏 10px）。圆屏再额外抬高
+`--watch-top`（6.5vh）与 `--watch-bottom`（12vh），让内容落在表盘内接区域内。
+
+**手表上刻意做的取舍**（都是屏太小逼出来的，不是漏做）：
+
+| 取舍 | 原因 |
+|---|---|
+| 列表不显示仓库描述 | 227px 宽下一句简介占三行，一行 99px，一屏连一条都放不下 |
+| 顶栏、动作条可横向滑动 | 五个图标 + 完整账号名在 227px 里放不下；不隐藏功能，改成滑 |
+| 弹层一律全屏 | 底部抽屉在手表上留一圈遮罩只会让内容更小 |
+| 关掉毛玻璃、投影、氛围光、入场动画 | 手表 GPU 与电量撑不住，圆屏上也看不出玻璃边界 |
+| 详情统计 2×2 | 四列时每格 40px，「Python」被截成「Pythc」 |
+
+**验收**：`xvfb-run -a python3 scripts/verify-watch.py`（227 圆屏 / 320 方屏 / 390 手机对照，25 条）。
+真机未验，见「现在到哪一步了」。
 
 ## 跨平台（Windows 已落地 Electron，iOS 未开工）
 

@@ -219,6 +219,19 @@ public class MainActivity extends BridgeActivity {
         webView.postDelayed(guarded("insets.2000", () -> InsetsBridge.sync(this, true)), 2000);
         webView.postDelayed(guarded("insets.4000", () -> InsetsBridge.sync(this, true)), 4000);
 
+        /*
+         * 手表形态用同一套节奏补推。
+         *
+         * 页面里的 index.html 只能按视口猜「像不像手表」，猜出来一律当方屏；
+         * 圆屏需要的 13vw 内缩只有 Configuration.isScreenRound() 知道。
+         * 首次 evaluateJavascript 很可能落在 about:blank 上（导航还没完成），
+         * 所以和 insets 一样四连推，另外 GhxWebViewClient.onPageFinished 再补一次。
+         */
+        webView.postDelayed(guarded("watch.300", () -> WatchBridge.sync(this, true)), 300);
+        webView.postDelayed(guarded("watch.900", () -> WatchBridge.sync(this, true)), 900);
+        webView.postDelayed(guarded("watch.2000", () -> WatchBridge.sync(this, true)), 2000);
+        webView.postDelayed(guarded("watch.4000", () -> WatchBridge.sync(this, true)), 4000);
+
         installRenderGuard();
     }
 
@@ -346,6 +359,8 @@ public class MainActivity extends BridgeActivity {
             window.setStatusBarColor(Color.TRANSPARENT);
             window.setNavigationBarColor(Color.TRANSPARENT);
             InsetsBridge.sync(this, true);
+            // 页面可能刚被重新加载（data-form 会随导航丢掉），回来时补一次精确形状
+            WatchBridge.sync(this, true);
         } catch (Throwable t) {
             BootFailure.note(this, "onResume", t);
         }
