@@ -869,6 +869,15 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - 踩坑：动画进行中用 Playwright 截图会拍到「双帧叠影」（前一帧背景 + 当前帧弹层），看着像弹层半透明 —— 实际渲染没这回事，所以 `verify-motion.py` 的截图挪到落定后，动效由 `getAnimations()` / `animation-delay` 数值断言证明。
   - 验收：`verify-motion.py` 17 条，反向验证（抽掉 `.page` / `.sheet` 动画与整块 delay）挂 5 条。
 
+- **v1.5.2**：手表适配（Wear OS / 安卓 11），同一个 APK 自动切换；顺带修对比页换方向的错位。
+  - 判定链三层，见「手表适配」一节：`index.html` 内联脚本按视口先猜、`lib/watch.ts` 运行时再判、`WatchBridge.java` 用 `UiModeManager` + `isScreenRound` 给最终答案。三处阈值必须一字不差，否则首帧会按手机布局绘一遍再跳。
+  - 布局是纯覆盖层（`html[data-form^='watch']`，theme.css 末尾），76 个组件一行没改。手机侧零影响，`verify-watch.py` 里专门有一条拿 390×844 对照。
+  - 三个数调出来的：圆屏 `--watch-side: 13vw`（454px 表约 30px 才躲开弧线）、底栏压到 34px 并抬到 `--watch-bottom: 12vh`、列表描述整条不显示（227px 下一句简介占三行，一行 99px，一屏连一条都放不下）。
+  - 弹层全屏后 `inset: 0` 把原来的 `bottom: var(--kb)` 盖掉了，键盘高度改从底部内边距扣，不然输入令牌时最后一行压在键盘底下。
+  - 顺带：`compare` 页换方向不清旧 data（新标题挂旧内容）、无请求序号（慢请求盖新结果）、300 文件 / 250 提交硬上限无提示 —— 全部补齐，`compareTruncation()` 让文件 pill 显示 `≥300`。
+  - 环境踩坑：`/root/.gradle/init.gradle` 里 `url` 少等号且 `mavelCentral` 拼错，Gradle 8.11 直接解析失败；wrapper 从 github 拉分发包会挂死，改用腾讯镜像；Capacitor 7 写死 `sourceCompatibility 21`，JDK 20 报 `invalid source release: 21`，换 JDK 21。三条都写进「构建」一节。
+  - 验收：`verify-watch.py` 25 条（227 圆屏 / 320 方屏 / 390 手机）、`verify-compare.py` 18 条、`verify-150.py` 回归、单测 1727。真机未验。
+
 - **v1.5.1**：多账号下热门榜被单账号的令牌拖垮 —— 截图里是一条「组织策略拒绝」加整页空白。
   - `HotPage` 新增 `fallback`（匿名 client）：请求抛 401 / 403 / 422 时用匿名额度原样重放一次，成功后顶部一行说明「当前账号的令牌读不了搜索，这份榜单走的是匿名额度」，**不弹红条**。匿名也失败就照常报错，不假装成功。
   - `api.ts` 的 422 文案不再一口咬定组织策略 —— 那句本是给「建仓库」写的，套到只读搜索上纯属误导。改为「请求未被接受（422）：参数或可见度不符合要求，也可能是组织策略限制」。
