@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { isPinned } from '../lib/pins'
 import type { PkgKind } from '../lib/rel-badge'
 import { snapshotAge } from '../lib/snapshot'
@@ -97,6 +97,19 @@ interface Props {
 
 export function RepoList(p: Props) {
   const [avatarFailed, setAvatarFailed] = useState(false)
+  /*
+   * 手表上搜索默认折叠成筛选行里的一个放大镜。
+   *
+   * 227px 圆屏里，搜索框单独占 23px、筛选行 22px，两行就是 45px —— 而这两件
+   * 事都是低频操作。折叠后手表首屏只剩一行筛选，列表可视区从 69px 涨到 92px。
+   * 手机不受影响：那边的搜索是常显的（`.searchbtn` 在手机上不渲染显示）。
+   */
+  const [watchSearch, setWatchSearch] = useState(false)
+  const searchRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (watchSearch) searchRef.current?.focus()
+  }, [watchSearch])
   const initial = (p.account ?? '?').slice(0, 1).toUpperCase()
   const showAvatar = p.avatarUrl && !avatarFailed
 
@@ -128,6 +141,14 @@ export function RepoList(p: Props) {
           {(p.accountCount ?? 0) > 1 && <Icon name="chevron" size={11} className="who-swap" />}
         </button>
         <div className="spacer" />
+        {/*
+          手表专用的搜索入口。放在顶栏而不是筛选行：筛选行在 227px 里刚好
+          放得下三档 + 排序，再多一个按钮就会把「公开 / 私有」挤出去。
+          顶栏本来就是横向可滚的，多一个图标不影响。
+        */}
+        <button className="icon-btn searchbtn" onClick={() => setWatchSearch(true)} aria-label="搜索">
+          <Icon name="search" size={17} />
+        </button>
         {p.onOpenNotifications && (
           <button className="icon-btn bell-btn" onClick={p.onOpenNotifications} aria-label="通知">
             <Icon name="bell" size={17} />
@@ -151,12 +172,17 @@ export function RepoList(p: Props) {
       </div>
 
       <div className="page" style={{ marginTop: 0 }}>
-        <div className="listhead">
+        <div className={`listhead${watchSearch ? ' searching' : ''}`}>
           <div className="search">
             <Icon name="search" size={14} />
             <input
+              ref={searchRef}
               value={p.query}
               onChange={(e) => p.onQuery(e.target.value)}
+              onBlur={() => {
+                // 没输入内容就收起，把那一行还给列表；有内容则留着，免得误触收起
+                if (!p.query) setWatchSearch(false)
+              }}
               placeholder="搜索仓库名或描述"
               autoCapitalize="off"
               spellCheck={false}

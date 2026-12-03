@@ -1023,19 +1023,31 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
 
 手势成立后要吃掉紧随其后的一次 click（400ms 内），否则「右滑返回」会顺带把松手位置的仓库点开。
 
+**切页动效（v1.6.2）**：`src/ui/slidePage.ts`，Web Animations API 播 200ms、±38px 位移 + 0.45 淡入，
+方向跟页签索引差一致（下一个从右进、上一个从左进）。只手表播 —— 手机上每点一次底栏就甩一下
+反而更吵；`data-motion='calm'` 与系统「减少动态效果」都不播。
+
 **验收**：`xvfb-run -a python3 scripts/verify-watch.py`（227 圆屏 / 320 方屏 / 390 手机对照，31 条）；
+头部与动效 `xvfb-run -a python3 scripts/verify-head.py`（20 条：折叠、展开、失焦收起、
+三档不被挤出段外、动画方向与时长、calm 不播、手机对照）；
 手势 `xvfb-run -a python3 scripts/verify-swipe.py`（16 条，CDP 投递真实触摸点）；
 底栏让位 `xvfb-run -a python3 scripts/verify-dock.py`（14 条，含手机对照与 `pointer-events`）。
-两个脚本都自带反证：关掉开关，对应用例必挂。
+三个脚本都自带反证：关掉开关 / 删掉那条 margin 修复，对应用例必挂。
 真机未验，见「现在到哪一步了」。
 
-**纵向空间（v1.6.1）**：227px 圆屏的预算里，固定头部曾是 96px、底栏 34px 再加 27px 底部
+**纵向空间（v1.6.1–1.6.2）**：227px 圆屏的预算里，固定头部曾是 96px、底栏 34px 再加 27px 底部
 安全区，一屏只剩 69px 内容（一行半）。这一轮不再继续压尺寸，改成**挪位置**：
 
 | 控件 | 处理 | 效果 |
 |---|---|---|
-| 搜索 + 筛选 | DOM 挪进 `.page`，手机 `position: sticky` 保持钉住，手表 `static` 随列表滚走 | 滚起来后固定区 96 → 39px |
+| 搜索 | 默认折叠成顶栏的放大镜，点开才占一整行（展开时顶掉筛选行） | 首屏固定区 96 → 74px |
+| 筛选 | 与搜索一起挪进 `.page`，手机 `position: sticky` 保持钉住，手表 `static` 随列表滚走 | 滚起来后固定区 96 → 39px |
 | 底栏 | 下滑时 `translateY` 移出表盘（`useWatchDock`），停手 0.7s 回来，回顶必显示 | 滚动中内容可视区 127 → 188px |
+
+搜索入口放顶栏而不是筛选行：227px 里筛选三档每档 40px、加排序刚好占满，再塞一个
+按钮就会把「公开 / 私有」挤出段外（按钮不会消失，而是溢出压住排序按钮，肉眼很难发现）。
+另外那条给热门页写的 `html[data-form^='watch'] .seg { margin: … !important }` 会连列表页
+一起改掉 —— 内联的 `margin: 0` 被 `!important` 压过，段宽少掉两个 13vw。
 
 底栏只动 `transform`，**不能同时收 `padding-bottom`**：那会改 `scrollHeight`，浏览器把
 `scrollTop` 往回钳，滚动方向被读成「向上」，底栏立刻弹回来，一来一回就是闪烁。

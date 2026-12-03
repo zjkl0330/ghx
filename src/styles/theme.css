@@ -3262,6 +3262,11 @@ h1.title {
   background: var(--surface-2);
 }
 
+/* 手表专用的搜索入口（折叠态）。手机上搜索一直显示，不需要这个按钮 */
+.searchbtn {
+  display: none;
+}
+
 .dlbar {
   display: flex;
   align-items: center;
@@ -8258,6 +8263,39 @@ html[data-form^='watch'] .listhead {
   background: transparent;
   padding-top: 0;
   margin-top: 0;
+}
+
+/*
+ * 手表上的搜索默认折叠成筛选行右侧的一个放大镜。
+ *
+ * 搜索框 23px + 筛选行 22px = 45px，在 227px 的表盘上等于一整个列表行。
+ * 搜索是低频操作，没必要一直占着 —— 点放大镜再展开，展开时顶掉筛选行，
+ * 一整行只做一件事，输入框也不会被挤到 100px 宽。
+ */
+html[data-form^='watch'] .listhead .search {
+  display: none;
+}
+
+html[data-form^='watch'] .listhead.searching .search {
+  display: flex;
+}
+
+html[data-form^='watch'] .listhead.searching .segrow {
+  display: none;
+}
+
+html[data-form^='watch'] .searchbtn {
+  display: inline-flex;
+}
+
+/*
+ * 列表页的筛选段不能被那条「热门页压内联 margin」的 !important 规则带走。
+ * 热门页需要竖着摆五层，所以把 .seg 的左右 margin 压成 --watch-side；
+ * 但列表页的 .seg 在 .segrow 里应该是 margin: 0 —— 被写成 !important 后，
+ * 内联的 margin: 0 反被压掉，段宽少掉两个 13vw，「公开 / 私有」直接被裁没。
+ */
+html[data-form^='watch'] .listhead .seg {
+  margin: 0 !important;
 }
 
 /* ── 搜索与筛选 ── */

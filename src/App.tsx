@@ -220,6 +220,7 @@ import {
   type MultiResult,
 } from './lib/multi'
 import { currentWatchForm } from './lib/watch'
+import { slidePageIn } from './ui/slidePage'
 import { useWatchDock } from './ui/useWatchDock'
 import { useWatchSwipe } from './ui/useWatchSwipe'
 import { AccountSheet } from './ui/AccountSheet'
@@ -2912,8 +2913,18 @@ export default function App() {
       if (tab === 'hot') forgetPrefix('hotview:')
       if (tab === 'stars') forgetPrefix('starsview:')
     }
+    const from = tabs.indexOf(tab)
+    const to = tabs.indexOf(next)
     setTab(next)
     setRouteStack([])
+    /*
+     * 手表上补一段横滑入场：屏幕小，内容瞬间替换会分不清是点了底栏还是滑了一下。
+     * 等一帧再播 —— React 这时候才把新页面提交上去，动画要作用在换过内容的节点上。
+     */
+    if (watchOn && from >= 0 && to >= 0 && from !== to) {
+      const dir: -1 | 1 = to > from ? 1 : -1
+      requestAnimationFrame(() => slidePageIn(dir))
+    }
   }
 
   /*
