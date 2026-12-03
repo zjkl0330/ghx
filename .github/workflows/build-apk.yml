@@ -165,6 +165,19 @@ jobs:
           grep -q 'data-edition="mini"' "$DIR/index.html" || { echo "::error::index.html 没有 data-edition=mini"; exit 1; }
           echo "mini assets 校验通过（${MB} MB，无字体，index.html 已标记）"
 
+      # Gradle 的 assets 中间产物是按「新增 / 变更」增量更新的，文件被删掉时
+      # 不会从 merged_assets 与 compressed_assets 里剔除 —— 上一轮 full 打进去的
+      # 22 MB TTF 会原样留在里面，于是 mini 也打成 21 MB（日志里 mergeDebugAssets
+      # 明明跑了，包却是旧的）。只删这两个缓存目录，dex 等无关任务仍然复用，
+      # 比 clean 重来快得多。
+      - name: Purge stale asset cache (mini)
+        run: |
+          rm -rf android/app/build/intermediates/assets \
+                 android/app/build/intermediates/compressed_assets \
+                 android/app/build/intermediates/incremental/mergeDebugAssets \
+                 android/app/build/intermediates/incremental/compressDebugAssets \
+                 android/app/build/outputs/apk/debug
+
       - name: Build debug APK (mini)
         working-directory: android
         run: |
