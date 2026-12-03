@@ -870,6 +870,12 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - 踩坑：动画进行中用 Playwright 截图会拍到「双帧叠影」（前一帧背景 + 当前帧弹层），看着像弹层半透明 —— 实际渲染没这回事，所以 `verify-motion.py` 的截图挪到落定后，动效由 `getAnimations()` / `animation-delay` 数值断言证明。
   - 验收：`verify-motion.py` 17 条，反向验证（抽掉 `.page` / `.sheet` 动画与整块 delay）挂 5 条。
 
+- **v1.5.3**：手表版独立安装包 mini，4.4 MB（完整版仍 21 MB）；两包同码同签，互为替代安装。
+  - 字体声明从 `theme.css` 拆到 `styles/font.css`，由 `index.html` 带 `data-ghx-font` 的 `<link>` 引入 —— 不在 `theme.css` 里，vite 处理样式时就不会顺手把 TTF emit 出来。`vite.config.ts` 的 `editionPlugin` 在 `--mode mini` 下删掉这条 link、给 `<html>` 打 `data-edition="mini"`，`generateBundle` 再断言一次（产物出现 `.ttf` 或 CSS 里还有字体引用就让构建失败）。
+  - `src/lib/edition.ts` 的 `EDITION` 由 define 编译成字面量，决定三件事：`font.ts` 强制系统字体、设置页把字体开关换成一行说明、`pickApk` 选 mini 资产（完整版忽略 `-mini`，手表版优先 `-mini`、缺失回退完整版）。
+  - **CI 连挂两次，三个坑叠在一起**：① `cap copy` 是覆盖不是镜像，`assets/public` 里上一轮的 22 MB TTF 不会自己消失；② 即使 `rm -rf` 了，Gradle 的 `merged_assets` / `compressed_assets` 是按增量更新的，删掉的文件不会从缓存剔除，`mergeDebugAssets` 跑了也白跑；③ 验字体用 `unzip -l | grep`，runner 上没装 unzip 时读空输入，检查静默通过。现在复制前 `rm -rf`、打包前删 assets 中间目录、检查改用 `python3 zipfile`。
+  - 验收：单测 1732（新增 5 条 `pickApk`）；mini 产物 dist 1 MB、零字体请求、设置页无字体开关；`verify-watch.py` 25/25（在 mini 产物上跑）、`verify-150.py` 全过；CI 两包都过签名指纹校验。
+
 - **v1.5.2**：手表适配（Wear OS / 安卓 11），同一个 APK 自动切换；顺带修对比页换方向的错位。
   - 判定链三层，见「手表适配」一节：`index.html` 内联脚本按视口先猜、`lib/watch.ts` 运行时再判、`WatchBridge.java` 用 `UiModeManager` + `isScreenRound` 给最终答案。三处阈值必须一字不差，否则首帧会按手机布局绘一遍再跳。
   - 布局是纯覆盖层（`html[data-form^='watch']`，theme.css 末尾），76 个组件一行没改。手机侧零影响，`verify-watch.py` 里专门有一条拿 390×844 对照。
@@ -942,7 +948,8 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
 
 ## 手表适配（Wear OS / 安卓 11 起）
 
-同一个 APK 跑手机与手表，不拆模块、不拆 applicationId。手机布局一行没动，手表全部靠
+同一个应用跑手机与手表，不拆模块、不拆 applicationId。从 v1.5.3 起出两个包（完整版 / mini，
+见下一节），**布局层完全共用**：手机布局一行没动，手表全部靠
 `html[data-form^='watch']` 前缀的覆盖层（theme.css 末尾）与原生注入的一个属性。
 
 **判定链（三处必须给同一个答案）**：
