@@ -402,6 +402,7 @@ user / notifications / search / profile / settings / tokens / audit
 5. 新增纯逻辑必须有单测；总数只增不减。
 6. 视觉只用 `theme.css` 的 CSS 变量。
 7. 版本 patch +1，满 10 进 minor；每次改动都发 Release。
+8. **Release 默认发预发布**（tag 注解里**不写** `<!-- release: stable -->`）。只有用户明确说「发正式」时才写那一行 —— 日常改出来的包不该占用 `/releases/latest`，也不该在别人手机里弹更新。
 
 ## 踩过的坑（别再踩）
 
