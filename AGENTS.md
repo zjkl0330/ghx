@@ -972,6 +972,41 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
 **验收**：`xvfb-run -a python3 scripts/verify-watch.py`（227 圆屏 / 320 方屏 / 390 手机对照，25 条）。
 真机未验，见「现在到哪一步了」。
 
+## 两个安装包（full / mini）
+
+同一个 tag 出两个 APK。`applicationId`、`versionCode`、签名完全相同，手表与手机各装一个，
+互为替代安装（直接覆盖，令牌与本地数据都不丢）。
+
+| 包 | 文件名 | 体积 | 内容 |
+|---|---|---|---|
+| 完整版 | `ghx-X.Y.Z-debug.apk` | ~21 MB | 手机 / 手表通用，含 OPPO Sans |
+| 手表版 | `ghx-X.Y.Z-mini-debug.apk` | ~4.4 MB | 不含内置字体，用系统字体 |
+
+**体积差从哪来**：那 22 MB 的 TTF 压进 APK 后约 17 MB。mini 不打包它，剩下的只有
+WebView 前端（1 MB）+ Capacitor 与 AndroidX 的 dex（约 3.4 MB）。
+
+**怎么做的**（三处，缺一个 mini 就会白带字体）：
+
+1. `src/styles/font.css` 是独立入口，由 `index.html` 里带 `data-ghx-font` 的 `<link>` 引入 ——
+   字体不在 theme.css 里，vite 就不会在处理 `theme.css` 时把 TTF 一起 emit。
+2. `vite.config.ts` 的 `editionPlugin`：`--mode mini` 时删掉那条 link（`transformIndexHtml`，
+   `order: 'pre'`，赶在 vite 解析 link 之前），并给 `<html>` 打 `data-edition="mini"`；
+   `generateBundle` 里再兜一道 —— 产物出现 `.ttf` 或 CSS 里还有字体引用，直接让构建失败。
+3. `src/lib/edition.ts` 的 `EDITION` 由 `define` 编译成字面量 `'mini'`，前端据此
+   （a）`font.ts` 强制系统字体、（b）设置页把字体开关换成一行说明、（c）更新检查选 mini 包。
+
+**构建**：`pnpm build:mini`（CI 里在完整版打完之后跑，第二遍 gradle 是增量的，约 20 秒）。
+本地出双包：先 `pnpm build && npx cap copy android && ./gradlew assembleDebug`，
+再 `pnpm build:mini && npx cap copy android && ./gradlew assembleDebug` —— 第二遍会覆盖
+`app-debug.apk`，所以第一遍的产物要先复制走（CI 里就是这么排的）。
+
+**更新**：Release 同时挂两个 apk，`pickApk(assets, EDITION)` 按文件名里有没有 `-mini` 分流 ——
+完整版忽略 mini，手表版优先 mini、缺失时回退完整版（宁可下大包，不能提示「没有安装包」）。
+两包版本号永远同步，不存在「手表版落后一个版本」。
+
+**别把 `@font-face` 挪回 theme.css**：mini 构建会直接失败。合并后的大 CSS 里没法把
+22 MB 的 url 摘干净，与其事后改 CSS 对哈希，不如让构建当场红掉。
+
 ## 跨平台（Windows 已落地 Electron，iOS 未开工）
 
 **v1.3.4 先用 Electron 把 Windows 版做出来了**，和 `docs/cross-platform.md` 里「桌面选 Tauri」的结论不一致，原因写在 ROADMAP 的 v1.3.4 段：Tauri 要 Rust 工具链、沙箱里没法把窗口真跑起来，Electron 能复用 dist 并当场截图验收，代价是 86 MB。前端只依赖 `window.ghxDesktop` 一个标记，将来换壳不用动业务代码。

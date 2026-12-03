@@ -11,6 +11,8 @@
  * 未修改的副本」，条件是软件内要有显著声明、且不得修改字体。所以打包的是
  * 官方原始 TTF，没有做子集化 —— 代价是 22 MB，换来的是条款上站得住。
  */
+import { isMini } from './edition'
+
 export type FontPref = 'sans' | 'system'
 
 export const FONT_KEY = 'ghx.font'
@@ -20,6 +22,8 @@ export function isFontPref(v: unknown): v is FontPref {
 }
 
 export function readFontPref(): FontPref {
+  // 手表包里没有内置字体，读出来也只能是系统字体
+  if (isMini) return 'system'
   try {
     const raw = globalThis.localStorage?.getItem(FONT_KEY)
     return isFontPref(raw) ? raw : 'sans'
@@ -49,6 +53,14 @@ export function applyFont(
    * 用户偏好仍原样保存在 ghx.font，退出兼容模式后自动恢复。
    */
   if (root.dataset.safe === '1') {
+    root.dataset.font = 'system'
+    return
+  }
+  /*
+   * mini（手表包）里根本没有字体文件，写 'sans' 只会让 CSS 去找一个
+   * 不存在的字体族。偏好照样存着，将来装了完整版还能恢复。
+   */
+  if (isMini) {
     root.dataset.font = 'system'
     return
   }

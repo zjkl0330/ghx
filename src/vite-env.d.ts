@@ -4,6 +4,13 @@
 declare const __APP_VERSION__: string
 
 /**
+ * 构建版本：`full`（默认，带内置字体）/ `mini`（手表包，无字体）。
+ * 由 `vite build --mode mini` 决定，见 vite.config.ts 的 editionPlugin。
+ * 声明成 `string` 而不是联合类型，是为了让 `typeof` 兜底在测试环境下也能写。
+ */
+declare const __GHX_EDITION__: string
+
+/**
  * 桌面壳（electron/preload.cjs）注入的标记。
  * 网页与 Android 上不存在，所以一律可选。
  */

@@ -1,0 +1,23 @@
+/*
+ * 内置字体，单独成文件，由 index.html 用 <link> 引入。
+ *
+ * 为什么要单独拆出来：手机包要它，手表包（mini）不要它。
+ * 放在 theme.css 里的话，vite 一定会把 22 MB 的 TTF 打进产物，
+ * 剔掉只能靠构建后删文件 + 改 CSS，postcss 改完还得跟哈希对一遍。
+ * 拆成独立入口后，mini 构建只要不引用这个文件，字体连 emit 都不会 emit。
+ *
+ * 这里放的是官方原始 TTF，没有子集化 —— OPPO Sans 的授权允许「随软件原样
+ * 打包与再分发未修改的副本」，明确禁止修改字体，所以不能删字符来瘦身。
+ * 代价是 22 MB，换来的是条款上站得住；`swap` 让系统字体先顶上，字体解析完
+ * 再换过来，首屏不会白屏等字体。
+ *
+ * 只声明 400 一个字重：标题要 600 时由浏览器合成加粗，比再塞一份 20 MB 的
+ * Bold 划算。`font-synthesis` 保持默认的 auto。
+ */
+@font-face {
+  font-family: 'OPPO Sans';
+  src: url('../assets/fonts/OPPOSans4-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}

@@ -15,6 +15,7 @@
 
 import { DEFAULT_MIRROR, releaseDownloadUrl, releasePageUrl } from './mirrors'
 import { pickArchive } from './archive'
+import { EDITION, type Edition } from './edition'
 
 /**
  * 当前版本。构建时由 vite 注入；在 vitest / 裸 node 下没有该全局，降级为 dev 标记，
@@ -121,12 +122,28 @@ export function buildMirrorUrl(
   return releaseDownloadUrl(mirror, owner, repo, tag, asset)
 }
 
-/** 优先取 .apk；没有则返回 null（不拿源码包冒充安装包）。 */
-export function pickApk(assets: { name: string; size: number; browser_download_url: string }[]): ReleaseAsset | null {
+/**
+ * 挑安装包。
+ *
+ * 每个 Release 会放两个 APK：`ghx-1.5.3-debug.apk`（完整版，带字体）与
+ * `ghx-1.5.3-mini-debug.apk`（手表版，无字体）。选错不会装不上，但手表
+ * 上会白下 20 MB —— 所以按构建版本过滤，而不是简单取最大的那个。
+ *
+ * 过滤后为空时退回全量候选：宁可让手表拿到一个大包，也不能提示「没有安装包」
+ * 把更新链路掐断（比如某个版本只发了完整版）。
+ */
+export function pickApk(
+  assets: { name: string; size: number; browser_download_url: string }[],
+  edition: Edition = EDITION,
+): ReleaseAsset | null {
   const apk = assets.filter((a) => a.name.toLowerCase().endsWith('.apk'))
   if (apk.length === 0) return null
-  apk.sort((x, y) => y.size - x.size)
-  return { name: apk[0].name, size: apk[0].size, url: apk[0].browser_download_url }
+  const isMiniName = (name: string) => /-mini[-.]/i.test(name)
+  const miniOnly = apk.filter((a) => isMiniName(a.name))
+  const fullOnly = apk.filter((a) => !isMiniName(a.name))
+  const pool = edition === 'mini' ? (miniOnly.length ? miniOnly : apk) : fullOnly.length ? fullOnly : apk
+  const best = pool.reduce((x, y) => (y.size > x.size ? y : x))
+  return { name: best.name, size: best.size, url: best.browser_download_url }
 }
 
 interface RawRelease {
@@ -142,7 +159,7 @@ interface RawRelease {
 export function parseRelease(
   raw: RawRelease,
   mirror: string,
-  opts: { allowPrerelease?: boolean } = {},
+  opts: { allowPrerelease?: boolean; edition?: Edition } = {},
 ): ReleaseInfo | null {
   if (!raw.tag_name) return null
   if (raw.draft) return null
@@ -157,7 +174,7 @@ export function parseRelease(
   if (pre && !opts.allowPrerelease) return null
   const version = parseVersion(raw.tag_name)
   if (!version) return null
-  const asset = pickApk(raw.assets ?? [])
+  const asset = pickApk(raw.assets ?? [], opts.edition)
   const owner = UPDATE_OWNER
   const repo = UPDATE_REPO
   return {

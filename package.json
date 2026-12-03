@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:mini": "tsc -b && vite build --mode mini",
     "preview": "vite preview",
     "test": "vitest run",
     "cap:sync": "node scripts/sync-version.mjs && cap sync android",

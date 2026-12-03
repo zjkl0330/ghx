@@ -107,6 +107,38 @@ describe('pickApk', () => {
   it('没有 apk 时返回 null，不拿源码包顶替', () => {
     expect(pickApk([{ name: 'source.zip', size: 1, browser_download_url: 'u' }])).toBeNull()
   })
+
+  /*
+   * 每个 Release 放两个 APK：完整版与手表版（-mini）。选错的后果不是装不上，
+   * 而是手表上白下 20 MB —— 所以两个方向都要钉住。
+   */
+  const both = [
+    { name: 'ghx-1.5.3-debug.apk', size: 21_000_000, browser_download_url: 'full' },
+    { name: 'ghx-1.5.3-mini-debug.apk', size: 6_000_000, browser_download_url: 'mini' },
+  ]
+
+  it('完整版跳过 -mini 包', () => {
+    expect(pickApk(both, 'full')?.name).toBe('ghx-1.5.3-debug.apk')
+  })
+
+  it('手表版取 -mini 包，哪怕完整版更大', () => {
+    expect(pickApk(both, 'mini')?.name).toBe('ghx-1.5.3-mini-debug.apk')
+  })
+
+  it('只有完整版时手表版回退，不把更新链路掐断', () => {
+    const fullOnly = [both[0]]
+    expect(pickApk(fullOnly, 'mini')?.name).toBe('ghx-1.5.3-debug.apk')
+  })
+
+  it('只有 mini 包时完整版也回退，不至于提示「没有安装包」', () => {
+    expect(pickApk([both[1]], 'full')?.name).toBe('ghx-1.5.3-mini-debug.apk')
+  })
+
+  it('mini 的两种命名都能认出来（-mini.apk 与 -mini-debug.apk）', () => {
+    expect(pickApk([{ name: 'ghx-1.5.3-mini.apk', size: 5, browser_download_url: 'x' }], 'mini')?.name).toBe(
+      'ghx-1.5.3-mini.apk',
+    )
+  })
 })
 
 describe('parseRelease', () => {

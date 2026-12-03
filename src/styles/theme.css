@@ -1,21 +1,4 @@
-/*
- * 界面字体：默认用随包内置的 OPPO Sans，也可以在设置里切回系统字体。
- *
- * 这里放的是官方原始 TTF，没有子集化 —— OPPO Sans 的授权允许「随软件原样
- * 打包与再分发未修改的副本」，明确禁止修改字体，所以不能删字符来瘦身。
- * 代价是 22 MB，换来的是条款上站得住；`swap` 让系统字体先顶上，字体解析完
- * 再换过来，首屏不会白屏等字体。
- *
- * 只声明 400 一个字重：标题要 600 时由浏览器合成加粗，比再塞一份 20 MB 的
- * Bold 划算。`font-synthesis` 保持默认的 auto。
- */
-@font-face {
-  font-family: 'OPPO Sans';
-  src: url('../assets/fonts/OPPOSans4-Regular.ttf') format('truetype');
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
+/* 内置字体的 @font-face 在 styles/font.css（独立入口，手表包不引用它）。 */
 
 /*
  * 两套配色都基于 GitHub Primer：深色是默认，<html data-theme="light"> 切换浅色。

@@ -123,33 +123,70 @@ jobs:
       - name: Check native download wiring
         run: python3 scripts/check-download-native.py --apk android/app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Rename APK
+      # 先把完整版挪走：下面 mini 那一轮会覆盖同一个 app-debug.apk
+      - name: Rename APK (full)
         run: |
           SRC=android/app/build/outputs/apk/debug/app-debug.apk
           OUT="ghx-${{ steps.ver.outputs.version }}-debug.apk"
           cp "$SRC" "$OUT"
           ls -lh "$OUT"
 
+      # ── 手表版（mini） ──
+      # 同一份代码、同一个 applicationId、同一个签名，只是 web 产物里没有那张
+      # 22 MB 的字体表：vite 的 editionPlugin 会删掉 font.css 的入口，
+      # 字体文件因此根本不 emit。第二遍 gradle 是增量的，只重打 assets，约 20 秒。
+      - name: Build web (mini)
+        run: pnpm build:mini
+
+      - name: Sync Capacitor (mini)
+        run: npx cap copy android
+
+      - name: Build debug APK (mini)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Rename APK (mini)
+        run: |
+          SRC=android/app/build/outputs/apk/debug/app-debug.apk
+          OUT="ghx-${{ steps.ver.outputs.version }}-mini-debug.apk"
+          cp "$SRC" "$OUT"
+          ls -lh "$OUT"
+          # 手表版必须是「没有字体」的那个，否则这个包只是白起个名字
+          if unzip -l "$OUT" | grep -q '\.ttf'; then
+            echo "::error::mini 包里仍有 .ttf 字体文件"
+            exit 1
+          fi
+          if [ "$(stat -c%s "$OUT")" -gt 12000000 ]; then
+            echo "::error::mini 包超过 12 MB（$(stat -c%s "$OUT") 字节），字体大概率又被打进去了"
+            exit 1
+          fi
+
       # 指纹硬编码在这里是有意的：签错密钥的包装不上，必须在发版前拦住。
+      # 两个包共用同一把密钥 —— 手表与手机互为替代安装时才能覆盖。
       - name: Verify signature
         run: |
           APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)"
-          OUT="ghx-${{ steps.ver.outputs.version }}-debug.apk"
-          "$APKSIGNER" verify "$OUT"
-          FP="$("$APKSIGNER" verify --print-certs "$OUT" 2>&1 | grep -m1 'SHA-256 digest' | awk '{print $NF}')"
           EXPECT="fd6a8ea4445b0ada2c06065f38e9c8ea011df02c1eb484abd5ab6824c79eb2de"
-          echo "APK 证书 SHA-256: $FP"
-          if [ "$FP" != "$EXPECT" ]; then
-            echo "::error::签名指纹不匹配，期望 $EXPECT，实际 $FP"
-            exit 1
-          fi
-          echo "签名指纹校验通过"
+          for OUT in "ghx-${{ steps.ver.outputs.version }}-debug.apk" "ghx-${{ steps.ver.outputs.version }}-mini-debug.apk"; do
+            "$APKSIGNER" verify "$OUT"
+            FP="$("$APKSIGNER" verify --print-certs "$OUT" 2>&1 | grep -m1 'SHA-256 digest' | awk '{print $NF}')"
+            echo "$OUT 证书 SHA-256: $FP"
+            if [ "$FP" != "$EXPECT" ]; then
+              echo "::error::$OUT 签名指纹不匹配，期望 $EXPECT，实际 $FP"
+              exit 1
+            fi
+          done
+          echo "签名指纹校验通过（full + mini）"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: ghx-${{ steps.ver.outputs.version }}
-          path: ghx-${{ steps.ver.outputs.version }}-debug.apk
+          path: |
+            ghx-${{ steps.ver.outputs.version }}-debug.apk
+            ghx-${{ steps.ver.outputs.version }}-mini-debug.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -188,7 +225,8 @@ jobs:
             echo ""
             echo "**下载**"
             echo ""
-            echo "- 安卓：[ghx-${VER}-debug.apk](${DL}/ghx-${VER}-debug.apk)　覆盖安装，本地令牌与审计日志不丢"
+            echo "- 安卓 · 完整版：[ghx-${VER}-debug.apk](${DL}/ghx-${VER}-debug.apk)　手机 / 手表通用，含 OPPO Sans"
+            echo "- 安卓 · 手表版：[ghx-${VER}-mini-debug.apk](${DL}/ghx-${VER}-mini-debug.apk)　不含内置字体，约 5 MB，手表首选"
             echo "- Windows：[ghx-${VER}-win-x64.exe](${DL}/ghx-${VER}-win-x64.exe)　免安装，双击即用"
             if [ -n "$PREV" ]; then
               echo ""
@@ -224,7 +262,9 @@ jobs:
         with:
           name: ghx ${{ steps.ver.outputs.version }}
           body: ${{ steps.notes.outputs.body }}
-          files: ghx-${{ steps.ver.outputs.version }}-debug.apk
+          files: |
+            ghx-${{ steps.ver.outputs.version }}-debug.apk
+            ghx-${{ steps.ver.outputs.version }}-mini-debug.apk
           fail_on_unmatched_files: true
           prerelease: true
 
@@ -234,7 +274,9 @@ jobs:
         with:
           name: ghx ${{ steps.ver.outputs.version }}
           body: ${{ steps.notes.outputs.body }}
-          files: ghx-${{ steps.ver.outputs.version }}-debug.apk
+          files: |
+            ghx-${{ steps.ver.outputs.version }}-debug.apk
+            ghx-${{ steps.ver.outputs.version }}-mini-debug.apk
           fail_on_unmatched_files: true
           prerelease: false
           make_latest: true

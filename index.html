@@ -15,6 +15,11 @@
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#0d1117" />
     <title>ghx · GitHub 控制台</title>
+    <!--
+      内置字体单独一个入口。mini（手表）构建时整条 link 会被删掉，
+      字体文件因此不会进产物 —— 手表上没有 22 MB 字体的必要。
+    -->
+    <link rel="stylesheet" href="./src/styles/font.css" data-ghx-font />
     <!-- 内联图标，省掉浏览器对 /favicon.ico 的 404 请求 -->
     <link
       rel="icon"
@@ -211,7 +216,10 @@
 
           // 字体：默认用随包内置的 OPPO Sans，'system' 才回退系统字体。
           // 白名单和 src/lib/font.ts 保持一致。
-          root.dataset.font = localStorage.getItem('ghx.font') === 'system' ? 'system' : 'sans'
+          // mini（手表包）不含字体文件，无论之前存过什么都只能走系统字体 ——
+          // 否则 data-font 会停在 'sans'，CSS 里找一个并没有打包进来的字体族。
+          var miniEdition = root.dataset.edition === 'mini'
+          root.dataset.font = miniEdition || localStorage.getItem('ghx.font') === 'system' ? 'system' : 'sans'
 
           /*
            * 兼容模式：渲染进程崩过之后，原生层会带 ?safe=1 重新加载。

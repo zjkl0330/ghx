@@ -11,6 +11,7 @@ import {
 } from '../lib/appearance'
 import type { ResolvedTheme, ThemePref } from '../lib/theme'
 import type { FontPref } from '../lib/font'
+import { isMini } from '../lib/edition'
 import { openExternal, UPDATE_OWNER, UPDATE_REPO } from '../lib/update'
 import { TAB_DEFS, type TabKey } from '../lib/tabs'
 import {
@@ -361,27 +362,45 @@ export function SettingsPage(p: Props) {
               精简会关掉页面切换、弹层和启动遮罩的动画，省电，也让低端机少掉帧。
             </div>
 
-            <div className="tgl-label" style={{ marginTop: 14 }}>
-              界面字体
-            </div>
-            <div className="seg" style={{ margin: 0 }}>
-              <button
-                className={p.fontPref === 'sans' ? 'on' : ''}
-                onClick={() => p.onFont('sans')}
-              >
-                OPPO Sans
-              </button>
-              <button
-                className={p.fontPref === 'system' ? 'on' : ''}
-                onClick={() => p.onFont('system')}
-              >
-                系统字体
-              </button>
-            </div>
-            <div className="hint" style={{ marginTop: 6 }}>
-              默认是 OPPO Sans 4.0，随包内置、不联网也能用；换系统字体则跟随手机本身的字形。
-              字体版权归 OPPO 广东移动通信有限公司所有，按 OPPO Sans 字体许可随本软件原样分发。
-            </div>
+            {/*
+              手表包（mini）没有内置字体，字体开关在这里只会给出一个无效选项。
+              与其让人点了没反应，不如直接说明为什么只有系统字体。
+            */}
+            {isMini ? (
+              <>
+                <div className="tgl-label" style={{ marginTop: 14 }}>
+                  界面字体
+                </div>
+                <div className="hint" style={{ marginTop: 6 }}>
+                  手表版不含内置字体，始终使用系统字体 —— 这样安装包能小一个数量级。
+                  需要 OPPO Sans 请安装完整版。
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="tgl-label" style={{ marginTop: 14 }}>
+                  界面字体
+                </div>
+                <div className="seg" style={{ margin: 0 }}>
+                  <button
+                    className={p.fontPref === 'sans' ? 'on' : ''}
+                    onClick={() => p.onFont('sans')}
+                  >
+                    OPPO Sans
+                  </button>
+                  <button
+                    className={p.fontPref === 'system' ? 'on' : ''}
+                    onClick={() => p.onFont('system')}
+                  >
+                    系统字体
+                  </button>
+                </div>
+                <div className="hint" style={{ marginTop: 6 }}>
+                  默认是 OPPO Sans 4.0，随包内置、不联网也能用；换系统字体则跟随手机本身的字形。
+                  字体版权归 OPPO 广东移动通信有限公司所有，按 OPPO Sans 字体许可随本软件原样分发。
+                </div>
+              </>
+            )}
 
             {p.native && (
               <SwitchRow
