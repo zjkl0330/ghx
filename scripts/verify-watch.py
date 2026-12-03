@@ -171,6 +171,35 @@ def run_round(pw, browser):
     # 13vw 换算成像素后才能比，直接读 row 的实际左内边距最准
     check('圆屏内缩已生效（行左内边距 ≥ 24px）', m['rowPadLeft'] >= 24, m['rowPadLeft'])
 
+    # 筛选三档：`.seg button` 是 flex:1，227px 下会被压到 28px，
+    # 而「全部 3」要 44px —— 文字溢出按钮，压到隔壁那一档上。
+    # 判据不能用 scrollWidth：button 的 overflow 是 visible，Chrome 里
+    # scrollWidth 恒等于 clientWidth，量不出来。改成拿 Range 量文字墨迹，
+    # 跟按钮盒子比，超出边框就算溢出。
+    seg = pg.evaluate("""() => {
+      const out = []
+      for (const b of document.querySelectorAll('.segrow .seg button')) {
+        const br = b.getBoundingClientRect()
+        const range = document.createRange()
+        range.selectNodeContents(b)
+        const rs = [...range.getClientRects()].filter((r) => r.width > 0)
+        if (!rs.length) continue
+        const left = Math.min(...rs.map((r) => r.left))
+        const right = Math.max(...rs.map((r) => r.right))
+        out.push({
+          t: (b.textContent || '').trim(),
+          bw: Math.round(br.width),
+          tw: Math.round(right - left),
+          over: Math.round(Math.max(0, br.left - left, right - br.right)),
+        })
+      }
+      return out
+    }""")
+    check('筛选行有三档以上', len(seg) >= 3, seg)
+    overflow = [s for s in seg if s['over'] > 1]
+    check('筛选按钮文字不溢出（不压到隔壁档）', not overflow, overflow)
+    check('筛选按钮宽度够放两个字（≥ 36px）', all(s['bw'] >= 36 for s in seg), seg)
+
     pg.screenshot(path=f'{OUT}/watch-round-list.png')
 
     # 进详情：sheet 必须全屏，否则 227px 里只剩一条缝

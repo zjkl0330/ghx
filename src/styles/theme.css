@@ -8457,6 +8457,51 @@ html[data-form^='watch'] .chipwrap::-webkit-scrollbar {
   display: none;
 }
 
+/*
+ * 筛选行（全部 / 公开 / 私有 + 排序）。
+ *
+ * `.seg button` 是 `flex: 1`，三档平分容器 —— 手机 390 宽下每档 80px 绰绰有余，
+ * 到 227px 只剩 28px，而「全部 3」光文字就要 44px。按钮不会撑开，文字直接溢出
+ * 压到隔壁那一档上，看上去就是三层字叠在一起。
+ *
+ * 手表上按内容宽度排，再把计数去掉（「全部 3」比「全部」宽一半，去掉才排得下），
+ * 排序按钮只留图标。实在还不够就横向滚，右缘渐隐提示还能滑。
+ */
+html[data-form^='watch'] .segrow {
+  margin: 6px var(--watch-side) 0;
+  gap: 5px;
+}
+
+html[data-form^='watch'] .segrow .seg {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 12px), transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 12px), transparent 100%);
+}
+
+html[data-form^='watch'] .segrow .seg::-webkit-scrollbar {
+  display: none;
+}
+
+html[data-form^='watch'] .segrow .seg button {
+  flex: 0 0 auto;
+  padding: 5px 9px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+html[data-form^='watch'] .segrow .seg button .seg-n {
+  display: none;
+}
+
+html[data-form^='watch'] .sortbtn {
+  padding: 0 7px;
+  gap: 0;
+  font-size: 0;
+}
+
 /* ── 详情 ──
  * 四列统计在 227px 里每格只有 40px，「Python」被截成「Pythc」、「4 天前」只剩「4 …」。
  * 改成 2×2，每格 80px，语言名和相对时间都能完整显示。
