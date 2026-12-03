@@ -8237,6 +8237,23 @@ html[data-form^='watch'] .row-name {
   font-size: 12px;
 }
 
+/*
+ * 系统字体调到 180% 以上时，圆屏那 124px 装不下「名字 + 两个徽章」：
+ * 实测 1.8 倍要 132px、2 倍要 143px，超出部分被 overflow:hidden 切掉半个字。
+ * 徽章先按手表的字号收一档（10.5px 是手机上的尺寸，在 12px 的名字旁边太重），
+ * 收完 1 倍字号下 116px 能一行放下，只有真到大字号才换行。
+ */
+html[data-form^='watch'] .badge {
+  font-size: 8.5px;
+  padding: 0 4px;
+  line-height: 1.5;
+}
+
+html[data-form^='watch'] .row-l1 {
+  flex-wrap: wrap;
+  row-gap: 3px;
+}
+
 html[data-form^='watch'] .row-meta {
   font-size: 9px;
   line-height: 1.4;

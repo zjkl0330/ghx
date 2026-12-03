@@ -881,6 +881,8 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - 安装仍走私有目录那份：`FileProvider` 只覆盖 `external-files-path`，公共目录里的文件在 Android 11 上只能用 `content://` 访问，改安装入口得不偿失。
   - 验收：单测 1740（新增 13 条：解析回落、三键不撞、各档文案）；`scripts/verify-dlsavedir.py` 5 条（默认不写存储、切换落盘、刷新记忆、切「交给浏览器」后整块消失）；完整版 21.4 MB / mini 4.5 MB 均含 `saveDownload` 与 `ghx.download.savedir`。**真机未验** —— MediaStore 的实际落盘路径、同名冲突时系统自动加 `(1)` 的行为只能在设备上看。
   - 顺带修手表上的一处文字重叠：筛选行三档（全部 / 公开 / 私有）用的是 `.seg button { flex: 1 }`，227px 下每档只剩 28px，而「全部 3」要 44px —— 文字溢出按钮、压到隔壁那一档上，三层字叠在一起。手表下改成按内容宽度排（40px）、隐藏计数、排序按钮只留图标，容器留横向滚动兜底。判据进 `verify-watch.py`：量按钮宽度，28px 那种必挂。
+  - 第二处：系统字体放大到 180% 以上时，圆屏那 124px 装不下「名字 + Private + APK」（1.8 倍要 132px、2 倍要 143px），`.row-l1` 的 `overflow: hidden` 把最后一个徽章切掉半个字。徽章按手表字号收一档（10.5→8.5px、padding 6→4），1 倍下三件套 116px 一行放得下；`.row-l1` 再允许换行兜住大字。手机端不动。断言用注入「Private + APK + Archived」三个标凑满，撤掉修复时 `scrollWidth 227 / clientWidth 124` 必挂，恢复后 `124/124`。
+  - **全站重叠巡检的结论**（临时脚本，未入库）：用 `Range.getClientRects()` 量文字墨迹，四条判据各算各的 —— 两段文字相交、文字越出自身盒子、文字压在 `<img>` 上、文字被 `overflow: hidden` 裁掉。覆盖 13 个页面 / 弹层 × 390 / 320 / 227 × 1.0 / 1.3 / 1.5 / 1.8 / 2.0 倍字号 × 浅色深色 × 横屏，共 60 余次扫描，除上面两处外 0 命中。检测器本身用「注入式探针」验过：人工造出四种破坏（负 margin 压字、按钮压到 8px、图片盖住标题、容器裁切），四条判据全部报出 —— 不做这一步，「0 处」只是「检测器没工作」的同义词。
 
 - **v1.5.3**：手表版独立安装包 mini，4.4 MB（完整版仍 21 MB）；两包同码同签，互为替代安装。
   - 字体声明从 `theme.css` 拆到 `styles/font.css`，由 `index.html` 带 `data-ghx-font` 的 `<link>` 引入 —— 不在 `theme.css` 里，vite 处理样式时就不会顺手把 TTF emit 出来。`vite.config.ts` 的 `editionPlugin` 在 `--mode mini` 下删掉这条 link、给 `<html>` 打 `data-edition="mini"`，`generateBundle` 再断言一次（产物出现 `.ttf` 或 CSS 里还有字体引用就让构建失败）。

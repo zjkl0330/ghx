@@ -217,6 +217,54 @@ def run_round(pw, browser):
     check('全屏弹层无圆角', sheet and sheet['radius'] in ('0px', '0'), sheet)
     pg.screenshot(path=f'{OUT}/watch-round-detail.png')
     check('圆屏下无未捕获异常', not errors, errors[:2])
+
+    # ---- 系统字体放大到 2 倍 ----
+    # 圆屏可用宽度 124px，装上「名字 + Public + APK」三样：
+    # 修之前 1.8 倍要 132px、2 倍要 143px，超出部分被 overflow:hidden 切掉半个字。
+    # 修法是徽章收一档字号（10.5→8.5）让 1 倍一行放得下，再允许 .row-l1 换行兜住大字。
+    # 用改 computed font-size 模拟 Android WebView 的 textZoom：容器不变、字变大。
+    pg.goto(BASE)
+    pg.wait_for_timeout(2200)
+    pg.wait_for_selector('.rows .row', timeout=20000)
+    pg.evaluate("() => { document.documentElement.dataset.form = 'watch-round' }")
+    pg.evaluate(
+        """(k) => {
+          for (const el of document.querySelectorAll('body *')) {
+            const fs = parseFloat(getComputedStyle(el).fontSize)
+            if (!fs || fs < 6) continue
+            el.style.fontSize = (fs * k).toFixed(2) + 'px'
+            el.style.lineHeight = 'normal'
+          }
+        }""",
+        2.0,
+    )
+    pg.wait_for_timeout(500)
+    # mock 数据未必带 APK 标，样本不足就测不出裁切 —— 补两个徽章凑成真实的三件套
+    pg.evaluate(
+        """() => {
+          const l1 = document.querySelector('.row-l1')
+          if (!l1) return
+          // 最满的一行：私有 + 带安装包 + 已归档，三个标同时出现
+          for (const t of ['Private', 'APK', 'Archived']) {
+            if ([...l1.querySelectorAll('.badge')].some((b) => b.textContent.trim() === t)) continue
+            const s = document.createElement('span')
+            s.className = 'badge'
+            s.textContent = t
+            l1.appendChild(s)
+          }
+        }"""
+    )
+    pg.wait_for_timeout(200)
+    l1 = pg.evaluate(
+        """() => [...document.querySelectorAll('.row-l1')].map((el) => ({
+          t: (el.textContent || '').trim().slice(0, 18),
+          need: el.scrollWidth,
+          has: el.clientWidth,
+        }))"""
+    )
+    cut = [x for x in l1 if x['need'] > x['has'] + 2]
+    check('2 倍字号下标题行不裁切（徽章完整）', bool(l1) and not cut, cut)
+    pg.screenshot(path=f'{OUT}/watch-round-zoom2x.png')
     ctx.close()
 
 
