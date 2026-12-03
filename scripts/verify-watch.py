@@ -120,18 +120,24 @@ def metrics(pg):
       const name = document.querySelector('.row-name')
       const desc = document.querySelector('.row-desc')
       const top = document.querySelector('.topbar')
+      const page = document.querySelector('.page')
       const r = (el) => { if (!el) return null; const b = el.getBoundingClientRect();
         return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, w: b.width, h: b.height } }
+      const bs = bar ? getComputedStyle(bar) : null
+      const bg = bs ? bs.backgroundColor : ''
+      const alpha = bg.startsWith('rgba(') ? parseFloat(bg.slice(5).split(',')[3]) : 1
       return {
         form: de.dataset.form,
         vw: de.clientWidth, vh: de.clientHeight,
         scrollW: de.scrollWidth,
-        bar: r(bar), row: r(row), top: r(top),
+        bar: r(bar), row: r(row), top: r(top), page: r(page),
         rowFont: name ? parseFloat(getComputedStyle(name).fontSize) : 0,
         rowPadLeft: row ? parseFloat(getComputedStyle(row).paddingLeft) : 0,
         descShown: desc ? getComputedStyle(desc).display !== 'none' : false,
         barHeightVar: getComputedStyle(de).getPropertyValue('--tabbar-h').trim(),
         sideVar: getComputedStyle(de).getPropertyValue('--watch-side').trim(),
+        barAlpha: alpha,
+        barFilter: bs ? (bs.backdropFilter || 'none') : 'none',
       }
     }""")
 
@@ -167,7 +173,11 @@ def run_round(pw, browser):
     check('列表行高度 ≤ 62px（一屏至少两条）', m['row'] and m['row']['h'] <= 62, m['row'])
     check('描述在手表上不占行高', m['descShown'] is False, m['descShown'])
     check('仓库名字号 ≥ 11.5px', m['rowFont'] >= 11.5, m['rowFont'])
-    check('顶栏不换行（高度 ≤ 60px）', m['top'] and m['top']['h'] <= 60, m['top'])
+    check('顶栏压缩到 42px 以内（227 屏一屏多放内容）', m['top'] and m['top']['h'] <= 42, m['top'])
+    # 底栏是悬在列表上方的：实色等于把后面那半行字硬切一刀，看着像渲染坏了。
+    # 半透明 + 模糊必须同时成立 —— 只半透明不模糊时正文笔画会和图标糊在一起。
+    check('底栏半透明（背景 alpha ≤ 0.85）', m['barAlpha'] <= 0.85, m['barAlpha'])
+    check('底栏有背景模糊（backdrop-filter 含 blur）', 'blur' in m['barFilter'], m['barFilter'])
     # 13vw 换算成像素后才能比，直接读 row 的实际左内边距最准
     check('圆屏内缩已生效（行左内边距 ≥ 24px）', m['rowPadLeft'] >= 24, m['rowPadLeft'])
 

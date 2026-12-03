@@ -8053,17 +8053,46 @@ html[data-form^='watch'] .tabbar::before {
   display: none;
 }
 
-/* 底栏：一排小图标，居中，整体抬高到表盘安全区内 */
+/* 底栏：一排小图标，居中，整体抬高到表盘安全区内。
+ *
+ * 这里原来写的是 --surface-2 实色 —— 227px 的表盘上底栏悬在内容上方，
+ * 实色等于在列表中间钉了一块不透明的板：滚到底时后面那半行字被硬切一刀，
+ * 看着像渲染坏了。改成半透明 + 轻模糊：后面的字透得出来，图标又不会被
+ * 正文的笔画糊住。34px 高的一条，模糊成本可以接受；真撑不住也只是掉帧，
+ * 不会像手机那样整屏重采样。
+ *
+ * 不支持 backdrop-filter 的旧 WebView 必须退回接近实色，否则半透明变成
+ * 一层脏纱，图标和正文叠在一起谁都看不清（见下方 @supports 兜底）。
+ */
 html[data-form^='watch'] .tabbar {
   bottom: calc(var(--watch-bottom) + var(--safe-bottom));
   height: var(--tabbar-h);
   padding: 2px;
   gap: 0;
   border-radius: var(--tabbar-radius);
-  box-shadow: inset 0 1px 0 var(--glass-sheen);
-  background: var(--surface-2);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+  box-shadow:
+    inset 0 1px 0 var(--glass-sheen),
+    0 4px 14px rgba(0, 0, 0, 0.28);
+  background: rgba(33, 38, 45, 0.6);
+  -webkit-backdrop-filter: blur(9px) saturate(1.2);
+  backdrop-filter: blur(9px) saturate(1.2);
+}
+
+html[data-theme='light'][data-form^='watch'] .tabbar {
+  background: rgba(234, 238, 242, 0.66);
+  box-shadow:
+    inset 0 1px 0 var(--glass-sheen),
+    0 4px 14px rgba(31, 35, 40, 0.14);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html[data-form^='watch'] .tabbar {
+    background: rgba(33, 38, 45, 0.93);
+  }
+
+  html[data-theme='light'][data-form^='watch'] .tabbar {
+    background: rgba(234, 238, 242, 0.95);
+  }
 }
 
 /* 圆屏还要横向内缩，否则胶囊两端落在弧线外 */
@@ -8099,8 +8128,8 @@ html[data-form^='watch'] .app.with-tabs > .page {
  * 账号名也不再 ellipsis 到看不见，滑一下就能看到后面的按钮。
  */
 html[data-form^='watch'] .topbar {
-  gap: 5px;
-  padding: var(--watch-top) var(--watch-side) 4px;
+  gap: 4px;
+  padding: var(--watch-top) var(--watch-side) 0;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -8125,26 +8154,26 @@ html[data-form^='watch'] .topbar .spacer {
 }
 
 html[data-form^='watch'] .topbar .icon-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
 }
 
 html[data-form^='watch'] .topbar .icon-btn svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 
 html[data-form^='watch'] .avatar,
 html[data-form^='watch'] .avatar-btn {
-  width: 26px;
-  height: 26px;
-  font-size: 11px;
+  width: 22px;
+  height: 22px;
+  font-size: 10px;
 }
 
 html[data-form^='watch'] .who-name {
-  font-size: 11.5px;
-  max-width: 84px;
+  font-size: 10.5px;
+  max-width: 62px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -8167,19 +8196,19 @@ html[data-form^='watch'] .page-sub {
 
 /* ── 搜索与筛选 ── */
 html[data-form^='watch'] .search {
-  margin: 2px var(--watch-side) 0;
-  height: 26px;
+  margin: 1px var(--watch-side) 0;
+  height: 22px;
   gap: 5px;
-  padding: 0 8px;
-  border-radius: 8px;
+  padding: 0 7px;
+  border-radius: 7px;
 }
 
 html[data-form^='watch'] .search input {
-  font-size: 11.5px;
+  font-size: 11px;
 }
 
 html[data-form^='watch'] .segrow {
-  margin: 4px var(--watch-side) 0;
+  margin: 3px var(--watch-side) 0;
   gap: 4px;
 }
 
@@ -8197,8 +8226,8 @@ html[data-form^='watch'] .sortbtn {
 
 /* 高度统一在这里；字号与左右内边距见下方热门页那段（两处都命中同一元素） */
 html[data-form^='watch'] .seg button {
-  height: 24px;
-  padding: 2px 0;
+  height: 21px;
+  padding: 1px 0;
   border-radius: 5px;
 }
 
@@ -8207,7 +8236,7 @@ html[data-form^='watch'] .seg-n {
 }
 
 html[data-form^='watch'] .sortbtn {
-  height: 24px;
+  height: 21px;
   padding: 0 7px;
   font-size: 10px;
   gap: 3px;
@@ -8220,7 +8249,7 @@ html[data-form^='watch'] .sortbtn {
  * 这里把两个 seg 的内联 margin 和 chips 的内联 padding 一起压掉（所以带 !important）。
  */
 html[data-form^='watch'] .seg {
-  margin: 4px var(--watch-side) 0 !important;
+  margin: 3px var(--watch-side) 0 !important;
   padding: 1px;
   border-radius: 7px;
 }
@@ -8230,7 +8259,7 @@ html[data-form^='watch'] .seg button {
 }
 
 html[data-form^='watch'] .chips {
-  padding: 4px var(--watch-side) 0 !important;
+  padding: 3px var(--watch-side) 0 !important;
   gap: 5px;
 }
 
