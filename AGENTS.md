@@ -457,6 +457,7 @@ git push origin refs/tags/v<X.Y.Z>
 
   推完必须回验一次正文：`GET /repos/{o}/{r}/releases/tags/v<X.Y.Z>` 看 `body` 里小节标题还在不在 —— CI 只会照抄 tag 注解，注解缺了正文就缺了。
 - **正式版与预发布的开关写在 tag 注解里**：默认 `prerelease: true`（不占 `/releases/latest`、不催别人升级）；注解里出现 `<!-- release: stable -->` 时 CI 走另一条发布步骤，`prerelease: false` + `make_latest: true`。HTML 注释在 Release 页面渲染时看不见，所以机器标记和给人看的说明可以放在同一份注解里。
+- **这一行最容易漏，漏了也不报错**：Release 页面看着完全正常，只是静默发成了预发布，`/releases/latest` 还停在上一个版本 —— 只有主动 `GET /releases/latest` 比对 tag 名才看得出来。v1.5.2 就这么漏过一次。推送后才发现时**不要重推 tag**（会再跑一遍完整构建并覆盖资产），直接 `PATCH /releases/{id}` 传 `{"prerelease": false, "make_latest": "true"}`。
 - 发版说明直接取 tag 注解（`%(contents:subject)` + `%(contents:body)`），所以内容写在 tag 里，不写进代码。
 - **`git tag -a -F notes.txt` 默认 `--cleanup=strip`，会把以 `#` 开头的行当注释删掉** —— 正文里的 `## 小节标题` 会整行消失，Releases 上只剩连成一片的段落。v0.7.7、v0.8.2、v1.5.0 都踩过（每次都是事后用 `PATCH /releases/{id}` 补正文）。**根因不在 CI 也不在 `%(contents:body)`，是 tag 对象里本来就没有那几行** —— 先 `git tag -l --format='%(contents)' vX.Y.Z` 确认，别去改 workflow。
 - 一旦 tag 推上去，`main` 上的后续文档修正不会进这个 Release 的正文与源码包；要改正文用 `PATCH /repos/{owner}/{repo}/releases/{release_id}`（按 tag 名的端点只支持 GET，会 404）。
