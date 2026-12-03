@@ -70,7 +70,7 @@ Capacitor 7 + React 19 + TypeScript + Vite。没有 router、没有 markdown 库
 | `vault.ts` | 令牌保险库，AES-256-GCM。设备密钥 + 可选口令 guard；**主密钥（`secrets`）与副密钥（`secrets2`）两个加密区**，`setSecondary` / `secondarySecret` / `allSecrets` / `restore` |
 | `backup.ts` | 备份与恢复：文件名带账号与时间、设置白名单（`BACKUP_SETTING_KEYS`）、可选密钥整块 `PBKDF2(210k)+AES-256-GCM` 加密、解析容错、合并/覆盖写回 |
 | `reveal.ts` | 主密钥查看密码：PBKDF2-SHA256 存盐与哈希，`hasRevealPass` / `setRevealPass` / `checkRevealPass` / `clearRevealPass` |
-| `savefile.ts` | 文本存/取文件双通道：原生走 `Exporter` 插件（SAF，可选 Google 云端硬盘），网页走 `<a download>` 与 `<input type=file>` |
+| `savefile.ts` | 文件存/取双通道：原生走 `Exporter` 插件（SAF，可选 Google 云端硬盘），网页走 `<a download>` 与 `<input type=file>`。另加 `saveToPublic` —— 二进制另存（`Download/ghx` 或 SAF 面板），下载完成后把成品放到用户看得见的地方 |
 | `tokens.ts` | 令牌体检：`probeToken`、过期分级、风险 scope |
 | `repos.ts` | 仓库归一化、筛选（`RepoFilterVisibility` 四档：全部/公开/私有/**归档**）、`countBy`（公开+私有=全部，都不含归档）、批量动作计划 `planBatch` / `runBatchActions` |
 | `repo-meta.ts` | 仓库详情的元信息文案：`forkStatusText`（落后 / 领先 / 一致 / 已分叉，回答「要不要同步」而不是报数字）、`forkNeedsSync`（只在真的落后时提醒）、`licenseLabel`（`NOASSERTION` 当没有）、`dateOnly`、`forkOrigin`（parent 优先，只有 source 时标间接来源） |
@@ -114,8 +114,8 @@ Capacitor 7 + React 19 + TypeScript + Vite。没有 router、没有 markdown 库
 | `appearance.ts` | 外观偏好（强调色 / 底栏形态 / 底栏文字 / 背景 / 玻璃 / 动效）：`normalizeAppearance` 逐字段兜底、`applyAppearance` 只写 `<html data-*>`、`ACCENTS` 色板、`accentSwatch` |
 | `boot.ts` | 首屏遮罩的撤除：给 `#boot` 打 `data-leaving`，`transitionend` + 420ms 超时双保险，重复调用幂等 |
 | `format.ts` | 相对时间、短日期、体积、紧凑数字、路径切分 |
-| `download.ts` | 下载域：`DownloadTarget`（apk/asset/archive）、`mirrorOfUrl`、`measureRoutes`（**分批并发**）、`rankRoutes`（先分档再比速度）、`SpeedBoard`（按站点存、按自然日有效）、`parseDlParts` / `PARTS_OF` / `PARTS_LABEL`（**6 档分片**，旧值 `multi` 迁移成 `auto`）、`bgDownloadView`（后台下载横幅文案，纯函数可测） |
-| `native-download.ts` | 原生下载桥：`status` / `exists` / `takePending` / `notifyState` / `openNotifySettings` / `discardResume`，`status` 带 `resumeBytes` / `resumable` / `resumed`，字段与 `DownloadPlugin.java` 逐项对齐 |
+| `download.ts` | 下载域：`DownloadTarget`（apk/asset/archive）、`mirrorOfUrl`、`measureRoutes`（**分批并发**）、`rankRoutes`（先分档再比速度）、`SpeedBoard`（按站点存、按自然日有效）、`parseDlParts` / `PARTS_OF` / `PARTS_LABEL`（**6 档分片**，旧值 `multi` 迁移成 `auto`）、`parseDlSaveDir` / `DL_SAVE_LABEL` / `dlSaveDirHint`（**保存位置三档**）、`bgDownloadView`（后台下载横幅文案，纯函数可测） |
+| `native-download.ts` | 原生下载桥：`status` / `exists` / `takePending` / `notifyState` / `openNotifySettings` / `discardResume`，`status` 带 `resumeBytes` / `resumable` / `resumed`，字段与 `DownloadPlugin.java` 逐项对齐；另存的 `saveToPublic` / `mimeOfName` 从 `savefile.ts` 转出（Exporter 插件只在那里注册一次） |
 | `dl-history.ts` | 下载记录：`pushRecord` / `parseHistory` / `removeRecord`，上限 60、去重键 `repo\|kind\|name`、取消不留记录 |
 | `graphql.ts` | 批量查发行版资产（一页仓库一次请求）；`NOT_FOUND` 缓存空、`FORBIDDEN`/`RATE_LIMITED` 不缓存 |
 | `rel-badge.ts` | 仓库行 APK / EXE 标记的判定与缓存键 |
@@ -390,6 +390,8 @@ user / notifications / search / profile / settings / tokens / audit
 **通知与前台服务**（`DownloadService`）—— 它是唯一能挡 Android 12+ Cached Apps Freezer 的东西，**不是「顺便加个通知」**。`handleOnDestroy` 只解绑监听、不取消下载；终态通知必须先 `DETACH` 再 `notify`，顺序反了等于没发。
 
 `DownloadHub` 是进程级单例，`SharedPreferences` 里那份 `pending` 结果**取走即清空**，保证「界面已经没了时下载完成」也只记一次。
+
+**另存**（`ExporterPlugin.saveDownload`，v1.5.4）—— 用户要拿到安装包，「把下载目录换成公共目录」是错的解法：`ChunkedFetch` 的并行与续传都建在可 seek 的 `File` 上，`content://` 给不了。正确做法是下完再拷一份，下载链路不动。Android 10+ 走 `MediaStore.Downloads`（`RELATIVE_PATH=Download/ghx`、`IS_PENDING` 占位），零权限；9 及以下没有这条免权限的路，降级成 SAF 面板而不是申请存储权限。安装始终用私有目录那份 —— `FileProvider` 不覆盖公共目录。
 
 ## 硬约束（违反就是返工）
 
@@ -869,6 +871,15 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - 三条纪律见「样式」一节；`calm` 模式补了 `animation-delay: 0s`（只压时长会逐项闪现）。
   - 踩坑：动画进行中用 Playwright 截图会拍到「双帧叠影」（前一帧背景 + 当前帧弹层），看着像弹层半透明 —— 实际渲染没这回事，所以 `verify-motion.py` 的截图挪到落定后，动效由 `getAnimations()` / `animation-delay` 数值断言证明。
   - 验收：`verify-motion.py` 17 条，反向验证（抽掉 `.page` / `.sheet` 动画与整块 delay）挂 5 条。
+
+- **v1.5.4**：下完的包能放到用户看得见的地方（设置 → 下载 → 保存位置）。
+  - **不直接改写下载目标目录**，这是关键取舍：32 路切片与断点续传靠 `RandomAccessFile` 在固定偏移上写，MediaStore 的 `content://` 给不了可 seek 的句柄，换过去等于把续传和并行全砍掉。所以做成「下完再拷」——`ChunkedFetch` / `ResumeState` / `DownloadHub` 一行未改。
+  - `ExporterPlugin.saveDownload`：Android 10+ 写 `MediaStore.Downloads` 的 `Download/ghx`（`IS_PENDING=1` 占位、复制失败删条目），**不需要任何存储权限**；Android 9 及以下没有免权限的下载集合，自动降级成「每次询问」的 SAF 面板 —— 不静默失败，也不为这一个入口去申请全盘读写。
+  - 三档：`inner`（默认，旧行为）/ `system`（自动另存）/ `ask`（SAF，可存云盘）。键 `ghx.download.savedir`，缺失与坏值一律回落 `inner`。
+  - 另存在调起安装器**之前**做：安装器一起来页面就退到后台，复制可能被 Cached Apps Freezer 掐掉；本地拷 5–25 MB 不到一秒，不值得为这点时间把顺序反过来。另存失败不挡安装 —— 私有那份是好的。
+  - 安装仍走私有目录那份：`FileProvider` 只覆盖 `external-files-path`，公共目录里的文件在 Android 11 上只能用 `content://` 访问，改安装入口得不偿失。
+  - 验收：单测 1740（新增 13 条：解析回落、三键不撞、各档文案）；`scripts/verify-dlsavedir.py` 5 条（默认不写存储、切换落盘、刷新记忆、切「交给浏览器」后整块消失）；完整版 21.4 MB / mini 4.5 MB 均含 `saveDownload` 与 `ghx.download.savedir`。**真机未验** —— MediaStore 的实际落盘路径、同名冲突时系统自动加 `(1)` 的行为只能在设备上看。
+  - 顺带修手表上的一处文字重叠：筛选行三档（全部 / 公开 / 私有）用的是 `.seg button { flex: 1 }`，227px 下每档只剩 28px，而「全部 3」要 44px —— 文字溢出按钮、压到隔壁那一档上，三层字叠在一起。手表下改成按内容宽度排（40px）、隐藏计数、排序按钮只留图标，容器留横向滚动兜底。判据进 `verify-watch.py`：量按钮宽度，28px 那种必挂。
 
 - **v1.5.3**：手表版独立安装包 mini，4.4 MB（完整版仍 21 MB）；两包同码同签，互为替代安装。
   - 字体声明从 `theme.css` 拆到 `styles/font.css`，由 `index.html` 带 `data-ghx-font` 的 `<link>` 引入 —— 不在 `theme.css` 里，vite 处理样式时就不会顺手把 TTF emit 出来。`vite.config.ts` 的 `editionPlugin` 在 `--mode mini` 下删掉这条 link、给 `<html>` 打 `data-edition="mini"`，`generateBundle` 再断言一次（产物出现 `.ttf` 或 CSS 里还有字体引用就让构建失败）。

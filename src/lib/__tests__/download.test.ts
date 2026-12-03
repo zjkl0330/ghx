@@ -31,8 +31,14 @@ import {
   PARTS_OF,
   DL_PARTS_KEY,
   DOWNLOAD_MODE_KEY,
+  DL_SAVE_DIR_KEY,
+  DL_SAVE_LABEL,
+  dlSaveDirHint,
+  parseDlSaveDir,
+  serializeDlSaveDir,
   toRoutes,
   type DlParts,
+  type DlSaveDir,
   type DownloadTarget,
   type SpeedEntry,
 } from '../download'
@@ -588,7 +594,7 @@ describe('设置项说明', () => {
   })
 
   it('不能装的文件即使选了应用内也走浏览器', () => {
-    expect(modeHint('inner', true, false)).toContain('仍交给浏览器')
+    expect(modeHint('inner', true, false)).toContain('保存位置')
   })
 
   it('线路名优先用站点标签', () => {
@@ -764,5 +770,56 @@ describe('后台下载横幅', () => {
   it('文件名为空时给一句人话，不显示空白条', () => {
     const v = bgDownloadView({ ...base, running: true, fileName: '  ', bytes: 0, total: 10, kbps: 0 })!
     expect(v.name).toBe('下载')
+  })
+})
+
+describe('下载保存位置', () => {
+  it('默认落在应用内：老版本没这个键，行为不能变', () => {
+    expect(parseDlSaveDir(null)).toBe('inner')
+    expect(parseDlSaveDir(undefined)).toBe('inner')
+    expect(parseDlSaveDir('')).toBe('inner')
+  })
+
+  it('只认 system 与 ask，别的一律回落', () => {
+    expect(parseDlSaveDir('system')).toBe('system')
+    expect(parseDlSaveDir('ask')).toBe('ask')
+    expect(parseDlSaveDir('inner')).toBe('inner')
+    expect(parseDlSaveDir('external')).toBe('inner')
+    expect(parseDlSaveDir('SYSTEM')).toBe('inner')
+  })
+
+  it('序列化后能原样解析回来', () => {
+    const all: DlSaveDir[] = ['inner', 'system', 'ask']
+    for (const v of all) {
+      expect(parseDlSaveDir(serializeDlSaveDir(v))).toBe(v)
+    }
+  })
+
+  it('三个键互不相同，改一个不能把另一个冲掉', () => {
+    expect(DL_SAVE_DIR_KEY).not.toBe(DL_PARTS_KEY)
+    expect(DL_SAVE_DIR_KEY).not.toBe(DOWNLOAD_MODE_KEY)
+    expect(DL_SAVE_DIR_KEY).toContain('savedir')
+  })
+
+  it('每档都有中文名，面板上不会出现空按钮', () => {
+    for (const k of ['inner', 'system', 'ask'] as DlSaveDir[]) {
+      expect(DL_SAVE_LABEL[k].length).toBeGreaterThan(0)
+    }
+  })
+
+  it('系统下载要说清「另存是拷贝、多占一份空间」', () => {
+    const h = dlSaveDirHint('system', true)
+    expect(h).toContain('下载/ghx')
+    expect(h).toContain('多占')
+    // 断点续传不受影响，这句是用户最担心的地方
+    expect(h).toContain('断点续传')
+  })
+
+  it('每次询问要说清「不记忆目录」', () => {
+    expect(dlSaveDirHint('ask', true)).toContain('每次')
+  })
+
+  it('网页版直接说这项不生效', () => {
+    expect(dlSaveDirHint('system', false)).toContain('浏览器')
   })
 })

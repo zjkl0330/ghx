@@ -35,6 +35,16 @@ export interface PickedFile {
 interface ExporterBridge {
   saveFile(o: { fileName: string; mime: string; text: string }): Promise<{ saved?: boolean; name?: string }>
   pickFile(o: { mime: string }): Promise<{ cancelled?: boolean; name?: string; text?: string }>
+  /**
+   * 把已落盘的二进制文件另存一份（APK / ZIP）。文本走 saveFile，这个走字节流 ——
+   * 两个不能合并：APK 二十几兆，读成字符串再写回去既慢又可能被编码弄坏。
+   */
+  saveDownload(o: {
+    path: string
+    fileName: string
+    mime?: string
+    mode: 'system' | 'ask'
+  }): Promise<{ saved?: boolean; uri?: string; display?: string; where?: string; error?: string }>
 }
 
 const Exporter = registerPlugin<ExporterBridge>('Exporter')
@@ -158,4 +168,68 @@ export async function pickTextFile(mime = 'application/json'): Promise<PickedFil
 /** 备份面板上给按钮写文案用：原生端是系统面板（含云盘），网页端就是下载 */
 export function saveTargetLabel(): string {
   return isNative() ? '保存到文件 / 云盘' : '下载备份文件'
+}
+
+/* ---------------- 二进制另存（下载完成的成品） ---------------- */
+
+export interface SaveTargetResult {
+  saved: boolean
+  /** content:// 地址，公共目录下只能用它访问 */
+  uri?: string
+  /** 落盘后的完整路径（系统下载是 `Download/ghx/xxx.apk`） */
+  where?: string
+  /** 系统返回的文件名；「每次询问」时用户可能改过名 */
+  display?: string
+  /** 失败原因，已中文化；saved=false 且没有 error 表示用户按了返回 */
+  error?: string
+}
+
+/**
+ * 把下好的文件另存一份到用户能看到的地方。
+ *
+ * 为什么不在下载时就写公共目录：原生下载器靠 RandomAccessFile 做 32 路切片与断点续传，
+ * MediaStore 的 content:// 给不了可 seek 的句柄 —— 换过去等于把续传和并行全砍掉。
+ * 所以做成「下完再拷」：下载链路一个字不动，用户照样能在文件管理器里拿到包。
+ *
+ * mode=system 写「下载/ghx」，不弹窗；mode=ask 交给系统「保存到」面板。
+ * Android 9 及以下没有免权限的下载集合，原生侧会自动降级成 ask。
+ */
+export async function saveToPublic(o: {
+  path: string
+  fileName: string
+  mime?: string
+  mode: 'system' | 'ask'
+}): Promise<SaveTargetResult> {
+  if (!isNative()) return { saved: false, error: '当前环境不支持另存' }
+  try {
+    const r = await Exporter.saveDownload({
+      path: o.path,
+      fileName: o.fileName,
+      ...(o.mime ? { mime: o.mime } : {}),
+      mode: o.mode,
+    })
+    return {
+      saved: !!r?.saved,
+      ...(r?.uri ? { uri: r.uri } : {}),
+      ...(r?.where ? { where: r.where } : {}),
+      ...(r?.display ? { display: r.display } : {}),
+      ...(r?.error ? { error: r.error } : {}),
+    }
+  } catch (err) {
+    const msg = (err as Error)?.message ?? String(err ?? '')
+    if (/not implemented|not available/i.test(msg)) return { saved: false, error: '这个版本的壳还不支持另存' }
+    if (/ENOSPC|No space left/i.test(msg)) return { saved: false, error: '手机存储空间不足' }
+    return { saved: false, error: msg.slice(0, 80) || '另存失败' }
+  }
+}
+
+/** 按扩展名给 MIME：安装器靠它判断能不能装，写错会打不开 */
+export function mimeOfName(name: string): string {
+  const n = (name ?? '').toLowerCase()
+  if (n.endsWith('.apk')) return 'application/vnd.android.package-archive'
+  if (n.endsWith('.zip')) return 'application/zip'
+  if (n.endsWith('.tar.gz') || n.endsWith('.tgz')) return 'application/gzip'
+  if (n.endsWith('.json')) return 'application/json'
+  if (n.endsWith('.txt') || n.endsWith('.md')) return 'text/plain'
+  return 'application/octet-stream'
 }

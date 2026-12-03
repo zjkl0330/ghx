@@ -95,6 +95,53 @@ export function serializeDlParts(v: DlParts): string {
   return parseDlParts(v)
 }
 
+/**
+ * 下载完成后把成品放哪儿。
+ *
+ * 原生下载器必须把文件下在自己的目录里 —— 断点续传靠 RandomAccessFile 定位，
+ * 只有普通文件能做到；改写到 MediaStore 的 content:// 上，32 路切片就全废了。
+ * 所以「换目录」这件事被拆成两步：先下完，再另存。
+ *
+ *   inner  —— 只有 App 自己看得到（Android/data/…/Download）。默认，行为与旧版一致。
+ *   system —— 另存一份到「下载/ghx」，文件管理器、安装器、第三方应用都能打开。
+ *   ask    —— 每次下完弹系统「保存到」面板，用户自己挑，包括网盘。
+ *
+ * 无论选哪个，安装仍然走 App 里的那份：FileProvider 只覆盖私有目录，
+ * 而公共目录里的文件在 Android 11 上只能用 content:// 访问。
+ */
+export type DlSaveDir = 'inner' | 'system' | 'ask'
+
+export const DL_SAVE_DIR_KEY = 'ghx.download.savedir'
+
+/** 容错解析：旧版本没有这个键，坏值一律按 inner */
+export function parseDlSaveDir(raw: string | null | undefined): DlSaveDir {
+  const v = (raw ?? '').trim()
+  if (v === 'system' || v === 'ask') return v
+  return 'inner'
+}
+
+export function serializeDlSaveDir(v: DlSaveDir): string {
+  return parseDlSaveDir(v)
+}
+
+/** 设置页与完成提示共用，别让两处文案漂掉 */
+export const DL_SAVE_LABEL: Record<DlSaveDir, string> = {
+  inner: '应用内',
+  system: '系统下载',
+  ask: '每次询问',
+}
+
+export function dlSaveDirHint(dir: DlSaveDir, native: boolean): string {
+  if (!native) return '网页版由浏览器决定存哪儿，这一项只在装进手机的 App 里生效。'
+  if (dir === 'system') {
+    return '下完自动复制一份到「下载/ghx」。文件管理器里能直接看到，也能用别的安装器打开；安装仍走 App 里的那份，断点续传不受影响。多占一份空间，安装包一般 5–25 MB。'
+  }
+  if (dir === 'ask') {
+    return '每次下载完成弹系统「保存到」面板，自己挑位置，可以存进云盘。挑的目录不做记忆 —— 每次都要点一下，适合偶尔留档。'
+  }
+  return '只放在 Android/data/dev.zjkl.ghx/files/Download。省空间、装完即走，但 Android 11 起文件管理器进不去这个路径，想拿安装包给别人就得改这里。'
+}
+
 export interface DownloadRoute {
   url: string
   /** 站点 base，用于显示站名和测速 */
@@ -679,7 +726,7 @@ export function modeHint(mode: DownloadMode, native: boolean, installable = true
     return '交给系统浏览器下载：进度在通知栏，下完要自己点开安装。适合浏览器里装了下载插件、或想留一份安装包的情形。'
   }
   if (!installable) {
-    return '应用内下载只对安装包有意义：其它附件下在 App 私有目录，文件管理器里看不到，所以仍交给浏览器。'
+    return '应用内下载只对安装包有意义：其它附件默认落在 App 私有目录，想用别的应用打开，把设置里的「保存位置」改成系统下载或每次询问。'
   }
   return 'App 自己下载并直接调起系统安装器：有进度、不用跳浏览器。首次使用系统会问一次「允许安装未知应用」。'
 }

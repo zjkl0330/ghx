@@ -1,7 +1,15 @@
 import { useState } from 'react'
 import { DEFAULT_BASE_URL } from '../lib/api'
 import { formatSpeed, mirrorLabel } from '../lib/mirrors'
-import { modeHint, PARTS_LABEL, type DownloadMode, type DlParts } from '../lib/download'
+import {
+  dlSaveDirHint,
+  DL_SAVE_LABEL,
+  modeHint,
+  PARTS_LABEL,
+  type DlSaveDir,
+  type DownloadMode,
+  type DlParts,
+} from '../lib/download'
 import {
   ACCENTS,
   accentSwatch,
@@ -62,6 +70,9 @@ interface Props {
   /** 应用内下载要不要切片并行；线路不认 Range 时原生侧自动退回单线程 */
   dlParts: DlParts
   onDlParts: (v: DlParts) => void
+  /** 下完之后把成品放哪儿：App 私有 / 系统下载 / 每次询问 */
+  dlSaveDir: DlSaveDir
+  onDlSaveDir: (v: DlSaveDir) => void
   /**
    * 通知栏进度能不能看见。null 表示还没查到 —— 查不到就别吓唬用户，
    * 只有明确 false 时才显示「去开启」。
@@ -812,6 +823,24 @@ export function SettingsPage(p: Props) {
 
             {p.downloadMode === 'inner' && (
               <>
+                <div className="tgl-label" style={{ marginTop: 14 }}>
+                  保存位置
+                </div>
+                <div className="seg sm dl-savedir-seg" style={{ margin: 0, flexWrap: 'wrap' }}>
+                  {(['inner', 'system', 'ask'] as DlSaveDir[]).map((k) => (
+                    <button
+                      key={k}
+                      className={p.dlSaveDir === k ? 'on' : ''}
+                      onClick={() => p.onDlSaveDir(k)}
+                    >
+                      {DL_SAVE_LABEL[k]}
+                    </button>
+                  ))}
+                </div>
+                <div className="hint" style={{ marginTop: 8 }}>
+                  {dlSaveDirHint(p.dlSaveDir, p.native)}
+                </div>
+
                 <div className="tgl-label" style={{ marginTop: 14 }}>
                   分片下载 · 最高 32 路
                 </div>

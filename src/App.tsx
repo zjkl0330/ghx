@@ -176,9 +176,13 @@ import {
   parseDlParts,
   serializeDlParts,
   DL_PARTS_KEY,
+  parseDlSaveDir,
+  serializeDlSaveDir,
+  DL_SAVE_DIR_KEY,
   PARTS_OF,
   type DownloadMode,
   type DlParts,
+  type DlSaveDir,
   type DownloadTarget,
 } from './lib/download'
 import { appendRecord, clearHistory, readHistory, recordFromPending, type DlRecord } from './lib/dl-history'
@@ -494,6 +498,11 @@ export default function App() {
   const [downloadMode, setDownloadMode] = useState<DownloadMode>('outer')
   /** 应用内下载切几路并行。默认「自动」：原生按文件大小算，封顶 32 路 */
   const [dlParts, setDlParts] = useState<DlParts>('auto')
+  /**
+   * 下完之后另存到哪儿。默认「应用内」—— 与旧版行为一致，不多占空间。
+   * 想拿安装包给别的应用打开，改成「系统下载」即落到 /sdcard/Download/ghx。
+   */
+  const [dlSaveDir, setDlSaveDir] = useState<DlSaveDir>('inner')
   /**
    * 通知栏进度能不能看见。null=还没查过。
    * 只在原生壳里有意义：Android 13+ 没给通知权限时，下载照跑但消息栏一片空白，
@@ -1423,6 +1432,11 @@ export default function App() {
         if (cancelled) return
         setDlParts(parseDlParts(savedDlParts))
 
+        // 保存位置：老版本没有这个键，落在应用内（旧行为）
+        const savedDlSaveDir = await kv.get(DL_SAVE_DIR_KEY)
+        if (cancelled) return
+        setDlSaveDir(parseDlSaveDir(savedDlSaveDir))
+
         // 剪贴板直达：老版本没有这个键，解析成「开」
         const savedClipOpen = await kv.get(CLIP_OPEN_KEY)
         if (cancelled) return
@@ -2304,6 +2318,26 @@ export default function App() {
     [showToast],
   )
 
+  const changeDlSaveDir = useCallback(
+    (v: DlSaveDir) => {
+      setDlSaveDir(v)
+      if (kvRef.current) void kvRef.current.set(DL_SAVE_DIR_KEY, serializeDlSaveDir(v))
+      // 网页端这一项不生效：下载由浏览器接管，存哪儿轮不到本应用决定
+      if (!Capacitor.isNativePlatform()) {
+        showToast('网页版由浏览器决定存哪儿，装进手机后才生效')
+        return
+      }
+      showToast(
+        v === 'system'
+          ? '下完会另存一份到「下载/ghx」'
+          : v === 'ask'
+            ? '下完会问你存到哪儿'
+            : '只存在 App 内部，不再另存',
+      )
+    },
+    [showToast],
+  )
+
   const changeClipOpen = useCallback(
     (on: boolean) => {
       setClipOpen(on)
@@ -3117,6 +3151,8 @@ export default function App() {
           downloadMode={downloadMode}
           dlParts={dlParts}
           onDlParts={changeDlParts}
+          dlSaveDir={dlSaveDir}
+          onDlSaveDir={changeDlSaveDir}
           notifyVisible={notifyVisible}
           onOpenNotifySettings={() => void openNotifySettings()}
           onDownloadMode={changeDownloadMode}
@@ -4111,6 +4147,7 @@ export default function App() {
           mode={downloadMode}
           onMode={changeDownloadMode}
           parts={PARTS_OF[dlParts]}
+          saveDir={dlSaveDir}
           onClose={() => closeSheetTo(downloadReturn)}
           onToast={showToast}
           auth={client?.authToken ?? null}

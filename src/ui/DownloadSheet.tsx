@@ -16,6 +16,7 @@ import {
   safeFileName,
   targetSummary,
   writeSpeedBoard,
+  type DlSaveDir,
   type DownloadMode,
   type DownloadRoute,
   type DownloadTarget,
@@ -30,7 +31,9 @@ import {
   downloadStatus,
   innerDownload,
   installApk,
+  mimeOfName,
   nativeDownloadAvailable,
+  saveToPublic,
   takePendingDownload,
 } from '../lib/native-download'
 import { appendRecord, makeRecord, recordFromPending } from '../lib/dl-history'
@@ -66,6 +69,11 @@ interface Props {
   onToast: (msg: string) => void
   /** 需要鉴权的资源（CI 产物）才传；传了就会带到请求头里 */
   auth?: string | null
+  /**
+   * 下完把成品放哪儿。'inner' 只留 App 私有目录，'system' 另存到 下载/ghx，
+   * 'ask' 弹系统「保存到」面板。另存是拷贝，不挪原件 —— 安装器仍走私有那份。
+   */
+  saveDir?: DlSaveDir
 }
 
 export function DownloadSheet(p: Props) {
@@ -89,6 +97,8 @@ export function DownloadSheet(p: Props) {
   } | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [savedPath, setSavedPath] = useState<string | null>(null)
+  /** 另存到公共目录后的完整位置，空串表示没另存 */
+  const [savedWhere, setSavedWhere] = useState('')
   /** 上次停下时已下的字节数；>0 表示有断点可续 */
   const [resumeAt, setResumeAt] = useState(0)
   const cancelledRef = useRef(false)
@@ -363,10 +373,31 @@ export function DownloadSheet(p: Props) {
         if (!aliveRef.current) return
         setSavedPath(res.path)
         setResumeAt(0)
+
+        // 另存在安装之前做：调起安装器之后本页就退到后台，复制可能被系统掐掉。
+        // 本地拷一份 5–25 MB 通常不到一秒，不值得为这点时间把顺序反过来。
+        const dir = p.saveDir ?? 'inner'
+        if (dir !== 'inner') {
+          const r = await saveToPublic({
+            path: res.path,
+            fileName: safeFileName(p.target.fileName),
+            mime: mimeOfName(p.target.fileName),
+            mode: dir,
+          })
+          if (!aliveRef.current) return
+          if (r.saved) {
+            // 'ask' 模式下系统返回的是用户挑的名字，别拿文件名冒充路径
+            setSavedWhere(r.where || r.display || '')
+          } else if (r.error) {
+            // 另存失败不该挡安装 —— 私有那份是好的，装完照常能用
+            p.onToast(`另存没成功：${r.error}`)
+          }
+        }
+
         // 只有安装包才需要调安装器；产物是 zip，交给系统查看器即可
         if (!p.target.installable) {
           setPhase('done')
-          p.onToast('已保存到 App 的下载目录')
+          p.onToast(dir !== 'inner' ? '已下载并另存' : '已保存到 App 的下载目录')
           return
         }
         setPhase('installing')
@@ -584,6 +615,14 @@ export function DownloadSheet(p: Props) {
         {phase === 'installing' && (
           <div className="dl-prog-line" style={{ marginTop: 10 }}>
             <span>下载完成，正在调起安装器…</span>
+          </div>
+        )}
+
+        {savedWhere && (
+          <div className="dl-note">
+            <span className="ellipsis">
+              已另存到 <b className="mono">{savedWhere}</b>
+            </span>
           </div>
         )}
 

@@ -315,3 +315,11 @@ export async function openNotifySettings(): Promise<void> {
     // 跳不过去就只能作罢，不弹错误打断下载
   }
 }
+
+/* ---------------- 另存到公共目录 ---------------- */
+
+/*
+ * 实现放在 savefile.ts —— 那是 Exporter 插件唯一的 JS 门面。
+ * 这里只做转出，免得同一个原生插件被 registerPlugin 注册两次。
+ */
+export { mimeOfName, saveToPublic, type SaveTargetResult } from './savefile'
