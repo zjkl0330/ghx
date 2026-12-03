@@ -1003,7 +1003,29 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
 | 关掉毛玻璃、投影、氛围光、入场动画 | 手表 GPU 与电量撑不住，圆屏上也看不出玻璃边界 |
 | 详情统计 2×2 | 四列时每格 40px，「Python」被截成「Pythc」 |
 
-**验收**：`xvfb-run -a python3 scripts/verify-watch.py`（227 圆屏 / 320 方屏 / 390 手机对照，25 条）。
+**手势（v1.5.10）**：圆屏没有实体返回键，底栏三个图标也只有 40px 宽，所以补了一层页面级手势。
+判定在 `src/lib/swipe.ts`（纯函数，18 条单测），事件在 `src/ui/useWatchSwipe.ts`。
+
+| 位置 | 右滑 | 左滑 |
+|---|---|---|
+| 主界面 | 上一个页签（第一个不动） | 下一个页签（最后一个不动） |
+| 二级页面 / 弹层 | 返回上一层（与物理返回键同一套 `applyBack`） | 不动 —— 那是想滚内容 |
+
+三个必须记住的实现约束：
+
+1. **只能用 touch 事件，不能用 pointer**。默认 `touch-action` 会把横向手势交给原生滚动，
+   Chromium 判定为滚动后直接发 `pointercancel`，`pointerup` 永远不来，手势结算不了。
+   `touchmove` 用 `passive: false`，方向锁定为横向时立刻 `preventDefault()`。
+2. **只在 `watchOn` 时挂载**。手机上左右滑是系统返回手势的地盘，套一层自家手势只会打架。
+3. **横滚容器「还有余量就让路」**。筛选行、chips、代码块都是 `overflow-x: auto`：
+   还能滚时手指归它，滚到边界再继续滑才接管。否则仓库主页顶部那条标签条会吞掉整个
+   右滑返回（`.chipwrap` 占 168px 宽 × 一整行）。
+
+手势成立后要吃掉紧随其后的一次 click（400ms 内），否则「右滑返回」会顺带把松手位置的仓库点开。
+
+**验收**：`xvfb-run -a python3 scripts/verify-watch.py`（227 圆屏 / 320 方屏 / 390 手机对照，31 条）；
+手势单独一条 `xvfb-run -a python3 scripts/verify-swipe.py`（16 条，CDP 投递真实触摸点）。
+手势脚本自带反证：把手势开关关掉，切页签 / 收弹层 / 路由返回 / 防误触四条必挂。
 真机未验，见「现在到哪一步了」。
 
 ## 两个安装包（full / mini）

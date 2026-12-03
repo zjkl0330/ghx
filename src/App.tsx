@@ -219,6 +219,8 @@ import {
   type MultiKind,
   type MultiResult,
 } from './lib/multi'
+import { currentWatchForm } from './lib/watch'
+import { useWatchSwipe } from './ui/useWatchSwipe'
 import { AccountSheet } from './ui/AccountSheet'
 import { AddTokenSheet } from './ui/AddTokenSheet'
 import { AuditLog } from './ui/AuditLog'
@@ -392,6 +394,24 @@ export default function App() {
   const [translateStore, setTranslateStore] = useState<TranslationStore | null>(null)
 
   const [tab, setTab] = useState<Tab>('repos')
+  /**
+   * 当前是不是手表形态。
+   *
+   * 样式只认 `<html data-form>`，但手势是 JS 逻辑，需要一个能触发重渲染的状态。
+   * 原生 WatchBridge 可能在页面加载后才把 data-form 从猜的 watch-square 改成
+   * watch-round，所以用 MutationObserver 跟着改。
+   */
+  const [watchOn, setWatchOn] = useState(() => currentWatchForm() !== 'phone')
+
+  // 原生可能在 hydration 之后才写入精确形状，跟着 data-form 走
+  useEffect(() => {
+    const root = document.documentElement
+    const sync = () => setWatchOn(currentWatchForm() !== 'phone')
+    sync()
+    const mo = new MutationObserver(sync)
+    mo.observe(root, { attributes: true, attributeFilter: ['data-form'] })
+    return () => mo.disconnect()
+  }, [])
   /** 底栏要显示哪些入口，用户可在设置里勾 */
   const [tabs, setTabs] = useState<TabKey[]>(DEFAULT_TABS)
   /** 路由栈。空数组代表主界面，其余每一层都是一个可返回的页面 */
@@ -2894,6 +2914,37 @@ export default function App() {
     setTab(next)
     setRouteStack([])
   }
+
+  /*
+   * 手表横向手势。
+   *
+   * 圆屏没有实体返回键，屏幕边缘的系统手势在 WebView 里时常被页面滚动吃掉；
+   * 左右切页签也只靠底栏三个小图标，手指按不准。所以补一层页面级手势：
+   *
+   * - 二级页面右滑 = 返回上一级（和物理返回键同一套 applyBack，弹层会被逐层收掉）；
+   * - 主界面左右滑 = 切上 / 下一个页签，顺序跟底栏一致。
+   *
+   * 弹层打开时把深度伪造成 1：此时右滑该关弹层，而不是在弹层底下换页签。
+   */
+  const watchOverlay = sheet !== 'none' || selectMode || activeWorkflow !== null
+  useWatchSwipe(
+    watchOn && unlocked,
+    {
+      depth: routeStack.length > 0 || watchOverlay ? 1 : 0,
+      tabIndex: tabs.indexOf(tab),
+      tabCount: tabs.length,
+    },
+    (kind) => {
+      if (kind === 'back') {
+        applyBack()
+        return
+      }
+      const next = tabs[tabs.indexOf(tab) + (kind === 'next' ? 1 : -1)]
+      if (!next) return
+      if (next === 'pipelines') openPipelines(pipelineRepo ?? repos[0] ?? null)
+      else go(next)
+    },
+  )
 
   // 简介机翻：只翻当前列表前 30 条 + 正在看的详情，结果按 full_name 索引。
   // 钩子必须放在口令屏 / 锁定屏的提前 return 之前，否则钩子数量会不固定。
