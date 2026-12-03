@@ -89,6 +89,8 @@ def run_watch(pw, browser):
     check('收起时不透明度归零', d['opacity'] <= 0.05, d['opacity'])
     check('收起时不吃点击', d['pe'] == 'none', d['pe'])
     check('确实滚动了', d['scroll'] > 20, d['scroll'])
+    # 等 transform 过渡结束再截：0.22s 的位移中途拍下来，底栏还挂在半空
+    pg.wait_for_timeout(320)
     pg.screenshot(path='docs/screenshots/watch-dock-away.png')
 
     # —— 停手 0.7s 自己回来 ——
