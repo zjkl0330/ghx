@@ -232,6 +232,18 @@ export function DavPanel(p: Props) {
 
       {editing && (
         <>
+          {/*
+           * 「为什么没有 Google 云端硬盘」——这个问题在设置里被问过不止一次。
+           * Drive 的 API 要 OAuth，取 token 得带 client_secret；纯前端把它写进包里
+           * 等于公开，项目也不做后端，所以应用内同步只走 WebDAV。
+           * 但 Drive 并不需要在这里配：安卓的系统「保存到」面板本身就列出 Drive
+           * （DocumentsProvider），走「下载备份文件」就能直接存进去，连授权都不用。
+           */}
+          <div className="hint" style={{ marginTop: 12 }}>
+            这里只配 WebDAV（坚果云 / Nextcloud / InfiniCLOUD / 群晖）。想存 Google 云端硬盘不用在这里配：
+            回「导出」点「下载备份文件」，在系统的「保存到」面板里选 Drive 即可，不需要账号授权。
+          </div>
+
           <div className="field" style={{ marginTop: 14 }}>
             <label htmlFor="davurl">服务器地址</label>
             <input

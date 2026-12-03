@@ -8,6 +8,7 @@ import {
   type RestoreMode,
 } from '../lib/backup'
 import { pickTextFile, saveTargetLabel, saveTextFile } from '../lib/savefile'
+import { copyTextResult } from '../lib/clipboard'
 import { davReady, davUpload, type DavConfig, type DavTransport } from '../lib/webdav'
 import type { DavLoaded } from '../lib/dav-config'
 import { DavPanel } from './DavPanel'
@@ -57,6 +58,15 @@ function sizeText(text: string): string {
 }
 
 /**
+ * 复制到剪贴板的体积上限。
+ *
+ * 备份正常 10–60 KB，远不到这里。设这条线是因为 execCommand 兜底要整段塞进
+ * 一个 textarea 再选中 —— 几百 KB 在低端机上会明显卡一下，上 MB 直接假死。
+ * 真超了让用户走文件，别为一个「顺手复制」把界面搞僵。
+ */
+const COPY_MAX_BYTES = 256 * 1024
+
+/**
  * 备份与恢复。
  *
  * 两块内容放在同一个面板里：上面导出、下面恢复。用户的心智是「备份这件事」，
@@ -77,9 +87,11 @@ export function BackupSheet(p: Props) {
 
   const [withSecrets, setWithSecrets] = useState(true)
   const [pass, setPass] = useState('')
-  const [busy, setBusy] = useState<'export' | 'restore' | 'cloud' | null>(null)
+  const [busy, setBusy] = useState<'export' | 'restore' | 'cloud' | 'copy' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<{ name: string; size: string } | null>(null)
+  /** 已复制到剪贴板的体积；与 saved 分开，两个动作各有各的回执 */
+  const [copied, setCopied] = useState<string | null>(null)
   /** 已经传到云盘的那一份（留在屏幕上，避免用户重复点） */
   const [cloudSaved, setCloudSaved] = useState<string | null>(null)
 
@@ -140,8 +152,45 @@ export function BackupSheet(p: Props) {
     }
   }
 
-  async function chooseFile() {
+  /**
+   * 复制备份文本到剪贴板。
+   *
+   * 用在「不落盘、也不传云盘，只是临时换台机器粘过去」这种一次性的场合 ——
+   * 手机复制、电脑备忘录里粘贴，立刻就是一份完整的 JSON。
+   * 带密钥导出时这里拿到的仍是 AES 密文，剪贴板里没有令牌明文，
+   * 但这份文本依旧等于密码本，面板底部那句提醒对它同样成立。
+   */
+  async function doCopy() {
     if (busy) return
+    if (withSecrets && pass.length < BACKUP_PASS_MIN) {
+      setError(`连同密钥导出需要先设一个至少 ${BACKUP_PASS_MIN} 位的导出密码`)
+      return
+    }
+    setError(null)
+    setCopied(null)
+    setBusy('copy')
+    try {
+      const { text } = await p.onExport({ withSecrets, passphrase: withSecrets ? pass : '' })
+      const bytes = new TextEncoder().encode(text).length
+      if (bytes > COPY_MAX_BYTES) {
+        setError(`备份有 ${sizeText(text)}，超过剪贴板上限 256 KB，请改用「${saveTargetLabel()}」`)
+        return
+      }
+      const r = await copyTextResult(text)
+      if (!r.ok) {
+        setError(`复制失败：${r.error ?? '剪贴板不可用'}`)
+        return
+      }
+      setCopied(sizeText(text))
+      p.onToast('备份内容已复制到剪贴板')
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function chooseFile() {    if (busy) return
     setError(null)
     try {
       const file = await pickTextFile('application/json')
@@ -287,6 +336,7 @@ export function BackupSheet(p: Props) {
               onClick={() => {
                 setWithSecrets((v) => !v)
                 setError(null)
+                setCopied(null)
               }}
             >
               <span className={`multi-box${withSecrets ? ' on' : ''}`} aria-hidden>
@@ -311,6 +361,7 @@ export function BackupSheet(p: Props) {
                   onChange={(e) => {
                     setPass(e.target.value)
                     setError(null)
+                    setCopied(null)
                   }}
                   placeholder="恢复时要输同一个密码"
                 />
@@ -343,6 +394,25 @@ export function BackupSheet(p: Props) {
                 <Icon name="check" size={13} />
                 <span>
                   已存到云盘 <b>{cloudSaved}</b>
+                </span>
+              </div>
+            )}
+
+            <button
+              className="btn ghost block"
+              style={{ marginTop: 8 }}
+              disabled={busy !== null}
+              onClick={() => void doCopy()}
+            >
+              <Icon name={busy === 'copy' ? 'refresh' : 'copy'} size={14} />
+              {busy === 'copy' ? '正在复制…' : '复制备份内容'}
+            </button>
+
+            {copied && (
+              <div className="bk-done" style={{ marginTop: 8 }}>
+                <Icon name="check" size={13} />
+                <span>
+                  已复制 <b>{copied}</b> 到剪贴板，可直接粘贴
                 </span>
               </div>
             )}
