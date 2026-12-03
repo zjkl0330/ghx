@@ -12,6 +12,7 @@
 import json
 import os
 import re
+from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
 
@@ -239,6 +240,23 @@ def main():
         )
         print(f'点选第 {target_idx + 1} 行（{target_label}）：列表顺序不变，仅该行高亮')
         pg.screenshot(path=f'{OUT}/dl-picked-0910.png')
+
+        # ── 4. 交给浏览器：手选的线路直接用，不能再被「第一名」顶掉 ──
+        # 网页端没有原生通道，effectiveMode 恒为 outer，点主按钮就走外链。
+        # 以前这里无条件 pickReachable，网页端 headReachable 恒 true，
+        # 于是永远返回第一条 —— 手选白选。现在有手选就直接用。
+        pg.evaluate("""() => {
+          window.__opened = []
+          window.open = (u) => { window.__opened.push(String(u)); return null }
+        }""")
+        pg.locator('button.btn.primary').first.click()
+        pg.wait_for_timeout(800)
+        opened = pg.evaluate("() => window.__opened")
+        assert len(opened) == 1, f'应只打开一个地址，实际 {opened}'
+        host = urlparse(opened[0]).hostname or ''
+        want = target_label.split()[0]
+        assert host == want, f'打开的是 {host}，手选的是 {want}（{opened[0]}）'
+        print(f'交给浏览器：打开 {host}（手选那条），没有回落到第一条')
 
         b.close()
         print('全部断言通过')

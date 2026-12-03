@@ -469,6 +469,46 @@ export function fastestRoute(entries: SpeedEntry[]): DownloadRoute | null {
   return hit?.route ?? null
 }
 
+/**
+ * 把手选的那条排到最前。
+ *
+ * 用户点某一行就是在表态；它可能在测速里排第四，也可能今天没样本（自建站刚加）。
+ * 排到队首而不是替换整张表：后面几条仍然是失败后的退路。
+ */
+export function queueWithPicked(routes: DownloadRoute[], picked: string | null): DownloadRoute[] {
+  if (!picked) return routes
+  const hit = routes.find((r) => r.url === picked)
+  if (!hit) return routes
+  return [hit, ...routes.filter((r) => r.url !== picked)]
+}
+
+/**
+ * 外层（交给浏览器）下载该直接跳哪条；null 表示没有结论、必须现场探活。
+ *
+ * 手选 = 用户已经替我们做了决定；当天样本 = 这条线路刚被 GET 256 KB 验证过
+ * （比 HEAD 更严格）。两种情况都不该再探一遍：原生端每条 HEAD 有 2.5 秒超时，
+ * 六条候选里挂几条就能干等十几秒，而且探活失败还会把他选的线路悄悄换掉。
+ */
+export function directOuterUrl(
+  routes: DownloadRoute[],
+  picked: string | null,
+  entries: SpeedEntry[],
+): string | null {
+  if (picked && routes.some((r) => r.url === picked)) return picked
+  /*
+   * 只认「测通了」的样本。
+   *
+   * 表单里失败的行也会留下样本（status 不是 ok），按顺序扫到它不能算结论 ——
+   * 那等于把一条已知挂掉的线路交给浏览器。全部失败或全没样本时返回 null，
+   * 让调用方探活：测速是并发跑的，也可能当时只是抖了一下。
+   */
+  for (const route of routes) {
+    const hit = entries.find((e) => e.route.url === route.url)
+    if (hit?.result.status === 'ok') return route.url
+  }
+  return null
+}
+
 /* ---------------- 测速看板：一天只测一次 ---------------- */
 
 /**

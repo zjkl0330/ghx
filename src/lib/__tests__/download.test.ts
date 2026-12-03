@@ -8,6 +8,7 @@ import {
   boardOf,
   boardFresh,
   dayKeyOf,
+  directOuterUrl,
   entriesFromBoard,
   etaSeconds,
   fastestRoute,
@@ -21,6 +22,7 @@ import {
   parseDlParts,
   parseSpeedBoard,
   progressOf,
+  queueWithPicked,
   rankRoutes,
   routeDetail,
   routeLabelOf,
@@ -821,5 +823,72 @@ describe('下载保存位置', () => {
 
   it('网页版直接说这项不生效', () => {
     expect(dlSaveDirHint('system', false)).toContain('浏览器')
+  })
+})
+
+/* ---------------- 外层下载：有结论就别再探一遍 ---------------- */
+
+describe('外层下载选线', () => {
+  let t: DownloadTarget
+
+  beforeAll(() => {
+    registerStations()
+    t = apkTarget({ mirror: PROXY, owner: 'o', repo: 'r', tag: 'v1', asset: 'a.apk', size: 1000 })
+  })
+
+  afterAll(() => {
+    resetMirrorRegistry()
+  })
+
+  const entry = (i: number): SpeedEntry => ({
+    route: t.routes[i],
+    result: {
+      base: t.routes[i].base, label: t.routes[i].label, style: t.routes[i].style,
+      status: 'ok', ms: 100, bytes: 2048, kbps: 100,
+    },
+  })
+
+  it('手选的线路排到队首，其余相对顺序不变', () => {
+    const last = t.routes[t.routes.length - 1]
+    const q = queueWithPicked(t.routes, last.url)
+    expect(t.routes.length).toBeGreaterThan(1)
+    expect(q).toHaveLength(t.routes.length)
+    expect(q[0].url).toBe(last.url)
+    expect(q.slice(1).map((r) => r.url)).toEqual(
+      t.routes.slice(0, -1).map((r) => r.url),
+    )
+  })
+
+  it('手选为空或不在候选里时原样返回', () => {
+    expect(queueWithPicked(t.routes, null)).toEqual(t.routes)
+    expect(queueWithPicked(t.routes, 'https://nope.example/x.apk')).toEqual(t.routes)
+  })
+
+  it('手选优先于当天测速结果', () => {
+    const last = t.routes[t.routes.length - 1]
+    expect(directOuterUrl(t.routes, last.url, [entry(0)])).toBe(last.url)
+  })
+
+  it('手选的地址不在候选里时退回样本判断', () => {
+    expect(directOuterUrl(t.routes, 'https://nope.example/x.apk', [entry(0)])).toBe(t.routes[0].url)
+  })
+
+  it('有测通的样本就直接跳，不探活', () => {
+    expect(directOuterUrl(t.routes, null, [entry(0)])).toBe(t.routes[0].url)
+    expect(directOuterUrl(t.routes, null, [entry(2)])).toBe(t.routes[2].url)
+  })
+
+  it('失败样本不算结论：跳到测通的那条，全失败才交给探活', () => {
+    const bad = (i: number): SpeedEntry => ({
+      ...entry(i),
+      result: { ...entry(i).result, status: 'fail', kbps: 0 },
+    })
+    expect(directOuterUrl(t.routes, null, [bad(0), entry(2)])).toBe(t.routes[2].url)
+    expect(directOuterUrl(t.routes, null, [bad(0), bad(1)])).toBeNull()
+    expect(directOuterUrl(t.routes, null, [])).toBeNull()
+  })
+
+  it('空候选返回 null', () => {
+    expect(directOuterUrl([], null, [])).toBeNull()
   })
 })

@@ -16,6 +16,8 @@ import {
   safeFileName,
   targetSummary,
   writeSpeedBoard,
+  directOuterUrl,
+  queueWithPicked,
   type DlSaveDir,
   type DownloadMode,
   type DownloadRoute,
@@ -321,12 +323,31 @@ export function DownloadSheet(p: Props) {
     if (busy || p.target.routes.length === 0) return
     setErr(null)
     cancelledRef.current = false
+
+    /*
+     * 手选过的线路排到最前，见 queueWithPicked。
+     *
+     * 用户点某一行就是在说「这条我信」—— 它可能在测速里排第四，也可能今天
+     * 根本没样本（自建站刚加进来）。以前 picked 只负责高亮，start() 完全按
+     * order 走，等于白选：外层只跳一条，选错就整个错了；内层只试前三条，
+     * 第四条的选中永远轮不到。
+     */
+    const queue = queueWithPicked(order, picked)
+
     // 应用外：探一条通的就交给浏览器。探活失败时 pickReachable 回退第一条，
     // 与「检查更新」旧行为一致 —— 让浏览器再试一次，比直接说「下不了」有用。
     if (effectiveMode === 'outer') {
-      setPhase('probing')
+      /*
+       * 已经有结论的线路直接跳，不再探活。
+       *
+       * 以前这里无条件 pickReachable：哪怕用户手选了、哪怕今天刚测过，仍要把
+       * 候选逐条 HEAD 一轮 —— 界面上先跑几秒「测速中」才跳转，探活失败还会把
+       * 他选的线路悄悄换掉。手选和当天样本都已经证明了可达性，没必要再问一次。
+       */
+      const known = directOuterUrl(queue, picked, entries)
       try {
-        const url = await pickReachable(order.map((r) => r.url), (u) => headReachable(u))
+        if (!known) setPhase('probing')
+        const url = known ?? (await pickReachable(queue.map((r) => r.url), (u) => headReachable(u)))
         await openExternal(url)
         if (!aliveRef.current) return
         setPhase('done')
@@ -340,7 +361,7 @@ export function DownloadSheet(p: Props) {
     }
 
     // 应用内：按顺序最多试三条线路。失败就换下一条，不必让用户手动重来。
-    const tried = order.slice(0, 3)
+    const tried = queue.slice(0, 3)
     let lastError = ''
     for (let i = 0; i < tried.length; i += 1) {
       if (cancelledRef.current) break
