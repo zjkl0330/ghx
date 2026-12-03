@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import {
+  checkNewPath,
   commitTitle,
   decodeBase64Utf8,
+  dirOf,
   encodeBase64Utf8,
+  formatLimit,
+  isBinaryName,
   isBinaryPath,
   isImagePath,
+  joinPath,
   languageOf,
   sortEntries,
   summarizeDir,
+  uploadMessage,
   withLineNumbers,
   writeErrorHint,
   type ContentItem,
@@ -104,5 +110,56 @@ describe('写文件错误的额外解释', () => {
   it('写 .github/workflows 缺 scope 会返回 404，要说明', () => {
     expect(writeErrorHint('.github/workflows/ci.yml', 404)).toContain('workflow')
     expect(writeErrorHint('src/a.ts', 404)).toBe(null)
+  })
+
+  it('422 多半是同名文件已存在（没带 sha）', () => {
+    expect(writeErrorHint('docs/a.md', 422)).toContain('同名')
+  })
+})
+
+describe('目录内新建与上传', () => {
+  it('拼路径：根目录不加斜杠', () => {
+    expect(joinPath('', 'a.md')).toBe('a.md')
+  })
+
+  it('拼路径：去掉两边多余的斜杠，不出现 docs//a.md', () => {
+    expect(joinPath('docs', 'a.md')).toBe('docs/a.md')
+    expect(joinPath('/docs/', '/a.md')).toBe('docs/a.md')
+    expect(joinPath('docs/sub/', 'a.md')).toBe('docs/sub/a.md')
+  })
+
+  it('取目录：根目录返回空串', () => {
+    expect(dirOf('docs/a.md')).toBe('docs')
+    expect(dirOf('docs/sub/a.md')).toBe('docs/sub')
+    expect(dirOf('a.md')).toBe('')
+  })
+
+  it('路径校验：空、尾斜杠、点点、连续斜杠一律挡掉', () => {
+    expect(checkNewPath('')).toContain('文件名')
+    expect(checkNewPath('docs/')).toContain('文件名结尾')
+    expect(checkNewPath('../x.md')).toContain('..')
+    expect(checkNewPath('docs//a.md')).toContain('连续的斜杠')
+    expect(checkNewPath('docs/a.md')).toBe(null)
+    expect(checkNewPath('  /docs/a.md  ')).toBe(null)
+  })
+
+  it('二进制判定按扩展名走：图片和压缩包不能当文本读', () => {
+    expect(isBinaryName('shot.png')).toBe(true)
+    expect(isBinaryName('app.apk')).toBe(true)
+    expect(isBinaryName('font.ttf')).toBe(true)
+    expect(isBinaryName('README.md')).toBe(false)
+    expect(isBinaryName('src/index.ts')).toBe(false)
+    // 没有扩展名的当文本（LICENSE、CODEOWNERS）
+    expect(isBinaryName('LICENSE')).toBe(false)
+  })
+
+  it('提交信息按动作分文案', () => {
+    expect(uploadMessage('a.png', 'upload')).toBe('上传 a.png')
+    expect(uploadMessage('a.md', 'new')).toBe('创建 a.md')
+  })
+
+  it('体积上限写成 KB / MB，不显示字节数', () => {
+    expect(formatLimit(2 * 1024 * 1024)).toBe('2 MB')
+    expect(formatLimit(8 * 1024 * 1024)).toBe('8 MB')
   })
 })

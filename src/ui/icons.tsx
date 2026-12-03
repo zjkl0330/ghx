@@ -118,6 +118,13 @@ const P: Record<string, ReactNode> = {
       <path d="M4 20h16" />
     </>
   ),
+  upload: (
+    <>
+      <path d="M12 17V5" />
+      <path d="M7 9l5-5 5 5" />
+      <path d="M4 20h16" />
+    </>
+  ),
   star: <path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.2 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z" />,
   starOn: (
     <path

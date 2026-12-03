@@ -163,6 +163,66 @@ export function withLineNumbers(text: string): { no: number; text: string }[] {
 /** 单文件内容体积上限：再大就不在手机上打开了 */
 export const MAX_VIEW_BYTES = 600_000
 
+/* ---------------- 新建 / 上传 ---------------- */
+
+/** 拼仓库内路径。目录末尾的斜杠去掉、文件名开头的斜杠去掉，避免出现 `docs//a.md` */
+export function joinPath(dir: string, name: string): string {
+  const d = dir.replace(/^\/+|\/+$/g, '')
+  const n = name.replace(/^\/+/, '')
+  return d ? `${d}/${n}` : n
+}
+
+/** 取路径的目录部分；根目录返回空串。新建时用它预填 */
+export function dirOf(path: string): string {
+  const p = path.replace(/\/+$/, '')
+  const i = p.lastIndexOf('/')
+  return i < 0 ? '' : p.slice(0, i)
+}
+
+/**
+ * 上传体积上限。
+ *
+ * 文本走「读成字符串 → 再 base64」，链路里已经没有原始字节；
+ * 二进制走原生 Base64，插件侧同样限 8 MB —— 两边对齐，免得选完文件才失败。
+ * 再大的东西（APK、模型权重）本来就不该进 git，走 Release 附件。
+ */
+export const UPLOAD_TEXT_MAX = 2 * 1024 * 1024
+export const UPLOAD_BIN_MAX = 8 * 1024 * 1024
+
+/**
+ * 是否按二进制上传。
+ * 判据是扩展名而不是内容嗅探：用户选的是 png，就算前 16 字节恰好是合法 UTF-8，
+ * 当文本读也会把后面的字节弄坏。
+ */
+export function isBinaryName(name: string): boolean {
+  return isImagePath(name) || BINARY_EXT.test(name)
+}
+
+/** 提交信息默认文案 */
+export function uploadMessage(name: string, mode: 'new' | 'upload'): string {
+  return mode === 'upload' ? `上传 ${name}` : `创建 ${name}`
+}
+
+/**
+ * 写前校验路径。返回错误文案，没问题返回 null。
+ *
+ * `..` 必须挡掉：GitHub 会把 `a/../b` 当字面路径建一个奇怪的目录，
+ * 而不是像文件系统那样解析 —— 用户看到一堆莫名目录才知道写错了。
+ */
+export function checkNewPath(raw: string): string | null {
+  const p = raw.trim().replace(/^\/+/, '')
+  if (!p) return '填个文件名吧'
+  if (p.endsWith('/')) return '路径要以文件名结尾'
+  if (p.includes('//')) return '路径里不能有连续的斜杠'
+  if (p.split('/').some((s) => s === '.' || s === '..')) return '路径里不能有 . 或 ..'
+  return null
+}
+
+/** 人类可读的体积，用于超限提示 */
+export function formatLimit(bytes: number): string {
+  return bytes >= 1024 * 1024 ? `${Math.round(bytes / 1024 / 1024)} MB` : `${Math.round(bytes / 1024)} KB`
+}
+
 /* ---------------- 网络 ---------------- */
 
 const encPath = (path: string) => path.split('/').filter(Boolean).map(encodeURIComponent).join('/')
@@ -226,8 +286,11 @@ export async function getMeta(
   ref?: string,
 ): Promise<ContentItem | ContentItem[]> {
   const q = ref ? `?ref=${encodeURIComponent(ref)}` : ''
+  const seg = encPath(path)
   const { data } = await client.request<ContentItem | ContentItem[]>(
-    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encPath(path)}${q}`,
+    // 根目录不加尾斜杠：仓库页用 listDir 拼的是 `/contents`，
+    // 这边拼成 `/contents/` 就成了两个缓存键，同一次点击白打两次网络
+    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents${seg ? `/${seg}` : ''}${q}`,
   )
   return data
 }
@@ -236,16 +299,27 @@ export async function getMeta(
  * 新建或更新文件。
  * `sha` 是已存在文件的乐观锁：不传就是新建，传了就是覆盖；
  * 远端在这期间变过会 409，提示用户重新打开。
+ *
+ * `encoding: 'base64'` 是给上传二进制用的 —— 图片、压缩包没法当 UTF-8 文本读，
+ * 硬转会在第一个非法字节处变成替换字符。文本仍然走 encodeBase64Utf8，
+ * 调用方不用自己处理中文（btoa 遇到非 Latin-1 会直接抛）。
  */
 export async function putFile(
   client: ApiClient,
   owner: string,
   repo: string,
-  input: { path: string; content: string; message: string; sha?: string; branch?: string },
+  input: {
+    path: string
+    content: string
+    message: string
+    sha?: string
+    branch?: string
+    encoding?: 'utf-8' | 'base64'
+  },
 ) {
   const body: Record<string, unknown> = {
     message: input.message,
-    content: encodeBase64Utf8(input.content),
+    content: input.encoding === 'base64' ? input.content : encodeBase64Utf8(input.content),
   }
   if (input.sha) body.sha = input.sha
   if (input.branch) body.branch = input.branch
@@ -363,6 +437,7 @@ export function commitTitle(message: string): string {
 /** 统一的错误提示：写工作流文件缺 scope 时 GitHub 会给 404，得单独解释 */
 export function writeErrorHint(path: string, status: number): string | null {
   if (status === 409) return '远端在你编辑期间有新提交，请关掉重开再改'
+  if (status === 422) return '同名文件已存在，或路径不合法；换个文件名，或先打开那个文件再改'
   if (status === 404 && /^\.github\/workflows\//.test(path)) {
     return '写工作流文件需要令牌带 workflow 权限，缺权限时 GitHub 返回的是 404'
   }

@@ -70,7 +70,7 @@ Capacitor 7 + React 19 + TypeScript + Vite。没有 router、没有 markdown 库
 | `vault.ts` | 令牌保险库，AES-256-GCM。设备密钥 + 可选口令 guard；**主密钥（`secrets`）与副密钥（`secrets2`）两个加密区**，`setSecondary` / `secondarySecret` / `allSecrets` / `restore` |
 | `backup.ts` | 备份与恢复：文件名带账号与时间、设置白名单（`BACKUP_SETTING_KEYS`）、可选密钥整块 `PBKDF2(210k)+AES-256-GCM` 加密、解析容错、合并/覆盖写回 |
 | `reveal.ts` | 主密钥查看密码：PBKDF2-SHA256 存盐与哈希，`hasRevealPass` / `setRevealPass` / `checkRevealPass` / `clearRevealPass` |
-| `savefile.ts` | 文件存/取双通道：原生走 `Exporter` 插件（SAF，可选 Google 云端硬盘），网页走 `<a download>` 与 `<input type=file>`。另加 `saveToPublic` —— 二进制另存（`Download/ghx` 或 SAF 面板），下载完成后把成品放到用户看得见的地方 |
+| `savefile.ts` | 文件存/取双通道：原生走 `Exporter` 插件（SAF，可选 Google 云端硬盘），网页走 `<a download>` 与 `<input type=file>`。另加 `saveToPublic` —— 二进制另存（`Download/ghx` 或 SAF 面板），下载完成后把成品放到用户看得见的地方；`pickAnyFile` 统一读 base64（文本在 JS 侧还原，二进制原样传），`pickFileBase64` 对应原生 `ACTION_OPEN_DOCUMENT` |
 | `tokens.ts` | 令牌体检：`probeToken`、过期分级、风险 scope |
 | `repos.ts` | 仓库归一化、筛选（`RepoFilterVisibility` 四档：全部/公开/私有/**归档**）、`countBy`（公开+私有=全部，都不含归档）、批量动作计划 `planBatch` / `runBatchActions` |
 | `repo-meta.ts` | 仓库详情的元信息文案：`forkStatusText`（落后 / 领先 / 一致 / 已分叉，回答「要不要同步」而不是报数字）、`forkNeedsSync`（只在真的落后时提醒）、`licenseLabel`（`NOASSERTION` 当没有）、`dateOnly`、`forkOrigin`（parent 优先，只有 source 时标间接来源） |
@@ -95,7 +95,7 @@ Capacitor 7 + React 19 + TypeScript + Vite。没有 router、没有 markdown 库
 | `paging.ts` | `Link` 头解析（大小写与空白不敏感，畸形片段跳过）、`nextPage` 无 Link 时按满页兜底 |
 | `issues.ts` | Issue 领域：PR 剔除、状态文案、标签配色与计数、筛选；`listIssues`/`getIssue`/`addComment`/`updateIssue`/`setIssueLabels`/`setAssignees`（PATCH 整体替换）/`setLocked`/`listTimeline` |
 | `pulls.ts` | PR 领域：mergeable 提示、合并/评审失败码翻译、`parsePatch`/`slicePatch`（400 行上限）、`mergePull`（带 head sha）、`submitReview`、`checkRuns` |
-| `code.ts` | 代码浏览：UTF-8 base64 编解码（分块防爆栈）、语言判定、目录排序与摘要、`getFile`/`getMeta`（**目录返回数组、文件返回对象**）、`putFile`/`deleteFile`、提交历史与 diff、`writeErrorHint` |
+| `code.ts` | 代码浏览：UTF-8 base64 编解码（分块防爆栈）、语言判定、目录排序与摘要、`getFile`/`getMeta`（**目录返回数组、文件返回对象**）、`putFile`/`deleteFile`（`putFile` 支持 `encoding: 'base64'`，二进制上传用）、提交历史与 diff、`writeErrorHint`；新建/上传的纯函数 `joinPath` / `dirOf` / `checkNewPath` / `isBinaryName` / `uploadMessage` / `formatLimit` |
 | `refs.ts` | 分支与标签：命名校验、默认分支置顶、含 `/` 的编码处理、新建/删除/改名 |
 | `actions-ext.ts` | Actions 补全：日志 zip 解压排序（`fflate`）、`fetchRunLogs`（真机走 `CapacitorHttp`）、产物列表与删除、重跑失败/单作业、`parseDispatchInputs`/`buildDispatchInputs`/`validateInputs` |
 | `search-ext.ts` | 六类搜索的查询拼装（code 加引号、issue 强制 `is:issue`）、配额文案 |
@@ -872,6 +872,19 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - 三条纪律见「样式」一节；`calm` 模式补了 `animation-delay: 0s`（只压时长会逐项闪现）。
   - 踩坑：动画进行中用 Playwright 截图会拍到「双帧叠影」（前一帧背景 + 当前帧弹层），看着像弹层半透明 —— 实际渲染没这回事，所以 `verify-motion.py` 的截图挪到落定后，动效由 `getAnimations()` / `animation-delay` 数值断言证明。
   - 验收：`verify-motion.py` 17 条，反向验证（抽掉 `.page` / `.sheet` 动画与整块 delay）挂 5 条。
+
+- **v1.5.6**：仓库里能建文件、能传文件了，顺带把重复请求砍掉一半。
+  - **目录视图多了「新建文件」「上传文件」**。之前只有仓库整页的代码页签根目录有「新建」，进任何子目录之后就没有入口 —— 用户的原话是「在文件夹里面新建文件」。
+  - 新建走 `route.isNew` 显式标记，不再靠 `path` 是否为空推断：从 `docs` 点新建会带 `path=docs`，非空就会被误判成「编辑已有文件」，先 GET 一次拿到 404 再报错。顺带修了同源的 README 新建问题（`onEditReadme` 没有 sha 时也只传了 `path='README.md'`）。路径框预填 `docs/`，用户接着敲文件名。
+  - 上传只发 **一次 PUT**：GitHub 的 contents 接口会把路径里缺的目录一起建出来，不需要预检、不需要 MKCOL。文本在 JS 侧用 `decodeBase64Utf8` 还原后交给 `putFile`（它内部按 UTF-8 重新编码），二进制原样走 `encoding: 'base64'` —— 反过来把 png 当文本读，第一个非法字节就变 U+FFFD。
+  - 选文件**一律读 base64**，不分两套通道：`ACTION_OPEN_DOCUMENT` 只能按一种方式读，选之前不知道用户要挑什么。原生新增 `pickFileBase64`（读字节 → `Base64.NO_WRAP`，限 8 MB），回调方法名必须与文本那个不同，否则 Capacitor 会把结果交给错的分支。
+  - **减少令牌调用**：`getMeta` 的根路径原来拼成 `/contents/`，仓库页的 `listDir` 拼的是 `/contents`，两个缓存键 → 点一次「浏览」白打两次网络（实测 3 次 → 1 次）。现在统一不带尾斜杠，且 `RepoPage` 拉根目录不再传 `default_branch`（不传 ref 拿到的就是默认分支，结果相同、键相同）。
+  - 验收：单测 1748（新增 8 条：拼路径 / 取目录 / 路径校验 / 二进制判定 / 422 提示）；`scripts/verify-upload.py` 16 条 —— 入口存在、新建预填 `docs/`、PUT 路径落在当前目录、二进制 base64 与源文件逐字节一致、中文文本能还原、只发一次 PUT、根目录只拉一次、227px 下两按钮同排不溢出。`verify-watch.py` 29/29 无回归。**真机未验** —— SAF 返回 base64 的实际耗时、8 MB 文件在低端机上的内存峰值只能在设备上看。
+  - 上传上限 8 MB（原生与前端对齐）；再大的东西该走 Release 附件，不该进 git。
+
+- **v1.5.5**：手表上系统字体放大后，仓库名旁的徽章被切掉半个字。
+  - 圆屏可用 124px，字体 180% 时「名字 + Private + APK」要 132px、200% 要 143px，超出部分被 `.row-l1` 的 `overflow: hidden` 切掉。徽章按手表字号收一档（10.5→8.5px、padding 6→4），1 倍下三件套 116px 一行放得下；再大就换行兜住。手机端不动。
+  - `verify-watch.py` 加一条：2 倍字号下注入 Private + APK + Archived，断言 `scrollWidth` 不超 `clientWidth`。撤掉修复报 `227/124`，恢复后 `124/124`。
 
 - **v1.5.4**：下完的包能放到用户看得见的地方（设置 → 下载 → 保存位置）。
   - **不直接改写下载目标目录**，这是关键取舍：32 路切片与断点续传靠 `RandomAccessFile` 在固定偏移上写，MediaStore 的 `content://` 给不了可 seek 的句柄，换过去等于把续传和并行全砍掉。所以做成「下完再拷」——`ChunkedFetch` / `ResumeState` / `DownloadHub` 一行未改。

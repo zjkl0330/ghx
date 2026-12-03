@@ -33,8 +33,12 @@ export type Route =
   | { kind: 'pull'; owner: string; repo: string; number: number }
   /** 代码浏览：目录与文件共用，path 为空表示仓库根。find 是搜索跳进来时要高亮的词 */
   | { kind: 'code'; owner: string; repo: string; path: string; ref?: string; find?: string }
-  /** 编辑/新建文件。sha 是乐观锁，远端变过就会被 GitHub 409 拒掉 */
-  | { kind: 'edit'; owner: string; repo: string; path: string; ref?: string; sha?: string }
+  /**
+   * 编辑/新建文件。sha 是乐观锁，远端变过就会被 GitHub 409 拒掉。
+   * 新建时 path 是所在目录（可为空），isNew 明确标出来 ——
+   * 从 `docs` 目录点新建会带 `path=docs`，单看 path 非空会误判成编辑。
+   */
+  | { kind: 'edit'; owner: string; repo: string; path: string; ref?: string; sha?: string; isNew?: boolean }
   /** 提交历史。带 path 就是「这个文件的历史」 */
   | { kind: 'commits'; owner: string; repo: string; path?: string; ref?: string }
   /** 单次提交：提交信息 + 改动文件 + diff */
@@ -177,6 +181,7 @@ export function routeLabel(r: Route): string {
     case 'code':
       return r.path || '代码'
     case 'edit':
+      if (r.isNew) return r.path ? `在 ${r.path} 新建` : '新建文件'
       return r.path ? `编辑 ${r.path}` : '新建文件'
     case 'commits':
       return r.path ? `${r.path} 的历史` : '提交历史'

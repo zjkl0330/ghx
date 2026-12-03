@@ -7,13 +7,21 @@ import {
   listDir,
   languageOf,
   putFile,
+  checkNewPath,
+  decodeBase64Utf8,
+  isBinaryName,
   isBinaryPath,
   isImagePath,
+  joinPath,
+  uploadMessage,
+  UPLOAD_BIN_MAX,
+  formatLimit,
   summarizeDir,
   withLineNumbers,
   writeErrorHint,
   type ContentItem,
 } from '../lib/code'
+import { pickAnyFile } from '../lib/savefile'
 import {
   CODE_PREFS_KEY,
   CODE_SIZES,
@@ -94,6 +102,8 @@ export function CodePage(p: {
   onOpenDir: (path: string) => void
   onOpenFile: (path: string) => void
   onEdit: (path: string, sha: string) => void
+  /** 在当前目录新建文件：把目录带到编辑器里预填，省得手敲 `docs/` 前缀 */
+  onNewFile: (dir: string) => void
   onPickRef: () => void
   /** 看这个文件的提交历史；目录根上不给入口 */
   onHistory: (path: string) => void
@@ -111,6 +121,9 @@ export function CodePage(p: {
   /** 阅读偏好：字号与折行，落 localStorage，换文件不重置 */
   const [prefs, setPrefs] = useState<CodePrefs>(readPrefs)
   const [sheetOpen, setSheetOpen] = useState(false)
+  /** 上传中：按钮转圈，避免连点两次传到一半又发一遍 */
+  const [upBusy, setUpBusy] = useState(false)
+  const [upErr, setUpErr] = useState<string | null>(null)
   const [findOpen, setFindOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [hitIdx, setHitIdx] = useState(0)
@@ -200,6 +213,47 @@ export function CodePage(p: {
     void load()
   }, [load])
 
+  /**
+   * 上传一个本地文件到当前目录。
+   *
+   * 只发一次 PUT：GitHub 的 contents 接口会把路径里缺的目录一起建出来，
+   * 不需要先 MKCOL 之类的前置请求 —— 少一次调用就少一次配额。
+   *
+   * 传完 refresh 一次目录：新文件必须出现在列表里，这一步省不掉。
+   * 但不预取文件内容，用户点进去时才读。
+   */
+  async function upload() {
+    if (!p.client || upBusy) return
+    setUpErr(null)
+    const picked = await pickAnyFile(UPLOAD_BIN_MAX, formatLimit(UPLOAD_BIN_MAX))
+    if (!picked.ok) {
+      if (!picked.cancelled && picked.error) setUpErr(picked.error)
+      return
+    }
+    const { name, base64 } = picked.file
+    const target = joinPath(p.path, name)
+    const binary = isBinaryName(name)
+    setUpBusy(true)
+    try {
+      await putFile(p.client, p.owner, p.repo, {
+        path: target,
+        // 文本必须先还原成字符串：putFile 内部会按 UTF-8 重新编码，
+        // 直接把 base64 走文本分支等于把它当成一串普通字符再编码一次
+        content: binary ? base64 : decodeBase64Utf8(base64),
+        ...(binary ? { encoding: 'base64' as const } : {}),
+        message: uploadMessage(name, 'upload'),
+        ...(p.ref ? { branch: p.ref } : {}),
+      })
+      p.onToast(`已上传 ${name}`)
+      await load(true)
+    } catch (err) {
+      const status = (err as { status?: number }).status ?? 0
+      setUpErr(writeErrorHint(target, status) ?? (err as Error).message)
+    } finally {
+      setUpBusy(false)
+    }
+  }
+
   const segs = pathSegments(p.path)
   const title = p.path ? baseName(p.path) : `${p.owner}/${p.repo}`
 
@@ -256,6 +310,17 @@ export function CodePage(p: {
 
         {!loading && !error && kind === 'dir' && (
           <>
+            <div className="dirbar">
+              <button className="btn ghost tiny" onClick={() => p.onNewFile(p.path)}>
+                <Icon name="plus" size={13} />
+                <span>新建文件</span>
+              </button>
+              <button className="btn ghost tiny" onClick={() => void upload()} disabled={upBusy}>
+                <Icon name={upBusy ? 'clock' : 'upload'} size={13} />
+                <span>{upBusy ? '上传中…' : '上传文件'}</span>
+              </button>
+            </div>
+            {upErr && <div className="errline">{upErr}</div>}
             {items.length === 0 && <div className="empty">这个目录是空的</div>}
             <div className="rows">
               {items.map((it) => (
@@ -655,12 +720,21 @@ export function FileEditor(p: {
   path: string
   ref?: string
   sha?: string
+  /**
+   * 新建而不是编辑。默认由 `path` 是否为空推断；
+   * 但从目录里点「新建」会带上目录（如 `docs`），非空也还是新建。
+   */
+  isNew?: boolean
   onBack: () => void
   onSaved: (message: string) => void
   onToast: (s: string) => void
 }) {
-  const isNew = !p.path
-  const [path, setPath] = useState(p.path)
+  const isNew = p.isNew ?? !p.path
+  /**
+   * 新建时 `p.path` 是所在目录，预填成 `docs/` 让用户接着敲文件名；
+   * 编辑时原样显示，且输入框是禁用的（改路径等于新建另一个文件）。
+   */
+  const [path, setPath] = useState(isNew && p.path ? `${p.path.replace(/\/+$/, '')}/` : p.path)
   const [content, setContent] = useState('')
   const [message, setMessage] = useState(isNew ? '创建文件' : `更新 ${baseName(p.path)}`)
   const [loading, setLoading] = useState(!isNew)
@@ -691,8 +765,9 @@ export function FileEditor(p: {
 
   async function save() {
     if (!p.client || busy) return
-    if (!path.trim()) {
-      setError('路径不能为空')
+    const bad = checkNewPath(path)
+    if (bad) {
+      setError(bad)
       return
     }
     if (!message.trim()) {
@@ -702,8 +777,10 @@ export function FileEditor(p: {
     setBusy(true)
     setError(null)
     try {
+      // 去掉用户可能顺手敲进去的首斜杠：GitHub 会把它当成字面路径建目录
+      const target = path.trim().replace(/^\/+/, '')
       await putFile(p.client, p.owner, p.repo, {
-        path: path.trim(),
+        path: target,
         content,
         message: message.trim(),
         ...(p.sha ? { sha: p.sha } : {}),

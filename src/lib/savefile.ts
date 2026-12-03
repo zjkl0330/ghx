@@ -35,6 +35,10 @@ export interface PickedFile {
 interface ExporterBridge {
   saveFile(o: { fileName: string; mime: string; text: string }): Promise<{ saved?: boolean; name?: string }>
   pickFile(o: { mime: string }): Promise<{ cancelled?: boolean; name?: string; text?: string }>
+  /** 二进制选择：文本通道会把图片读坏，必须走字节流 → Base64 */
+  pickFileBase64(o: {
+    maxBytes?: number
+  }): Promise<{ cancelled?: boolean; name?: string; base64?: string; size?: number }>
   /**
    * 把已落盘的二进制文件另存一份（APK / ZIP）。文本走 saveFile，这个走字节流 ——
    * 两个不能合并：APK 二十几兆，读成字符串再写回去既慢又可能被编码弄坏。
@@ -163,6 +167,102 @@ export async function pickTextFile(mime = 'application/json'): Promise<PickedFil
   const r = await Exporter.pickFile({ mime })
   if (!r || r.cancelled || typeof r.text !== 'string') return null
   return { name: r.name || 'backup.json', text: r.text }
+}
+
+/* ---------------- 选任意文件上传到仓库 ---------------- */
+
+/**
+ * 上传时选中的文件。
+ *
+ * **一律读成 base64**，不按“文本 / 二进制”分两套通道 —— 原因在原生侧：
+ * `ACTION_OPEN_DOCUMENT` 只能按一种方式读，选之前不知道用户要挑什么；
+ * 而把 png 当 UTF-8 解，第一个非法字节就变成 U+FFFD，传上去的图是坏的。
+ * 文本的还原放在 JS 里做（`decodeBase64Utf8`），成本只是多一次解码。
+ */
+export interface PickedAnyFile {
+  name: string
+  /** 不含 `data:...;base64,` 前缀 */
+  base64: string
+  size: number
+}
+
+export type PickAnyOutcome =
+  | { ok: true; file: PickedAnyFile }
+  | { ok: false; cancelled?: boolean; error?: string }
+
+/**
+ * 选一个文件，读成 base64。
+ *
+ * 超限在选完就报，不等到 PUT 才失败 —— 二十兆的包 base64 之后要 27 兆字符串，
+ * 走到 fetch 那一步手机先卡住，用户只看到转圈。
+ */
+export async function pickAnyFile(maxBytes: number, maxLabel: string): Promise<PickAnyOutcome> {
+  if (!isNative()) {
+    const f = await pickViaBrowserAny()
+    if (!f) return { ok: false, cancelled: true }
+    if (f.size > maxBytes) return { ok: false, error: `这个文件 ${formatSize(f.size)}，超过 ${maxLabel} 上限` }
+    return { ok: true, file: f }
+  }
+
+  try {
+    const r = await Exporter.pickFileBase64({ maxBytes })
+    if (!r || r.cancelled) return { ok: false, cancelled: true }
+    if (typeof r.base64 !== 'string' || !r.base64) return { ok: false, error: '读出来是空的' }
+    return { ok: true, file: { name: r.name || 'file.bin', base64: r.base64, size: r.size ?? 0 } }
+  } catch (err) {
+    const msg = (err as Error).message || ''
+    if (/cancel/i.test(msg)) return { ok: false, cancelled: true }
+    return { ok: false, error: msg || '文件选择器打不开' }
+  }
+}
+
+/** 网页通道：无论什么类型都走 readAsDataURL，再切掉前缀 */
+function pickViaBrowserAny(): Promise<PickedAnyFile | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.style.display = 'none'
+    let done = false
+    const finish = (v: PickedAnyFile | null) => {
+      if (done) return
+      done = true
+      input.remove()
+      resolve(v)
+    }
+    input.onchange = () => {
+      const file = input.files?.[0]
+      if (!file) {
+        finish(null)
+        return
+      }
+      const reader = new FileReader()
+      reader.onload = () => {
+        const raw = String(reader.result ?? '')
+        const comma = raw.indexOf(',')
+        finish({ name: file.name, base64: comma < 0 ? '' : raw.slice(comma + 1), size: file.size })
+      }
+      reader.onerror = () => finish(null)
+      reader.readAsDataURL(file)
+    }
+    // 用户点了取消：change 不触发，靠窗口重新获得焦点兜底
+    globalThis.addEventListener(
+      'focus',
+      () => {
+        globalThis.setTimeout(() => {
+          if (!input.files || input.files.length === 0) finish(null)
+        }, 800)
+      },
+      { once: true },
+    )
+    document.body.appendChild(input)
+    input.click()
+  })
+}
+
+function formatSize(n: number): string {
+  if (n >= 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`
+  if (n >= 1024) return `${Math.round(n / 1024)} KB`
+  return `${n} B`
 }
 
 /** 备份面板上给按钮写文案用：原生端是系统面板（含云盘），网页端就是下载 */

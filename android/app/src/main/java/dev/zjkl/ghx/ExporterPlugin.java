@@ -10,6 +10,7 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.util.Base64;
 
 import androidx.activity.result.ActivityResult;
 
@@ -224,6 +225,103 @@ public class ExporterPlugin extends Plugin {
             JSObject ret = new JSObject();
             ret.put("name", displayName(uri));
             ret.put("text", text);
+            call.resolve(ret);
+        } catch (Throwable t) {
+            call.reject("读取失败：" + t.getMessage());
+        }
+    }
+
+    /* ---------------- 二进制选择（上传到仓库用） ---------------- */
+
+    /**
+     * 二进制选择的上限。
+     *
+     * <p>和备份的 2 MB 分开：那个是「备份文件不可能是这么大」的合理性检查，
+     * 这个要容纳手机截图（2–5 MB）、字体（几 MB）。再大的东西不该进 git。
+     */
+    private static final int MAX_PICK_BYTES = 8 * 1024 * 1024;
+
+    /** 回调里可能读不到参数（进程重建），和 pendingPath 一样存在实例上 */
+    private int pendingPickMax = MAX_PICK_BYTES;
+
+    /**
+     * 选一个文件读成 Base64，给「上传到仓库」用。
+     *
+     * <p>为什么不复用 {@link #pickFile}：那条路把字节按 UTF-8 解成 String，
+     * 图片第一个非法字节就变成 U+FFFD，传上去的图是坏的，而且 size 也对不上。
+     * 回调方法名必须不同（pickDoneB64），否则 Capacitor 会把结果交给文本那个。
+     */
+    @PluginMethod
+    public void pickFileBase64(PluginCall call) {
+        pendingPickMax = Math.max(1024, call.getInt("maxBytes", MAX_PICK_BYTES));
+
+        final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        // 云端硬盘里的文件也能直接选
+        intent.putExtra(Intent.EXTRA_LOCAL_ONLY, false);
+
+        final PluginCall pending = call;
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("当前没有可用的界面");
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            try {
+                startActivityForResult(pending, intent, "pickDoneB64");
+            } catch (Throwable t) {
+                pending.reject("打不开文件选择器：" + t.getMessage());
+            }
+        });
+    }
+
+    @ActivityCallback
+    private void pickDoneB64(PluginCall call, ActivityResult result) {
+        if (call == null) {
+            return;
+        }
+        if (result == null || result.getResultCode() != Activity.RESULT_OK || result.getData() == null) {
+            JSObject ret = new JSObject();
+            ret.put("cancelled", true);
+            call.resolve(ret);
+            return;
+        }
+        Uri uri = result.getData().getData();
+        if (uri == null) {
+            JSObject ret = new JSObject();
+            ret.put("cancelled", true);
+            call.resolve(ret);
+            return;
+        }
+
+        try {
+            ContentResolver resolver = getContext().getContentResolver();
+            byte[] bytes;
+            try (InputStream is = resolver.openInputStream(uri)) {
+                if (is == null) {
+                    call.reject("读不到这个文件");
+                    return;
+                }
+                ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                byte[] chunk = new byte[32 * 1024];
+                int n;
+                int total = 0;
+                while ((n = is.read(chunk)) > 0) {
+                    total += n;
+                    if (total > pendingPickMax) {
+                        call.reject("文件超过 " + (pendingPickMax / 1024 / 1024) + " MB，不适合放进仓库");
+                        return;
+                    }
+                    buf.write(chunk, 0, n);
+                }
+                bytes = buf.toByteArray();
+            }
+            JSObject ret = new JSObject();
+            ret.put("name", displayName(uri));
+            ret.put("size", bytes.length);
+            // NO_WRAP：换行会让 JS 侧的 atob 解析失败
+            ret.put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP));
             call.resolve(ret);
         } catch (Throwable t) {
             call.reject("读取失败：" + t.getMessage());

@@ -3323,7 +3323,7 @@ export default function App() {
           onOpenFile={(path) => pushTo({ kind: 'code', owner: route.owner, repo: route.repo, path })}
           onOpenRefs={() => pushTo({ kind: 'refs', owner: route.owner, repo: route.repo })}
           onOpenHome={() => pushTo({ kind: 'code', owner: route.owner, repo: route.repo, path: '' })}
-          onNewFile={() => pushTo({ kind: 'edit', owner: route.owner, repo: route.repo, path: '' })}
+          onNewFile={() => pushTo({ kind: 'edit', owner: route.owner, repo: route.repo, path: '', isNew: true })}
           onOpenReadme={() => {
             if (routeRepo) setDetailRepo(routeRepo)
             setSubReturn('none')
@@ -3435,6 +3435,9 @@ export default function App() {
           onEdit={(path, sha) =>
             pushTo({ kind: 'edit', owner: route.owner, repo: route.repo, path, sha, ref: route.ref })
           }
+          onNewFile={(dir) =>
+            pushTo({ kind: 'edit', owner: route.owner, repo: route.repo, path: dir, isNew: true, ref: route.ref })
+          }
           onPickRef={() => pushTo({ kind: 'refs', owner: route.owner, repo: route.repo })}
           onHistory={(path) => pushTo({ kind: 'commits', owner: route.owner, repo: route.repo, path, ref: route.ref })}
         />
@@ -3468,6 +3471,7 @@ export default function App() {
           owner={route.owner}
           repo={route.repo}
           path={route.path}
+          isNew={route.isNew}
           ref={route.ref}
           sha={route.sha}
           onBack={popTo}
@@ -3648,13 +3652,15 @@ export default function App() {
           onOpenGists={() => pushTo({ kind: 'gists', login: route.login })}
           onOpenRoute={pushTo}
           onEditReadme={(sha) => {
-            // 没有 sha 说明 README 还不存在，交给编辑器走「新建」分支
+            // 没有 sha 说明 README 还不存在，交给编辑器走「新建」分支。
+            // 只传 sha 不够：path 非空时编辑器会误判成「编辑已有文件」去读一次，
+            // 拿到 404 再报错 —— 这里必须显式给 isNew
             pushTo({
               kind: 'edit',
               owner: route.login,
               repo: route.login,
               path: 'README.md',
-              ...(sha ? { sha } : {}),
+              ...(sha ? { sha } : { isNew: true }),
             })
           }}
         />

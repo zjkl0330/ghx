@@ -83,7 +83,9 @@ export function RepoPage(p: {
         const { data } = await p.client.repo(p.owner, p.repo, silent)
         setMeta(data)
         setRootLoading(true)
-        const list = await listDir(p.client, p.owner, p.repo, '', data.default_branch)
+        // 不传 ref：不带 ref 拿到的就是默认分支，与「浏览」页的请求完全同键，
+        // 两边共用一份缓存 —— 否则同一个目录会为一串不同的 query 各打一次网络
+        const list = await listDir(p.client, p.owner, p.repo, '')
         setRoot(list)
       } catch (err) {
         setError((err as Error).message)
