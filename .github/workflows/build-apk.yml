@@ -88,7 +88,11 @@ jobs:
         run: pnpm build
 
       - name: Sync Capacitor
-        run: npx cap sync android
+        run: |
+          # cap copy 是「覆盖」不是「镜像」：目标目录里多出来的文件不会被删。
+          # 上一轮要是打过带字体的包，22 MB 的 TTF 会留在这里，后面 mini 就白做了。
+          rm -rf android/app/src/main/assets/public
+          npx cap sync android
 
       # 固定签名：runner 的 debug keystore 每次不同，不固定就无法覆盖安装。
       # 四个 secret 缺一不可，缺了会在这里直接失败而不是悄悄用临时密钥签出废包。
@@ -139,7 +143,27 @@ jobs:
         run: pnpm build:mini
 
       - name: Sync Capacitor (mini)
-        run: npx cap copy android
+        run: |
+          rm -rf android/app/src/main/assets/public
+          npx cap copy android
+
+      # 在 gradle 之前就把「复制没生效」拦下来：这一步失败说明是 cap copy 的问题，
+      # 不是打包的问题，日志一眼能分清楚。
+      - name: Assert mini web assets
+        run: |
+          DIR=android/app/src/main/assets/public
+          du -sh "$DIR"
+          if find "$DIR" -name '*.ttf' | grep -q .; then
+            echo "::error::mini 的 assets 里仍有 .ttf"
+            exit 1
+          fi
+          MB=$(du -sm "$DIR" | cut -f1)
+          if [ "$MB" -gt 5 ]; then
+            echo "::error::mini 的 assets 有 ${MB} MB，字体大概率还在"
+            exit 1
+          fi
+          grep -q 'data-edition="mini"' "$DIR/index.html" || { echo "::error::index.html 没有 data-edition=mini"; exit 1; }
+          echo "mini assets 校验通过（${MB} MB，无字体，index.html 已标记）"
 
       - name: Build debug APK (mini)
         working-directory: android
@@ -153,8 +177,10 @@ jobs:
           OUT="ghx-${{ steps.ver.outputs.version }}-mini-debug.apk"
           cp "$SRC" "$OUT"
           ls -lh "$OUT"
-          # 手表版必须是「没有字体」的那个，否则这个包只是白起个名字
-          if unzip -l "$OUT" | grep -q '\.ttf'; then
+          # 手表版必须是「没有字体」的那个，否则这个包只是白起个名字。
+          # 用 python3 读 zip 而不是 unzip：runner 上不一定装了 unzip，
+          # 命令缺失时 grep 读到空输入会「通过」，这个包就静默变成 21 MB。
+          if python3 -c "import sys,zipfile; sys.exit(0 if any(n.lower().endswith('.ttf') for n in zipfile.ZipFile('$OUT').namelist()) else 1)"; then
             echo "::error::mini 包里仍有 .ttf 字体文件"
             exit 1
           fi
