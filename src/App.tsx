@@ -220,6 +220,7 @@ import {
   type MultiResult,
 } from './lib/multi'
 import { currentWatchForm } from './lib/watch'
+import { useWatchDock } from './ui/useWatchDock'
 import { useWatchSwipe } from './ui/useWatchSwipe'
 import { AccountSheet } from './ui/AccountSheet'
 import { AddTokenSheet } from './ui/AddTokenSheet'
@@ -2927,6 +2928,9 @@ export default function App() {
    * 弹层打开时把深度伪造成 1：此时右滑该关弹层，而不是在弹层底下换页签。
    */
   const watchOverlay = sheet !== 'none' || selectMode || activeWorkflow !== null
+  // 底栏跟着列表滚动收起，把 34px 高度还给内容
+  useWatchDock(watchOn && unlocked)
+
   useWatchSwipe(
     watchOn && unlocked,
     {

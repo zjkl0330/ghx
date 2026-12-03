@@ -150,53 +150,55 @@ export function RepoList(p: Props) {
         </button>
       </div>
 
-      <div className="search">
-        <Icon name="search" size={14} />
-        <input
-          value={p.query}
-          onChange={(e) => p.onQuery(e.target.value)}
-          placeholder="搜索仓库名或描述"
-          autoCapitalize="off"
-          spellCheck={false}
-        />
-        {p.query && (
-          <button onClick={() => p.onQuery('')} aria-label="清空" style={{ color: 'inherit' }}>
-            <Icon name="close" size={13} />
-          </button>
-        )}
-      </div>
-
-      <div className="segrow">
-        <div className="seg" style={{ margin: 0, flex: 1 }}>
-          {(
-            [
-              ['all', '全部', p.counts.live],
-              ['public', '公开', p.counts.public],
-              ['private', '私有', p.counts.private],
-              // 一个归档都没有时不占位置：绝大多数账号永远看不到这一档
-              ...(p.counts.archived > 0
-                ? ([['archived', '归档', p.counts.archived]] as const)
-                : []),
-            ] as const
-          ).map(([key, label, count]) => (
-            <button
-              key={key}
-              className={p.visibility === key ? 'on' : ''}
-              onClick={() => p.onVisibility(key)}
-            >
-              {label}
-              {/* 数字小一号、颜色淡一档：读起来是「标签 + 计数」，不是「全部44」一个词 */}
-              <em className="seg-n">{count}</em>
-            </button>
-          ))}
-        </div>
-        <button className="sortbtn" onClick={p.onOpenSort} aria-label="排列方式">
-          <Icon name="sort" size={13} />
-          {SORT_SHORT[p.sort]}
-        </button>
-      </div>
-
       <div className="page" style={{ marginTop: 0 }}>
+        <div className="listhead">
+          <div className="search">
+            <Icon name="search" size={14} />
+            <input
+              value={p.query}
+              onChange={(e) => p.onQuery(e.target.value)}
+              placeholder="搜索仓库名或描述"
+              autoCapitalize="off"
+              spellCheck={false}
+            />
+            {p.query && (
+              <button onClick={() => p.onQuery('')} aria-label="清空" style={{ color: 'inherit' }}>
+                <Icon name="close" size={13} />
+              </button>
+            )}
+          </div>
+
+          <div className="segrow">
+            <div className="seg" style={{ margin: 0, flex: 1 }}>
+              {(
+                [
+                  ['all', '全部', p.counts.live],
+                  ['public', '公开', p.counts.public],
+                  ['private', '私有', p.counts.private],
+                  // 一个归档都没有时不占位置：绝大多数账号永远看不到这一档
+                  ...(p.counts.archived > 0
+                    ? ([['archived', '归档', p.counts.archived]] as const)
+                    : []),
+                ] as const
+              ).map(([key, label, count]) => (
+                <button
+                  key={key}
+                  className={p.visibility === key ? 'on' : ''}
+                  onClick={() => p.onVisibility(key)}
+                >
+                  {label}
+                  {/* 数字小一号、颜色淡一档：读起来是「标签 + 计数」，不是「全部44」一个词 */}
+                  <em className="seg-n">{count}</em>
+                </button>
+              ))}
+            </div>
+            <button className="sortbtn" onClick={p.onOpenSort} aria-label="排列方式">
+              <Icon name="sort" size={13} />
+              {SORT_SHORT[p.sort]}
+            </button>
+          </div>
+        </div>
+
         {p.updateVersion && (
           <div className="updatebar">
             <Icon name="download" size={14} />

@@ -1024,9 +1024,22 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
 手势成立后要吃掉紧随其后的一次 click（400ms 内），否则「右滑返回」会顺带把松手位置的仓库点开。
 
 **验收**：`xvfb-run -a python3 scripts/verify-watch.py`（227 圆屏 / 320 方屏 / 390 手机对照，31 条）；
-手势单独一条 `xvfb-run -a python3 scripts/verify-swipe.py`（16 条，CDP 投递真实触摸点）。
-手势脚本自带反证：把手势开关关掉，切页签 / 收弹层 / 路由返回 / 防误触四条必挂。
+手势 `xvfb-run -a python3 scripts/verify-swipe.py`（16 条，CDP 投递真实触摸点）；
+底栏让位 `xvfb-run -a python3 scripts/verify-dock.py`（14 条，含手机对照与 `pointer-events`）。
+两个脚本都自带反证：关掉开关，对应用例必挂。
 真机未验，见「现在到哪一步了」。
+
+**纵向空间（v1.6.1）**：227px 圆屏的预算里，固定头部曾是 96px、底栏 34px 再加 27px 底部
+安全区，一屏只剩 69px 内容（一行半）。这一轮不再继续压尺寸，改成**挪位置**：
+
+| 控件 | 处理 | 效果 |
+|---|---|---|
+| 搜索 + 筛选 | DOM 挪进 `.page`，手机 `position: sticky` 保持钉住，手表 `static` 随列表滚走 | 滚起来后固定区 96 → 39px |
+| 底栏 | 下滑时 `translateY` 移出表盘（`useWatchDock`），停手 0.7s 回来，回顶必显示 | 滚动中内容可视区 127 → 188px |
+
+底栏只动 `transform`，**不能同时收 `padding-bottom`**：那会改 `scrollHeight`，浏览器把
+`scrollTop` 往回钳，滚动方向被读成「向上」，底栏立刻弹回来，一来一回就是闪烁。
+阈值用**累计位移**（10px）而不是单帧位移 —— 慢速滑动每帧只走 6px，按帧判永远够不到。
 
 ## 两个安装包（full / mini）
 

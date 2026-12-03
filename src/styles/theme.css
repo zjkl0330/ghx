@@ -662,6 +662,28 @@ textarea {
   margin-left: auto;
 }
 
+/*
+ * 列表页头部（搜索 + 筛选）的容器。
+ *
+ * 这一块以前和 .topbar 平级、在滚动容器外面，于是永远钉在顶上：手机上一屏
+ * 900px 不觉得，227px 的手表就是固定占掉 43px（搜索 22 + 筛选 21），加上
+ * 顶栏一共 96px，只剩两行能看。
+ *
+ * 现在放进 .page 里，手机用 sticky 保持原来的「钉住」观感；手表不 sticky，
+ * 跟着列表一起滚走 —— 往下滑一屏，固定区就只剩顶栏。
+ *
+ * padding-top + 负 margin 是为了挡住子元素 margin 折叠：不加的话 .search 的
+ * 4px 上边距会漏到容器外，滚动时内容从缝里透出来。
+ */
+.listhead {
+  position: sticky;
+  top: 0;
+  z-index: 7;
+  background: var(--bg);
+  padding-top: 1px;
+  margin-top: -1px;
+}
+
 /* 搜索 */
 .search {
   margin: 4px 16px 0;
@@ -8085,6 +8107,34 @@ html[data-theme='light'][data-form^='watch'] .tabbar {
     0 4px 14px rgba(31, 35, 40, 0.14);
 }
 
+/*
+ * 下滑时整条底栏滑出表盘。
+ *
+ * 表盘 227px，底栏占 34px、离底 27px，悬在内容上方 —— 一屏 69px 的可视区里
+ * 它自己就吃掉一半。半透明只是让遮挡没那么难看，空间并没有还回来。
+ *
+ * 现在往下滚就收下去（useWatchDock 控制 data-dock），停手 0.7 秒回来，
+ * 回顶必显示。
+ *
+ * 只动 transform，不动 padding。试过把页面底部为底栏预留的内边距一起收掉，
+ * 结果 scrollHeight 变短，浏览器把 scrollTop 往回钳，滚动方向被读成「向上」，
+ * 底栏立刻弹回来 —— 一来一回就是闪烁。transform 不参与布局，滚多少就是多少。
+ *
+ * 代价是滚到最底时底栏那块位置暂时空着（内边距仍在），但停手它就回来了，
+ * 正好填上；最后一行始终在它上方，不会被盖住。
+ */
+html[data-form^='watch'] .tabbar {
+  transition:
+    transform 0.22s ease,
+    opacity 0.16s ease;
+}
+
+html[data-form^='watch'][data-dock='away'] .tabbar {
+  transform: translateY(calc(100% + var(--watch-bottom) + var(--safe-bottom) + 8px));
+  opacity: 0;
+  pointer-events: none;
+}
+
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   html[data-form^='watch'] .tabbar {
     background: rgba(33, 38, 45, 0.93);
@@ -8192,6 +8242,22 @@ html[data-form^='watch'] .page-title {
 html[data-form^='watch'] .page-sub {
   font-size: 9.5px;
   margin-top: 1px;
+}
+
+/*
+ * 手表上不要让搜索和筛选钉在顶上。
+ *
+ * 227px 圆屏的纵向预算：顶栏 38.8 + 搜索 23 + 筛选 22 ≈ 96px，占掉 42%，
+ * 一屏只剩两行仓库。这两个控件是低频操作，没有必要一直占着 —— 改成随列表
+ * 滚走，往下滑一屏固定区就只剩顶栏，内容区从 96px 涨到 148px。
+ *
+ * 想搜索时滑回顶部就行（手表一屏本就没几行，回顶成本很低）。
+ */
+html[data-form^='watch'] .listhead {
+  position: static;
+  background: transparent;
+  padding-top: 0;
+  margin-top: 0;
 }
 
 /* ── 搜索与筛选 ── */
