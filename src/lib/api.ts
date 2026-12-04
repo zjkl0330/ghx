@@ -81,6 +81,13 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+/** 与浏览器一致的中断错误，供「调用方已取消」时同步抛出 */
+function abortError(): Error {
+  const e = new Error('请求已取消')
+  e.name = 'AbortError'
+  return e
+}
+
 interface RawError {
   message?: string
   documentation_url?: string
@@ -132,12 +139,34 @@ export interface GraphQLError {
   path?: (string | number)[]
 }
 
+/**
+ * 单次请求的超时（毫秒）。
+ *
+ * 为什么要这条线：fetch 没有内建超时。连着酒店 / 车站的 Wi-Fi 时，TCP 连上了
+ * 但包回不来，fetch 既不 resolve 也不 reject —— 页面就永远停在骨架屏上，
+ * 连「连不上 GitHub」那句错误都等不到。切基站、代理半死不活也是同一个症状。
+ *
+ * 25 秒是刻意留宽的：手机冷启动 + 加速站首次建连 + 大目录列表，正常也在 10 秒内；
+ * 再长就只剩「用户已经开始怀疑 App 卡死」这一种可能了。
+ */
+export const REQUEST_TIMEOUT_MS = 25_000
+
+/**
+ * 上传 / 下载类请求的超时。
+ *
+ * 附件上传、日志 zip 这种是按体积算的，几十兆在 3G 上本来就要几分钟，
+ * 用 25 秒会把正常请求误杀成「超时」。给到 3 分钟，只兜「永远回不来」。
+ */
+export const TRANSFER_TIMEOUT_MS = 180_000
+
 export interface ClientOptions {
   token: string
   baseUrl?: string
   fetchImpl?: typeof fetch
   /** 网络层失败后重试的等待毫秒数，默认 400；单测传 0 免得白等 */
   retryDelayMs?: number
+  /** 单次请求超时，默认 REQUEST_TIMEOUT_MS；单测传小值 */
+  timeoutMs?: number
 }
 
 /**
@@ -155,6 +184,8 @@ export class GitHubClient {
   private readonly token: string
   private readonly fetchImpl: typeof fetch
   private readonly retryDelayMs: number
+  /** 单次请求超时；0 表示不限（少数按体积算的传输） */
+  private readonly timeoutMs: number
   /** 请求级缓存，跟着 client 走：换令牌就是新实例，不会串数据 */
   private readonly cache = new ResponseCache()
   rate: RateLimit | null = null
@@ -168,6 +199,7 @@ export class GitHubClient {
     this.baseUrl = (opts.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '')
     this.fetchImpl = opts.fetchImpl ?? globalThis.fetch.bind(globalThis)
     this.retryDelayMs = opts.retryDelayMs ?? 400
+    this.timeoutMs = opts.timeoutMs ?? REQUEST_TIMEOUT_MS
   }
 
   /** 有令牌才带 Authorization。没令牌时裸发，走 GitHub 的匿名配额。 */
@@ -181,18 +213,24 @@ export class GitHubClient {
   }
 
   /**
-   * 发请求，网络层失败重试一次。
+   * 发请求，带超时与一次网络层重试。
    *
    * 手机上「Failed to fetch」多半是切基站、锁屏后重连、代理抖一下这种瞬时故障，
    * 隔几百毫秒重发一次就能救回来，比让用户看到红条再自己点刷新体验好得多。
    * 只重试 GET：写操作重发可能重复建仓库、重复评论。
-   * AbortError 是调用方主动取消（切页、组件卸载），不是故障，原样抛出。
+   *
+   * 超时也要重试一次：挂死多半发生在建连阶段，换一条路（比如刚切到 4G）就好了。
+   * 但两次都挂死就不再等 —— 抛 NetworkError，界面才有「检查网络或换加速站」可点。
+   *
+   * AbortError 的归属要分清：`init.signal` 上是**调用方**主动取消（切页、卸载），
+   * 原样抛出，不能变成「网络错误」压在正常页面上；超时是自己掐的，必须转成
+   * NetworkError，否则用户看到的是英文 "The operation was aborted"。
    */
   private async send(url: string, init: RequestInit, retryable: boolean): Promise<Response> {
     const tries = retryable ? 2 : 1
     for (let i = 0; i < tries; i += 1) {
       try {
-        return await this.fetchImpl(url, init)
+        return await this.fetchOnce(url, init)
       } catch (err) {
         if ((err as Error)?.name === 'AbortError') throw err
         if (i < tries - 1) {
@@ -203,6 +241,34 @@ export class GitHubClient {
       }
     }
     throw new NetworkError(offlineNow())
+  }
+
+  /** 单次发送：套一层超时，把「自己掐断的超时」转成网络错误；调用方取消保持原样 */
+  private async fetchOnce(url: string, init: RequestInit): Promise<Response> {
+    const outer = init.signal
+    // 调用方已经取消了，没必要真发出去
+    if (outer?.aborted) throw abortError()
+    if (this.timeoutMs <= 0) return this.fetchImpl(url, init)
+
+    const ctrl = new AbortController()
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      ctrl.abort()
+    }, this.timeoutMs)
+    const onOuterAbort = () => ctrl.abort()
+    outer?.addEventListener('abort', onOuterAbort)
+    try {
+      return await this.fetchImpl(url, { ...init, signal: ctrl.signal })
+    } catch (err) {
+      // 超时被我们自己掐断：转成 NetworkError，上层才会按网络故障重试 / 给可操作文案。
+      // 其余 AbortError 保持原语义 —— 那是调用方主动取消，原样抛出（既有单测锁着）。
+      if (timedOut) throw new NetworkError(offlineNow(), err)
+      throw err
+    } finally {
+      clearTimeout(timer)
+      outer?.removeEventListener('abort', onOuterAbort)
+    }
   }
 
   /** 手动清缓存。刷新按钮与下拉刷新用得到 */

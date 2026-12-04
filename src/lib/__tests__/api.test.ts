@@ -582,3 +582,79 @@ describe('star 名单 / 上游对比 / 最新发行版', () => {
     await expect(client.latestRelease('up', 'up')).rejects.toBeInstanceOf(GitHubError)
   })
 })
+
+describe('请求超时', () => {
+  /** 模拟「连着酒店的 Wi-Fi，包发得出去回不来」：永不 resolve，只在被 abort 时 reject */
+  function hangFetch() {
+    const calls: { aborted: boolean }[] = []
+    const fn = ((_u: string, init?: RequestInit) =>
+      new Promise<Response>((_res, rej) => {
+        const rec = { aborted: false }
+        calls.push(rec)
+        init?.signal?.addEventListener('abort', () => {
+          rec.aborted = true
+          rej(new DOMException('aborted', 'AbortError'))
+        })
+      })) as unknown as typeof fetch
+    return { fn, calls }
+  }
+
+  it('挂死的请求到点就结束，不会永远停在骨架屏', async () => {
+    const { fn } = hangFetch()
+    const client = new GitHubClient({ token: 't', fetchImpl: fn, retryDelayMs: 0, timeoutMs: 40 })
+    const t0 = Date.now()
+    const err = await client.request('/user').then(
+      () => null,
+      (e: unknown) => e,
+    )
+    expect(err).toBeInstanceOf(NetworkError)
+    // 两次尝试 × 40ms，加减一点调度余量
+    expect(Date.now() - t0).toBeLessThan(500)
+  })
+
+  it('超时后重试一次，第二次仍挂死才报错', async () => {
+    const { fn, calls } = hangFetch()
+    const client = new GitHubClient({ token: 't', fetchImpl: fn, retryDelayMs: 0, timeoutMs: 30 })
+    await expect(client.request('/user')).rejects.toBeInstanceOf(NetworkError)
+    expect(calls).toHaveLength(2)
+    // 每次都得真的掐断，不能只把 Promise 丢掉留一个僵尸连接
+    expect(calls.every((c) => c.aborted)).toBe(true)
+  })
+
+  it('写请求不重试，但同样受超时保护', async () => {
+    const { fn, calls } = hangFetch()
+    const client = new GitHubClient({ token: 't', fetchImpl: fn, retryDelayMs: 0, timeoutMs: 30 })
+    await expect(client.request('/repos/a/b/issues', { method: 'POST', body: '{}' })).rejects.toBeInstanceOf(
+      NetworkError,
+    )
+    expect(calls).toHaveLength(1)
+  })
+
+  it('调用方自己取消时原样抛 AbortError，不伪装成网络错误', async () => {
+    const { fn } = hangFetch()
+    const client = new GitHubClient({ token: 't', fetchImpl: fn, retryDelayMs: 0, timeoutMs: 5_000 })
+    const ctrl = new AbortController()
+    const p = client.request('/user', { signal: ctrl.signal })
+    ctrl.abort()
+    const err = await p.then(
+      () => null,
+      (e: unknown) => e,
+    )
+    expect((err as Error)?.name).toBe('AbortError')
+  })
+
+  it('调用方已取消的请求根本不发出去', async () => {
+    const { fn, calls } = hangFetch()
+    const client = new GitHubClient({ token: 't', fetchImpl: fn, retryDelayMs: 0, timeoutMs: 5_000 })
+    const ctrl = new AbortController()
+    ctrl.abort()
+    await expect(client.request('/user', { signal: ctrl.signal })).rejects.toMatchObject({ name: 'AbortError' })
+    expect(calls).toHaveLength(0)
+  })
+
+  it('正常请求不受超时影响，计时器会清掉', async () => {
+    const client = new GitHubClient({ token: 't', fetchImpl: mockFetch(200, { login: 'zjkl' }), timeoutMs: 20 })
+    const { data } = await client.request<{ login: string }>('/user')
+    expect(data.login).toBe('zjkl')
+  })
+})
