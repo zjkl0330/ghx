@@ -1562,6 +1562,80 @@ html[data-vv-ime='1'] .actionbar {
   flex: none;
 }
 
+/*
+ * 优先级序号。
+ *
+ * 令牌保险库现在严格按优先级排列，第一条就是冷启动时默认激活的那个。
+ * 不加行号的话，「上移」按几下、移到第几，用户没有参照。
+ */
+.tk-rank {
+  flex: none;
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.tk-rank.on {
+  background: var(--green-bg);
+  color: var(--green);
+  border: 1px solid var(--green-line);
+}
+
+/* 序号与状态徽章一起靠右，中间的间隙交给 .tk-top 的 gap */
+.tk-top .tk-rank {
+  margin-left: auto;
+}
+
+.tk-top .pill {
+  margin-left: 0;
+}
+
+/* 已在第一位时上移按钮没有意义，压暗但不摘掉，免得按钮行宽度跳动 */
+.tk-up:disabled {
+  opacity: 0.3;
+}
+
+/*
+ * 手表：卡片内容区只有 171px，四个按钮按手机的字号与文案放不下 ——
+ * 「当前使用中」会被挤成两行、把卡片撑高。文案按形态给两套，尺寸各收一档。
+ */
+.only-watch {
+  display: none;
+}
+
+html[data-form^='watch'] .only-phone {
+  display: none;
+}
+
+html[data-form^='watch'] .only-watch {
+  display: inline;
+}
+
+html[data-form^='watch'] .tk {
+  padding: 10px;
+  margin: 8px 12px 0;
+}
+
+html[data-form^='watch'] .tk .btn {
+  height: 28px !important;
+  font-size: 10px;
+  padding: 0 6px;
+  gap: 2px;
+}
+
+html[data-form^='watch'] .tk-up {
+  width: 26px !important;
+}
+
+/* 窄屏只留「默认」徽章；#2 这种序号在 227px 里没有参考价值，还占位置 */
+html[data-form^='watch'] .tk-rank:not(.on) {
+  display: none;
+}
+
 .pill.ok {
   background: var(--green-bg);
   color: var(--green);

@@ -22,6 +22,8 @@ interface Props {
   onCheck: (id: string) => void
   /** 打开主/副密钥面板 */
   onOpenSecret: (id: string) => void
+  /** 优先级上移一位：默认令牌取顺序里第一个可用的 */
+  onMoveUp: (id: string) => void
   quota: Record<string, { remaining: number; limit: number }>
   onBack: () => void
 }
@@ -63,7 +65,7 @@ export function TokenVault(p: Props) {
           </div>
         )}
 
-        {p.records.map((rec) => {
+        {p.records.map((rec, i) => {
           const pill = statusPill(rec)
           const hot = riskyScopes(rec.scopes)
           const q = p.quota[rec.id]
@@ -79,6 +81,11 @@ export function TokenVault(p: Props) {
                   <div className="tk-name">{rec.name}</div>
                   <div className="tk-fp mono">{rec.preview}</div>
                 </div>
+                {i === 0 ? (
+                  <span className="tk-rank on">默认</span>
+                ) : (
+                  <span className="tk-rank">#{i + 1}</span>
+                )}
                 <div className={`pill ${pill.cls}`}>{pill.text}</div>
               </div>
 
@@ -128,7 +135,17 @@ export function TokenVault(p: Props) {
                   style={{ flex: 1, height: 32, fontSize: 11.5 }}
                   onClick={() => p.onActivate(rec.id)}
                 >
-                  {p.activeId === rec.id ? '当前使用中' : '切换到此令牌'}
+                  {p.activeId === rec.id ? (
+                    <>
+                      <span className="only-phone">当前使用中</span>
+                      <span className="only-watch">使用中</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="only-phone">切换到此令牌</span>
+                      <span className="only-watch">切换</span>
+                    </>
+                  )}
                 </button>
                 <button
                   className="btn ghost"
@@ -137,6 +154,16 @@ export function TokenVault(p: Props) {
                   onClick={() => p.onCheck(rec.id)}
                 >
                   {p.checking === rec.id ? '校验中' : '校验'}
+                </button>
+                <button
+                  className="btn ghost tk-up"
+                  style={{ height: 32, width: 32, padding: 0 }}
+                  disabled={i === 0}
+                  onClick={() => p.onMoveUp(rec.id)}
+                  aria-label="提高优先级"
+                  title="提高优先级"
+                >
+                  <Icon name="up" size={13} />
                 </button>
                 <button
                   className={`btn danger${confirmId === rec.id ? ' block' : ''}`}

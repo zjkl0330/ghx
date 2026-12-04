@@ -209,6 +209,15 @@ import type {
 import { Vault } from './lib/vault'
 import { buildAccounts, switchMessage } from './lib/accounts'
 import {
+  moveToken as moveTokenOrder,
+  normalizeOrder,
+  orderRecords,
+  pickDefaultToken,
+  readTokenOrder,
+  skippedNotice,
+  writeTokenOrder,
+} from './lib/token-order'
+import {
   defaultSelection,
   forkOwners,
   planMultiTasks,
@@ -369,6 +378,13 @@ export default function App() {
   const [fullscreen, setFullscreen] = useState<boolean>(() => readFullscreen())
 
   const [records, setRecords] = useState<TokenRecord[]>([])
+  /**
+   * 令牌优先级：存的是 id 顺序，第一条可用者就是默认令牌。
+   *
+   * 之前启动固定激活 `list[0]`（导入顺序第一条），多账号用户每次冷启动
+   * 都被踢回最早导入的那个。这份顺序落盘在 `ghx.acct.order`。
+   */
+  const [tokenOrder, setTokenOrder] = useState<string[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [client, setClient] = useState<GitHubClient | null>(null)
   /**
@@ -1340,6 +1356,35 @@ export default function App() {
   )
 
   /**
+   * 账号集合变了（新增 / 删除 / 从备份恢复）就对齐一次优先级顺序。
+   *
+   * 新导入的令牌由 normalizeOrder 追加到末尾 —— 加个小号不会把常用账号挤
+   * 下去；删掉的 id 顺手从顺序里清掉，不留孤儿项。
+   */
+  function syncTokenOrder(list: TokenRecord[]) {
+    const next = normalizeOrder(
+      tokenOrder,
+      list.map((r) => r.id),
+    )
+    setTokenOrder(next)
+    void writeTokenOrder(kvRef.current, next)
+  }
+
+  /**
+   * 令牌优先级上移一位。
+   *
+   * 只在顺序真的变了时写入 —— 已经在第一位还点，不该拍一次存储。
+   */
+  function raiseTokenPriority(id: string) {
+    const next = moveTokenOrder(tokenOrder, id, -1)
+    if (next.join('\u0000') === tokenOrder.join('\u0000')) return
+    setTokenOrder(next)
+    void writeTokenOrder(kvRef.current, next)
+    const idx = next.indexOf(id)
+    if (idx === 0) showToast('已设为默认令牌')
+  }
+
+  /**
    * 切换账号。
    *
    * 界面状态的清理统一在 activate 里做（路由栈、仓库列表、未读、选择态），
@@ -1371,13 +1416,30 @@ export default function App() {
     }
   }
 
-  /** 解锁成功后的统一入口：载入列表、自动激活第一条、记一条审计。 */
+  /** 解锁成功后的统一入口：载入列表、按优先级激活默认令牌、记一条审计。 */
   const enterVault = useCallback(
     async (detail: string) => {
       const v = vaultRef.current
       if (!v) return
       const list = await v.list()
       setRecords(list)
+
+      /*
+       * 默认令牌由优先级决定，不再固定取导入顺序第一条。
+       *
+       * 顺序存在 ghx.acct.order；这里顺手对齐一次（可能刚删过账号、或从备份
+       * 恢复过），有变化才写回，避免每次解锁都敲一次存储。
+       */
+      const saved = await readTokenOrder(kvRef.current)
+      const order = normalizeOrder(
+        saved,
+        list.map((r) => r.id),
+      )
+      setTokenOrder(order)
+      if (saved.join('\u0000') !== order.join('\u0000')) {
+        void writeTokenOrder(kvRef.current, order)
+      }
+
       setUnlocked(true)
       setNeedPass(false)
       setSecureMode(v.mode === 'passphrase' ? 'passphrase' : 'device')
@@ -1391,9 +1453,16 @@ export default function App() {
         })
         await refreshAudit()
       }
-      if (list[0]) await activate(list[0].id, list)
+
+      const pick = pickDefaultToken(list, order)
+      if (!pick) return
+      await activate(pick.record.id, list)
+      // 跳过了失效令牌要说一声，否则用户会以为「我排第一的怎么没用上」
+      const note = skippedNotice(pick)
+      if (note) showToast(note)
+      else if (pick.allUnusable) showToast('所有令牌都已失效，请到令牌保险库检查')
     },
-    [activate, refreshAudit],
+    [activate, refreshAudit, showToast],
   )
 
   /**
@@ -1678,6 +1747,7 @@ export default function App() {
       })
       const list = await v.list()
       setRecords(list)
+      syncTokenOrder(list)
       setSheet('none')
       if (kvRef.current) {
         await appendAudit(kvRef.current, {
@@ -1754,6 +1824,7 @@ export default function App() {
     void clearDashSnapshot(kvRef.current, id)
     const list = await v.list()
     setRecords(list)
+    syncTokenOrder(list)
     if (kvRef.current) {
       await appendAudit(kvRef.current, {
         action: 'token-remove',
@@ -1770,7 +1841,15 @@ export default function App() {
       setRepos([])
       setRouteStack([])
       setPins([])
-      if (list[0]) await activate(list[0].id, list)
+      // 接手的是优先级里下一个可用的，不是导入顺序第一条
+      const next = pickDefaultToken(
+        list,
+        normalizeOrder(
+          tokenOrder,
+          list.map((r) => r.id),
+        ),
+      )
+      if (next) await activate(next.record.id, list)
     }
   }
 
@@ -2047,6 +2126,7 @@ export default function App() {
     if (added > 0) {
       const list = await v.list()
       setRecords(list)
+      syncTokenOrder(list)
     }
     if (kv) {
       await appendAudit(kv, {
@@ -2644,13 +2724,13 @@ export default function App() {
   // ── 多账号批量动作（状态声明在返回键快照之前，见顶部） ───────────
   const multiAccounts = useMemo<MultiAccount[]>(
     () =>
-      buildAccounts(records, activeId).map((a) => ({
+      buildAccounts(orderRecords(records, tokenOrder), activeId).map((a) => ({
         id: a.id,
         label: a.label,
         login: a.login,
         avatarUrl: a.avatarUrl,
       })),
-    [records, activeId],
+    [records, tokenOrder, activeId],
   )
 
   const multiTasks = useMemo(
@@ -2830,6 +2910,7 @@ export default function App() {
     setUnlocked(false)
     setNeedPass(needsPassword)
     setRecords([])
+    setTokenOrder([])
     setActiveId(null)
     setClient(null)
     setRepos([])
@@ -2907,6 +2988,8 @@ export default function App() {
   }, [])
 
   const activeRecord = records.find((r) => r.id === activeId) ?? null
+  /** 按优先级排好的令牌，保险库与账号面板共用同一份顺序 */
+  const orderedRecords = useMemo(() => orderRecords(records, tokenOrder), [records, tokenOrder])
 
   /** 当前路由指向的仓库对象。列表里有就用真的，没有就造一个最小的 */
   const routeRepo = useMemo<Repo | null>(() => {
@@ -3349,7 +3432,7 @@ export default function App() {
 
       {route?.kind === 'tokens' && (
         <TokenVault
-          records={records}
+          records={orderedRecords}
           activeId={activeId}
           checking={checking}
           onActivate={(id) => void activate(id)}
@@ -3360,6 +3443,7 @@ export default function App() {
           onRemove={(id) => void removeToken(id)}
           onCheck={(id) => void checkToken(id)}
           onOpenSecret={openSecret}
+          onMoveUp={raiseTokenPriority}
           quota={quota}
           onBack={popTo}
         />
@@ -3900,7 +3984,7 @@ export default function App() {
 
       {sheet === 'accounts' && (
         <AccountSheet
-          accounts={buildAccounts(records, activeId)}
+          accounts={buildAccounts(orderedRecords, activeId)}
           switching={switching}
           onSwitch={(id) => void switchAccount(id)}
           onManage={() => {
