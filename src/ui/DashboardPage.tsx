@@ -27,6 +27,8 @@ import type { Repo } from '../lib/types'
 import { PageState } from './PageHeader'
 import { Icon } from './icons'
 import { langColor } from '../lib/lang-color'
+import { loadDashSnapshot, peekDashSnapshot, saveDashSnapshot } from '../lib/dashCache'
+import type { KV } from '../lib/storage'
 
 const REPO_PAGE = 100
 const REPO_MAX_PAGES = 3
@@ -85,14 +87,32 @@ export function DashboardPage(p: {
   login: string | null
   /** 顶部账号切换后的口径：不是本人时隐藏私有仓库相关统计 */
   isSelf: boolean
+  /** 冷启动快照的存储与归属账号。缺了只是每次多等几秒，功能不变 */
+  kv?: KV | null
+  tokenId?: string | null
   /** 作为二级页面时给返回按钮；作为底栏页签时不给 */
   onBack?: () => void
   onOpenRepo: (full: string) => void
   /** 点「已归档」直接跳到列表的归档档 —— 知道有几个却找不到，比不知道更难受 */
   onOpenArchived?: () => void
 }) {
-  const [data, setData] = useState<Loaded | null>(null)
-  const [loading, setLoading] = useState(true)
+  /**
+   * App 解锁时预热过的快照。同步取 —— 取到就直接画数字，
+   * 第一帧不会出现「正在加载 …」再被内容替换。
+   */
+  const seed = peekDashSnapshot(p.tokenId)
+  const [data, setData] = useState<Loaded | null>(() =>
+    seed
+      ? {
+          user: seed.data.user as RawUser,
+          repos: seed.data.repos,
+          events: seed.data.events,
+          reposTruncated: seed.data.reposTruncated,
+          eventsTruncated: seed.data.eventsTruncated,
+        }
+      : null,
+  )
+  const [loading, setLoading] = useState(!seed)
   const [error, setError] = useState<string | null>(null)
   const [windowDays, setWindowDays] = useState(DEFAULT_WINDOW)
   /**
@@ -103,6 +123,10 @@ export function DashboardPage(p: {
   const [starAll, setStarAll] = useState(false)
   /** 明细容器：点格子后把它带进视口，省得「点了但什么也没看见」 */
   const dayRef = useRef<HTMLDivElement | null>(null)
+  /** 这一屏是否已经有内容（快照或网络）。有的话刷新时不再显示骨架 */
+  const hasData = useRef(!!seed)
+  /** 切账号后旧响应不能盖新账号的统计，和列表页同一个道理 */
+  const seq = useRef(0)
 
   const load = useCallback(
     async (fresh = false) => {
@@ -110,23 +134,47 @@ export function DashboardPage(p: {
         setLoading(false)
         return
       }
-      setLoading(true)
+      const mine = seq.current + 1
+      seq.current = mine
       setError(null)
+
+      if (!fresh && !hasData.current) {
+        const snap = await loadDashSnapshot(p.kv, p.tokenId)
+        if (seq.current !== mine) return
+        if (snap) {
+          setData({
+            user: snap.data.user as RawUser,
+            repos: snap.data.repos,
+            events: snap.data.events,
+            reposTruncated: snap.data.reposTruncated,
+            eventsTruncated: snap.data.eventsTruncated,
+          })
+          hasData.current = true
+        }
+      }
+      // 快照已经上屏就不再转圈，让数字原地等新数据
+      if (!hasData.current) setLoading(true)
+
       try {
         const [userRes, repos, events] = await Promise.all([
           p.client.request<RawUser>('/user', {}, { fresh }),
           loadRepos(p.client, fresh),
           loadEvents(p.client, p.login, fresh),
         ])
-        setData({
+        if (seq.current !== mine) return
+        const next: Loaded = {
           user: userRes.data,
           repos: repos.list,
           events: events.list,
           reposTruncated: repos.truncated,
           eventsTruncated: events.truncated,
-        })
+        }
+        setData(next)
+        hasData.current = true
+        void saveDashSnapshot(p.kv, p.tokenId, next)
         // 配额在这里顺手更新一次，顶部进度条用的是 client.rate 的实时值
       } catch (err) {
+        if (seq.current !== mine) return
         const status = err instanceof GitHubError ? err.status : 0
         setError(
           status === 403
@@ -136,15 +184,32 @@ export function DashboardPage(p: {
               : (err as Error).message,
         )
       } finally {
-        setLoading(false)
+        if (seq.current === mine) setLoading(false)
       }
     },
-    [p.client, p.login],
+    [p.client, p.login, p.kv, p.tokenId],
   )
 
   useEffect(() => {
     void load()
   }, [load])
+
+  /**
+   * 换账号先清场。
+   *
+   * 统计是按账号算的，切过去之后顶部已经写着 @B，数字还是 @A 的 ——
+   * 等新数据回来才换就有一段时间在骗人。宁可先空一屏。
+   */
+  const lastToken = useRef(p.tokenId)
+  useEffect(() => {
+    if (lastToken.current === p.tokenId) return
+    lastToken.current = p.tokenId
+    seq.current += 1
+    hasData.current = false
+    setData(null)
+    setError(null)
+    setLoading(true)
+  }, [p.tokenId])
 
   const dash = useMemo<DashboardData | null>(() => {
     if (!data) return null

@@ -38,6 +38,17 @@ public class MainActivity extends BridgeActivity {
          */
         BootFailure.installCrashSink(getApplicationContext());
 
+        /*
+         * 启动记账：必须在 super.onCreate 之前，也必须早于下面读 isSafe。
+         * 若上次是「前台启动阶段直接死」，这里会把连续失败次数 +1，
+         * 连续两次就直接打开兼容模式 —— 那种崩溃收不到任何 Java 回调。
+         */
+        try {
+            RendererGuard.beginBoot(getApplicationContext());
+        } catch (Throwable t) {
+            BootFailure.note(this, "boot-guard", t);
+        }
+
         // 自定义插件要在 super 之前登记：BridgeActivity 在 onCreate 里就把 Bridge 建好了。
         // 登记失败不该拖垮整个启动 —— 网页层发现插件缺失会自己降级成「浏览器下载」。
         try {
@@ -232,6 +243,11 @@ public class MainActivity extends BridgeActivity {
         webView.postDelayed(guarded("watch.2000", () -> WatchBridge.sync(this, true)), 2000);
         webView.postDelayed(guarded("watch.4000", () -> WatchBridge.sync(this, true)), 4000);
 
+        // 首屏稳定：把「启动中」标记清掉，别让正常退出也被记成崩溃
+        webView.postDelayed(
+                guarded("boot.done", () -> RendererGuard.endBoot(this)),
+                RendererGuard.settleMs());
+
         installRenderGuard();
     }
 
@@ -372,6 +388,23 @@ public class MainActivity extends BridgeActivity {
             }
         } catch (Throwable t) {
             BootFailure.note(this, "tryInstallPending", t);
+        }
+    }
+
+    /**
+     * 进过后台就算「开起来了」。
+     *
+     * 用户按 Home、切到别的应用、从最近任务划掉，都会先走 onStop。
+     * 有了这个标记，下次启动就不会把「划掉任务」误判成启动崩溃 ——
+     * 否则连续划两次就被塞进兼容模式，正常用户会莫名其妙丢字体和毛玻璃。
+     */
+    @Override
+    public void onStop() {
+        super.onStop();
+        try {
+            RendererGuard.noteStopped(this);
+        } catch (Throwable t) {
+            BootFailure.note(this, "onStop", t);
         }
     }
 }

@@ -92,7 +92,9 @@ import {
   type NotificationThread,
 } from './lib/notifications'
 import { loadSnapshot, saveSnapshot, type Snapshot } from './lib/snapshot'
-import { GUEST_ID, clearHotCache } from './lib/hotCache'
+import { GUEST_ID, clearHotCache, warmHotCache } from './lib/hotCache'
+import { clearStarsSnapshot, forgetStarsSnapshot, primeStarsSnapshot } from './lib/starsCache'
+import { clearDashSnapshot, forgetDashSnapshot, primeDashSnapshot } from './lib/dashCache'
 import { apkAppToRepo } from './lib/apkstore'
 import { DEFAULT_SORT, normalizeSort, sortRepos, type RepoSort } from './lib/sort'
 import { applyPins, isPinned, parsePins, pinKey, serializePins, togglePin } from './lib/pins'
@@ -1248,6 +1250,18 @@ export default function App() {
       setClient(c)
       setActiveId(id)
       activeIdRef.current = id
+      /*
+       * 三页的冷启动快照在这一刻读进内存。
+       *
+       * 页面挂载后再读 Preferences 是异步的，第一帧必然先画一次
+       * 「正在加载 / 正在拉取」，用户看到的就是每次打开都像没缓存。
+       * 解锁本来就在等保险库，借这段时间把三次读盘并进去，进页面就有内容。
+       */
+      if (kvRef.current) {
+        void primeStarsSnapshot(kvRef.current, id)
+        void primeDashSnapshot(kvRef.current, id)
+        void warmHotCache(kvRef.current, id)
+      }
       // 选择态、子面板这些是「当前这一刻的操作」，不跟着账号走
       setSelected(new Set())
       // 本次会话里点过星标的仓库属于上一个账号：不清掉的话，B 的列表里
@@ -1712,6 +1726,7 @@ export default function App() {
    * 客户端实例里存着解密后的令牌，留着就等于没清。
    */
   function wipeWorkspaces(only?: string) {
+    const current = activeIdRef.current
     if (only) {
       delete clientsRef.current[only]
       wsRef.current = dropWorkspace(wsRef.current, only)
@@ -1720,6 +1735,9 @@ export default function App() {
     clientsRef.current = {}
     wsRef.current = dropWorkspace(wsRef.current)
     activeIdRef.current = null
+    // 锁定承诺「数据从内存清除」：仓库名与统计也不能留在快照缓存里
+    forgetStarsSnapshot(current)
+    forgetDashSnapshot(current)
     // 让在飞的列表请求作废，避免锁定后又把数据写回内存
     loadSeq.current += 1
   }
@@ -1730,8 +1748,10 @@ export default function App() {
     const rec = records.find((r) => r.id === id)
     await v.remove(id)
     await dropWorkspaceKV(kvRef.current, id)
-    // 账号删了，它名下的热门快照与筛选也一起清掉，别留明文仓库名在设备上
+    // 账号删了，它名下的热门/星标/看板快照也一起清掉，别留明文仓库名在设备上
     void clearHotCache(kvRef.current, id)
+    void clearStarsSnapshot(kvRef.current, id)
+    void clearDashSnapshot(kvRef.current, id)
     const list = await v.list()
     setRecords(list)
     if (kvRef.current) {
@@ -3102,6 +3122,7 @@ export default function App() {
           client={client}
           login={activeRecord?.login ?? null}
           accountId={activeRecord?.id ?? null}
+          kv={kvRef.current}
           registerBack={registerLocalBack}
           descOpts={descOpts}
           onOpenRepo={(r) => openDetail(r)}
@@ -3128,6 +3149,8 @@ export default function App() {
           client={client}
           login={activeRecord?.login ?? null}
           isSelf
+          kv={kvRef.current}
+          tokenId={activeId ?? null}
           onOpenRepo={(full) => {
             const [owner, repo] = full.split('/')
             if (!owner || !repo) return

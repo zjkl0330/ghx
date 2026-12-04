@@ -16,12 +16,18 @@ import type { Repo } from '../lib/types'
 import { Icon } from './icons'
 import { StarFolderSheet } from './StarFolderSheet'
 import { useDescTranslation, type DescOptions } from './useDescTranslation'
+import { useWatchSearch } from './useWatchSearch'
+import { WatchSearchBtn } from './WatchSearchBtn'
+import { loadStarsSnapshot, peekStarsSnapshot, saveStarsSnapshot } from '../lib/starsCache'
+import type { KV } from '../lib/storage'
 
 interface Props {
   client: GitHubClient | null
   login: string | null
   /** 文件夹按账号分片；没有账号时用 anon，换账号不会串组 */
   accountId?: string | null
+  /** 冷启动快照的存储。没有它就只能等网络，功能不受影响 */
+  kv?: KV | null
   /** 把「页内弹层开着」这件事告诉 App 的返回键，否则返回会带着面板跳页签 */
   registerBack?: (fn: () => boolean) => () => void
   descOpts: DescOptions
@@ -51,16 +57,23 @@ export function StarsPage(p: Props) {
    * 只留这几个「我在看什么」的字段；星标列表本身不缓存，回来照常按页拉。
    */
   const viewKey = `starsview:${p.accountId ?? 'none'}`
-  const [repos, setRepos] = useState<Repo[]>([])
+  /**
+   * App 解锁时预热过的快照。同步取 —— 取到就第一帧有列表，
+   * 不会先空一屏「正在加载」再把内容贴上来。
+   */
+  const seed = peekStarsSnapshot(p.accountId)
+  const [repos, setRepos] = useState<Repo[]>(() => seed?.data ?? [])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useKeptState(`${viewKey}:q`, '')
+  /** 手表上搜索折叠进顶栏放大镜；手机上 CSS 不生效，输入框照常摆着 */
+  const ws = useWatchSearch(query)
   const [busy, setBusy] = useState<string | null>(null)
   const [view, setView] = useKeptState<View>(`${viewKey}:view`, 'list')
   const [lang, setLang] = useKeptState<string | null>(`${viewKey}:lang`, null)
   /** 首屏之后还能不能继续翻。之前写死 3 页，star 多的人第 151 个以后直接看不见 */
-  const [nextPage, setNextPage] = useState(4)
-  const [allLoaded, setAllLoaded] = useState(false)
+  const [nextPage, setNextPage] = useState(seed ? 2 : 4)
+  const [allLoaded, setAllLoaded] = useState(seed ? seed.data.length < 50 : false)
   const [moreLoading, setMoreLoading] = useState(false)
   const [moreError, setMoreError] = useState<string | null>(null)
   /**
@@ -68,6 +81,8 @@ export function StarsPage(p: Props) {
    * B 的页面刷成 A 的星标 —— 这是多账号下最典型的串号。
    */
   const seq = useRef(0)
+  /** 这一屏是不是已经有内容了（快照或网络）。有的话刷新时不再显示骨架 */
+  const hasData = useRef(!!seed)
 
   /**
    * 换账号先清场。
@@ -91,6 +106,7 @@ export function StarsPage(p: Props) {
     setMoreLoading(false)
     setBusy(null)
     setView('list')
+    hasData.current = false
   }, [p.client])
 
   /** 星标文件夹：纯本地，按账号分片 */
@@ -124,7 +140,14 @@ export function StarsPage(p: Props) {
     [p.accountId],
   )
 
-  /** fresh=true 时绕过缓存，手动刷新用；首次进入直接吃缓存，不再转圈 */
+  /**
+   * fresh=true 时绕过缓存，手动刷新用；首次进入直接吃缓存，不再转圈。
+   *
+   * 「缓存」有两层：
+   *  - 进程内 `ResponseCache`：切页签回来不用重拉；
+   *  - 冷启动快照：App 被杀之后第一屏也要有东西，否则每次都要等三页网络。
+   *    快照只存第一页 60 条，拿到就上屏，网络结果回来再整块替换。
+   */
   const load = useCallback(
     async (fresh = false) => {
       const mine = seq.current + 1
@@ -135,9 +158,24 @@ export function StarsPage(p: Props) {
         setLoading(false)
         return
       }
-      setLoading(true)
       setError(null)
       setMoreError(null)
+
+      if (!fresh && !hasData.current) {
+        const snap = await loadStarsSnapshot(p.kv, p.accountId)
+        // 等快照的这几毫秒里可能已经切了账号 / 手动刷新过，那这份就不要了
+        if (seq.current !== mine) return
+        if (snap) {
+          setRepos(snap.data)
+          // 快照只有第一页，下一页从 2 开始；满页才认为后面还有
+          setNextPage(2)
+          setAllLoaded(snap.data.length < 50)
+          hasData.current = true
+        }
+      }
+      // 已经有快照垫着就不再显示骨架，让列表原地等新数据
+      if (!hasData.current) setLoading(true)
+
       try {
         const acc: Repo[] = []
         // 首屏先拉 3 页：够铺满一屏，也不至于一口气吃掉配额。
@@ -154,6 +192,8 @@ export function StarsPage(p: Props) {
         setRepos(acc)
         setNextPage(4)
         setAllLoaded(!lastFull)
+        hasData.current = true
+        if (p.kv && p.accountId) void saveStarsSnapshot(p.kv, p.accountId, acc)
       } catch (err) {
         if (seq.current !== mine) return
         setError((err as Error).message)
@@ -161,7 +201,7 @@ export function StarsPage(p: Props) {
         if (seq.current === mine) setLoading(false)
       }
     },
-    [p.client],
+    [p.client, p.kv, p.accountId],
   )
 
   const loadMore = useCallback(async () => {
@@ -308,6 +348,7 @@ export function StarsPage(p: Props) {
           </div>
         </div>
         <div className="spacer" />
+        <WatchSearchBtn onClick={ws.show} />
         <button className="icon-btn" onClick={() => void load(true)} aria-label="刷新">
           <Icon name="refresh" size={17} />
         </button>
@@ -356,11 +397,13 @@ export function StarsPage(p: Props) {
         </button>
       </div>
 
-      <div className="search">
+      <div className={`search${ws.open ? '' : ' ws-folded'}`}>
         <Icon name="search" size={14} />
         <input
+          ref={ws.inputRef}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          onBlur={ws.foldIfEmpty}
           placeholder="搜索星标仓库"
           autoCapitalize="off"
           spellCheck={false}

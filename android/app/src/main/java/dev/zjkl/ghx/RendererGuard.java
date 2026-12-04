@@ -35,6 +35,26 @@ final class RendererGuard extends WebViewListener {
     /** 上次启动的 versionCode：变了就清一次缓存 */
     private static final String KEY_VERSION = "version";
 
+    /*
+     * 启动未完成标记。
+     *
+     * 进程在启动阶段被直接杀死（native 崩溃、WebView 初始化失败、低内存 OOM），
+     * Java 的 UncaughtExceptionHandler 和 onRenderProcessGone 都可能收不到，
+     * 用户看到的就是「图标一闪回桌面」，也没有任何弹窗。
+     *
+     * 这里用一个最小的记账：启动时写 pending，首屏稳定后清掉；下次启动发现
+     * 上次既没清掉、也没进过后台（onStop），就说明是在前台启动阶段死的。
+     * 连续两次就把兼容模式打开 —— 至少能先进得去。
+     */
+    private static final String KEY_BOOT_PENDING = "boot-pending";
+    private static final String KEY_BOOT_AT = "boot-at";
+    private static final String KEY_BOOT_STOPPED = "boot-stopped";
+    private static final String KEY_BOOT_FAILS = "boot-fails";
+    /** 启动后多久算「开起来了」。太短会在冷启动慢的机器上误判，太长会把前 5 秒的崩溃漏掉 */
+    private static final long BOOT_SETTLE_MS = 5000L;
+    /** 超过这个时间的 pending 不再算数（换了电池、改了系统时间都可能让时间戳失真） */
+    private static final long BOOT_STALE_MS = 3 * 60_000L;
+
     private final MainActivity act;
 
     /**
@@ -48,6 +68,62 @@ final class RendererGuard extends WebViewListener {
 
     RendererGuard(MainActivity act) {
         this.act = act;
+    }
+
+    /**
+     * 启动第一件事：判断上次是不是在启动阶段死掉的，并记下这一次。
+     *
+     * 只认「前台启动阶段」这一种：如果上次进过后台（onStop 被调用过），
+     * 那多半是用户划掉任务或系统回收，不该算成崩溃 —— 否则连续划掉两次
+     * 就会被塞进兼容模式，等于把正常用户当故障处理。
+     */
+    static void beginBoot(Context ctx) {
+        SharedPreferences sp = prefs(ctx);
+        long now = System.currentTimeMillis();
+        boolean pending = sp.getBoolean(KEY_BOOT_PENDING, false);
+        boolean stopped = sp.getBoolean(KEY_BOOT_STOPPED, false);
+        long at = sp.getLong(KEY_BOOT_AT, 0L);
+        int fails = sp.getInt(KEY_BOOT_FAILS, 0);
+
+        boolean died = pending && !stopped && at > 0 && now - at > 0 && now - at < BOOT_STALE_MS;
+        if (died) {
+            fails += 1;
+        } else {
+            // 上次不是「前台启动即死」（正常收尾、进过后台、或很久以前）：
+            // 连续计数从头开始，别让两周前的一次崩溃和今天这次凑成一对
+            fails = 0;
+        }
+
+        boolean escalate = fails >= 2;
+        if (escalate) fails = 0;
+
+        SharedPreferences.Editor e = sp.edit()
+                .putBoolean(KEY_BOOT_PENDING, true)
+                .putBoolean(KEY_BOOT_STOPPED, false)
+                .putLong(KEY_BOOT_AT, now)
+                .putInt(KEY_BOOT_FAILS, fails);
+        if (escalate) {
+            // 连续两次启动即死：不再问，直接换成更省内存的兼容模式
+            e.putBoolean(KEY_SAFE, true).putBoolean(KEY_NOTICE, false);
+        }
+        e.apply();
+    }
+
+    /** 进过后台。之后被杀/被划掉都属于正常回收，不算启动崩溃 */
+    static void noteStopped(Context ctx) {
+        prefs(ctx).edit().putBoolean(KEY_BOOT_STOPPED, true).apply();
+    }
+
+    /** 首屏已经稳定起来：清掉这次记账 */
+    static void endBoot(Context ctx) {
+        prefs(ctx).edit()
+                .putBoolean(KEY_BOOT_PENDING, false)
+                .putInt(KEY_BOOT_FAILS, 0)
+                .apply();
+    }
+
+    static long settleMs() {
+        return BOOT_SETTLE_MS;
     }
 
     static boolean isSafe(Context ctx) {

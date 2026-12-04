@@ -369,3 +369,27 @@ export async function clearHotCache(kv: KV | null, tokenId: string): Promise<voi
     }
   })
 }
+
+/**
+ * 解锁 / 切号后把当前筛选下的榜单读进内存。
+ *
+ * 只读不请求：目的是让「进热门页」第一帧就能同步拿到 `peekHot`，
+ * 不再先渲染一次「正在拉取 30 个仓库…」再被内容替换。
+ * 失败什么都不做 —— 页面自己的加载流程会兜住。
+ */
+export async function warmHotCache(
+  kv: KV | null,
+  tokenId: string | null,
+): Promise<void> {
+  if (!tokenId) return
+  try {
+    const pref = recallHotPref(tokenId) ?? (await loadHotPref(kv, tokenId))
+    const range = pref?.range ?? 'week'
+    const lang = pref?.lang ?? null
+    if (!peekHot(tokenId, range, lang)) {
+      await loadHotEntry(kv, tokenId, range, lang)
+    }
+  } catch {
+    /* 预热失败不影响使用 */
+  }
+}

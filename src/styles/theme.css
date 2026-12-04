@@ -8276,6 +8276,15 @@ html[data-form^='watch'] .listhead .search {
   display: none;
 }
 
+/*
+ * 星标页 / 热门页的搜索框不在 .listhead 里，靠 useWatchSearch 打的类折叠。
+ * 折叠态与仓库页一致：一行 22px 还给列表，点顶栏放大镜再展开。
+ * 有搜索词时 hook 会保持展开，不会出现「列表被过滤但搜索框不见了」。
+ */
+html[data-form^='watch'] .search.ws-folded {
+  display: none;
+}
+
 html[data-form^='watch'] .listhead.searching .search {
   display: flex;
 }

@@ -46,6 +46,8 @@ import type { KV } from '../lib/storage'
 import type { Repo } from '../lib/types'
 import { Icon } from './icons'
 import { useDescTranslation, type DescOptions } from './useDescTranslation'
+import { useWatchSearch } from './useWatchSearch'
+import { WatchSearchBtn } from './WatchSearchBtn'
 
 interface Props {
   client: GitHubClient | null
@@ -151,6 +153,8 @@ export function HotPage(p: Props) {
    * 5 分钟内的响应还在 api 缓存里，用户几乎看不到转圈。
    */
   const [query, setQuery] = useKeptState(`${viewKey}:q`, '')
+  /** 手表上搜索折叠进顶栏放大镜；手机上 CSS 不生效，输入框照常摆着 */
+  const ws = useWatchSearch(query)
   const [sort, setSort] = useKeptState<SearchSort>(`${viewKey}:sort`, 'best')
   /** 带着搜索词进来时别先把榜单贴上去闪一下，直接进搜索态 */
   const searching = hasKeyword(query)
@@ -615,6 +619,7 @@ export function HotPage(p: Props) {
           <div className="page-sub ellipsis">{subtitle}</div>
         </div>
         <div className="spacer" />
+        <WatchSearchBtn onClick={ws.show} />
         {storeOk && (
           <button className="icon-btn" onClick={p.onOpenShop} aria-label="APK 商店">
             <Icon name="package" size={17} />
@@ -625,13 +630,18 @@ export function HotPage(p: Props) {
         </button>
       </div>
 
-      <div className="search">
+      <div className={`search${ws.open ? '' : ' ws-folded'}`}>
         <Icon name="search" size={14} />
         <input
+          ref={ws.inputRef}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onFocus={() => setLogOpen(true)}
-          onBlur={() => setLogOpen(false)}
+          onBlur={() => {
+            setLogOpen(false)
+            // 没输入内容就收起搜索行，把那一行还给榜单
+            ws.foldIfEmpty()
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               // 收起键盘与历史面板；结果由下面那个防抖 effect 出，不重复发请求
