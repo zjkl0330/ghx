@@ -15,7 +15,7 @@ export type TabbarShape = 'float' | 'dock' | 'ios'
 export type TabLabelMode = 'both' | 'icon'
 export type BgMood = 'plain' | 'glow'
 export type GlassLevel = 'clear' | 'normal' | 'thick'
-export type MotionLevel = 'full' | 'calm'
+export type MotionLevel = 'snappy' | 'full' | 'calm'
 
 export interface Appearance {
   accent: AccentKey
@@ -27,7 +27,7 @@ export interface Appearance {
   bg: BgMood
   /** 通透 / 标准 / 厚实 */
   glass: GlassLevel
-  /** 标准 / 精简（关掉过渡与动画） */
+  /** 跟手（过渡压到最短、按下零延迟）/ 标准 / 精简（关掉过渡与动画） */
   motion: MotionLevel
 }
 
@@ -55,7 +55,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   tabLabel: 'both',
   bg: 'plain',
   glass: 'normal',
-  motion: 'full',
+  motion: 'snappy',
 }
 
 const ACCENT_KEYS = ACCENTS.map((a) => a.key)
@@ -63,7 +63,7 @@ const TABBAR_KEYS: TabbarShape[] = ['float', 'dock', 'ios']
 const TAB_LABEL_KEYS: TabLabelMode[] = ['both', 'icon']
 const BG_KEYS: BgMood[] = ['plain', 'glow']
 const GLASS_KEYS: GlassLevel[] = ['clear', 'normal', 'thick']
-const MOTION_KEYS: MotionLevel[] = ['full', 'calm']
+const MOTION_KEYS: MotionLevel[] = ['snappy', 'full', 'calm']
 
 function pick<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
   return typeof value === 'string' && (allowed as readonly string[]).includes(value)

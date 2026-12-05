@@ -129,6 +129,23 @@
   --tab-blob: rgb(var(--accent-rgb));
   --tab-blob-alpha: 0.38;
 
+  /*
+   * 动效标度。所有 transition 都读这三个时长 + 一条缓动，
+   * 换档时只改变量，不用逐条去改 20 多处声明 —— 漏一条就会出现
+   * 「按钮已经跳完、面板还在飘」的割裂感。
+   *
+   * 三档语义：
+   * - 标准：0.12/0.16/0.22，缓动接近系统 ease；
+   * - 跟手（默认档）：0.06/0.09/0.13，曲线换成「起步即到底、尾段收」，
+   *   并且按压态改成零延迟（见文件末尾的 snappy 规则）；
+   * - 精简：不改变量，走下面的 0.01ms 全局压制。
+   */
+  --mo-quick: 0.12s;
+  --mo-base: 0.16s;
+  --mo-slow: 0.22s;
+  --mo-enter: 0.28s;
+  --mo-ease: cubic-bezier(0.22, 0.9, 0.28, 1);
+
   --radius: 10px;
   /* 底栏高度：只留图标时收窄到 50px，页面让位也跟着它走 */
   --tabbar-h: 58px;
@@ -457,6 +474,22 @@ html[data-motion='calm'] *::after {
   scroll-behavior: auto !important;
 }
 
+/*
+ * 跟手档：不是「把动画调快一点」，而是把每一段过渡都压到一次呼吸以内，
+ * 曲线从 ease 换成强 out —— 起步瞬间就到八成，剩下两成慢慢收，
+ * 眼睛读到的是「一按就到」，不是「滑动过去」。
+ *
+ * 时长上限刻意留在 130ms：低于 100ms 时部分 WebView 会把过渡合并成一帧，
+ * 反而变成硬切，液体和面板的形变全部看不见。
+ */
+html[data-motion='snappy'] {
+  --mo-quick: 0.06s;
+  --mo-base: 0.09s;
+  --mo-slow: 0.13s;
+  --mo-enter: 0.16s;
+  --mo-ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 /* ---- 设置页的色块 ---- */
 .swatches {
   display: flex;
@@ -473,7 +506,7 @@ html[data-motion='calm'] *::after {
   border: 1.5px solid var(--line);
   display: grid;
   place-items: center;
-  transition: border-color 0.18s ease, transform 0.16s ease;
+  transition: border-color var(--mo-base) var(--mo-ease), transform var(--mo-quick) var(--mo-ease);
 }
 
 .swatch i {
@@ -1109,7 +1142,7 @@ html[data-vv-ime='1'] .glass-backdrop,
 html[data-vv-ime='1'] .actionbar {
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.12s ease;
+  transition: opacity var(--mo-quick) var(--mo-ease);
 }
 
 /* 老 WebView 不认 backdrop-filter：把底色叠回不透明，绝不能让正文透出来。
@@ -1195,8 +1228,8 @@ html[data-vv-ime='1'] .actionbar {
   /* 玻璃后面是滚动的正文，标签没有这层阴影会在浅色文字上糊掉 */
   text-shadow: var(--tab-label-shadow);
   transition:
-    color 0.18s ease,
-    transform 0.16s ease;
+    color var(--mo-base) var(--mo-ease),
+    transform var(--mo-quick) var(--mo-ease);
 }
 
 /* 选中的字不能用 --blue：药丸本身就是蓝的，叠上去就糊成一片，
@@ -1251,7 +1284,7 @@ html[data-vv-ime='1'] .actionbar {
     inset 0 1px 0 rgba(255, 255, 255, 0.2),
     inset 0 0 0 1px var(--glass-active-line),
     0 4px 16px var(--glass-active-glow);
-  transition: opacity 0.12s linear;
+  transition: opacity var(--mo-quick) linear;
 }
 
 .tabbar[data-goo='moving'] button.on::before {
@@ -1950,7 +1983,7 @@ html[data-form^='watch'] .tk-rank:not(.on) {
   display: block;
   height: 100%;
   background: var(--blue);
-  transition: width 0.2s;
+  transition: width var(--mo-slow) var(--mo-ease);
 }
 
 .center-screen {
@@ -2225,7 +2258,7 @@ h1.title {
   border-radius: 9px;
   text-align: left;
   color: var(--text);
-  transition: border-color 0.16s ease, background-color 0.16s ease;
+  transition: border-color var(--mo-base) var(--mo-ease), background-color var(--mo-base) var(--mo-ease);
 }
 
 .fork-origin .fo-ic {
@@ -3031,7 +3064,7 @@ h1.title {
 .rel-arrow {
   color: var(--text-dim);
   flex: none;
-  transition: transform 0.18s ease;
+  transition: transform var(--mo-base) var(--mo-ease);
 }
 
 .rel-arrow.on {
@@ -4001,7 +4034,7 @@ h1.title {
   border-radius: 999px;
   background: var(--line);
   position: relative;
-  transition: background 0.16s ease;
+  transition: background var(--mo-base) var(--mo-ease);
 }
 
 .tgl::after {
@@ -4014,7 +4047,7 @@ h1.title {
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  transition: transform 0.16s ease;
+  transition: transform var(--mo-quick) var(--mo-ease);
 }
 
 .tgl:checked {
@@ -6466,7 +6499,7 @@ button.ustat:active {
 
 /* chevron 本身尖朝下：折叠时保持原样，展开后翻过来 */
 .preadme-more svg {
-  transition: transform 0.16s ease;
+  transition: transform var(--mo-quick) var(--mo-ease);
 }
 
 .preadme-body.open ~ .preadme-more svg {
@@ -6958,7 +6991,7 @@ button.ustat:active {
  */
 .cgrid-cell {
   cursor: pointer;
-  transition: opacity 0.12s ease;
+  transition: opacity var(--mo-quick) var(--mo-ease);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -6990,7 +7023,7 @@ button.ustat:active {
   margin-top: 12px;
   padding-top: 10px;
   border-top: 1px solid var(--line);
-  animation: row-in 0.16s ease-out backwards;
+  animation: row-in var(--mo-base) var(--mo-ease) backwards;
 }
 
 .cgrid-day-head {
@@ -7576,7 +7609,7 @@ button.ustat:active {
   display: block;
   height: 100%;
   background: var(--blue);
-  transition: width 0.18s ease;
+  transition: width var(--mo-base) var(--mo-ease);
 }
 
 /* 已经有状态、这次不用动的账号：灰掉，勾选框换成短横线 */
@@ -8028,7 +8061,7 @@ html[data-safe='1'] .tabbar::after {
   color: var(--text-2);
   box-shadow: 0 6px 18px var(--shadow);
   /* 出现时不抢注意力：淡入 + 轻微上移，100ms 级别，比缩放更像「浮上来」 */
-  animation: btt-in 0.16s ease-out both;
+  animation: btt-in var(--mo-base) var(--mo-ease) both;
 }
 
 .backtotop.raised {
@@ -8367,15 +8400,15 @@ html[data-safe='1'] .backtotop {
 /* ── 进入 ── */
 
 .mask {
-  animation: mask-in 0.2s ease-out backwards;
+  animation: mask-in var(--mo-slow) var(--mo-ease) backwards;
 }
 
 .sheet {
-  animation: sheet-up 0.28s cubic-bezier(0.22, 0.9, 0.28, 1) backwards;
+  animation: sheet-up var(--mo-enter) var(--mo-ease) backwards;
 }
 
 .page {
-  animation: page-in 0.16s ease-out backwards;
+  animation: page-in var(--mo-base) var(--mo-ease) backwards;
 }
 
 /*
@@ -8387,7 +8420,7 @@ html[data-safe='1'] .backtotop {
  */
 .rows > .row,
 .shop-grid > .shop-card {
-  animation: row-in 0.22s ease-out backwards;
+  animation: row-in var(--mo-slow) var(--mo-ease) backwards;
 }
 
 .rows > .row:nth-child(1),
@@ -8406,17 +8439,17 @@ html[data-safe='1'] .backtotop {
 .shop-grid > .shop-card:nth-child(n + 7) { animation-delay: 0.096s; }
 
 .toast {
-  animation: toast-in 0.18s cubic-bezier(0.22, 0.9, 0.28, 1) backwards;
+  animation: toast-in var(--mo-base) var(--mo-ease) backwards;
 }
 
 .tabbar button.on svg {
-  animation: tab-pop 0.28s cubic-bezier(0.34, 1.3, 0.64, 1);
+  animation: tab-pop var(--mo-enter) cubic-bezier(0.34, 1.3, 0.64, 1);
 }
 
 /* ── 按压回执 ── */
 
 .btn {
-  transition: transform 0.12s ease, filter 0.12s ease;
+  transition: transform var(--mo-quick) var(--mo-ease), filter var(--mo-quick) var(--mo-ease);
 }
 
 .btn:not(:disabled):active {
@@ -8424,7 +8457,8 @@ html[data-safe='1'] .backtotop {
 }
 
 .icon-btn {
-  transition: transform 0.12s ease, background-color 0.14s ease, filter 0.12s ease;
+  transition: transform var(--mo-quick) var(--mo-ease), background-color var(--mo-quick) var(--mo-ease),
+    filter var(--mo-quick) var(--mo-ease);
 }
 
 .icon-btn:active {
@@ -8439,7 +8473,7 @@ html[data-safe='1'] .backtotop {
 .shop-card,
 .actrow,
 .linkrow {
-  transition: transform 0.12s ease, background-color 0.14s ease;
+  transition: transform var(--mo-quick) var(--mo-ease), background-color var(--mo-quick) var(--mo-ease);
 }
 
 .row:active,
@@ -8456,17 +8490,42 @@ html[data-safe='1'] .backtotop {
 }
 
 .chip {
-  transition: transform 0.12s ease, background-color 0.14s ease, color 0.14s ease,
-    filter 0.14s ease;
+  transition: transform var(--mo-quick) var(--mo-ease), background-color var(--mo-quick) var(--mo-ease),
+    color var(--mo-quick) var(--mo-ease), filter var(--mo-quick) var(--mo-ease);
 }
 
 .chip:active {
   transform: scale(0.96);
 }
 
+/*
+ * 跟手档：按下的一瞬间就得「陷进去」。
+ *
+ * 标准档的 --mo-quick（0.12s）在这档里读起来是延迟 —— 手指已经压到底，
+ * 按钮还在缩小。把 :active 的过渡清零，松手才用 --mo-quick 弹回；
+ * 一进一出这 0.06 秒的差别，就是「跟手」与「拖沓」的分界。
+ * 只列真正有按压回执的元素，别用通配：那会把布局类的其他过渡一起打断。
+ */
+html[data-motion='snappy'] .btn:not(:disabled):active,
+html[data-motion='snappy'] .icon-btn:active,
+html[data-motion='snappy'] .row:active,
+html[data-motion='snappy'] .shop-card:active,
+html[data-motion='snappy'] .actrow:active,
+html[data-motion='snappy'] .linkrow:active,
+html[data-motion='snappy'] .chip:active,
+html[data-motion='snappy'] .swatch:active,
+html[data-motion='snappy'] .tabbar button:active,
+html[data-motion='snappy'] .more-btn:active:not(:disabled),
+html[data-motion='snappy'] .avatar-btn:active,
+html[data-motion='snappy'] .commit-item:active,
+html[data-motion='snappy'] .file-row:active {
+  transition-duration: 0s;
+}
+
 /* 分段控件（热门的时间范围）切换时背景滑过去，不要硬切 */
 .seg button {
-  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+  transition: background-color var(--mo-base) var(--mo-ease), color var(--mo-base) var(--mo-ease),
+    box-shadow var(--mo-base) var(--mo-ease);
 }
 
 /* ── 桌面：鼠标指上去要有反应（触屏不给 hover，避免按下后色块粘住） ── */
@@ -8515,12 +8574,12 @@ html[data-safe='1'] .backtotop {
 }
 
 .actionbar {
-  animation: bar-up 0.2s cubic-bezier(0.22, 0.9, 0.28, 1) backwards;
+  animation: bar-up var(--mo-slow) var(--mo-ease) backwards;
 }
 
 /* 弹层右上角的关闭：鼠标指上去转 90°，比单纯变亮更像「可以关掉」 */
 .sheet-head .icon-btn svg {
-  transition: transform 0.18s ease;
+  transition: transform var(--mo-base) var(--mo-ease);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -8806,8 +8865,8 @@ html[data-theme='light'][data-form^='watch'] .tabbar {
  */
 html[data-form^='watch'] .tabbar {
   transition:
-    transform 0.22s ease,
-    opacity 0.16s ease;
+    transform var(--mo-slow) var(--mo-ease),
+    opacity var(--mo-base) var(--mo-ease);
 }
 
 html[data-form^='watch'][data-dock='away'] .tabbar {

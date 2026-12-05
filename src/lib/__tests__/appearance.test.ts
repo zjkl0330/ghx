@@ -65,7 +65,7 @@ describe('normalizeAppearance', () => {
     expect(a.accent).toBe('violet')
     expect(a.tabbar).toBe('dock')
     expect(a.glass).toBe('normal')
-    expect(a.motion).toBe('full')
+    expect(a.motion).toBe('snappy')
   })
 
   it('六类取值都认得', () => {
@@ -208,6 +208,7 @@ describe('色板', () => {
     expect(APPEARANCE_FIELDS.tabbar).toContain(DEFAULT_APPEARANCE.tabbar)
     expect(APPEARANCE_FIELDS.tabLabel).toContain(DEFAULT_APPEARANCE.tabLabel)
     expect(APPEARANCE_FIELDS.glass).toContain('thick')
-    expect(APPEARANCE_FIELDS.motion).toContain('calm')
+    expect(APPEARANCE_FIELDS.motion).toEqual(['snappy', 'full', 'calm'])
+    expect(APPEARANCE_FIELDS.motion).toContain(DEFAULT_APPEARANCE.motion)
   })
 })

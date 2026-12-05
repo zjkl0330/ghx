@@ -365,6 +365,14 @@ export function SettingsPage(p: Props) {
             </div>
             <div className="seg" style={{ margin: 0 }}>
               <button
+                className={p.appearance.motion === 'snappy' ? 'on' : ''}
+                onClick={() =>
+                  p.onAppearance({ motion: 'snappy' }, '动效：跟手，按下即时反馈，过渡压到最短')
+                }
+              >
+                跟手
+              </button>
+              <button
                 className={p.appearance.motion === 'full' ? 'on' : ''}
                 onClick={() => p.onAppearance({ motion: 'full' }, '动效：标准')}
               >
@@ -378,7 +386,8 @@ export function SettingsPage(p: Props) {
               </button>
             </div>
             <div className="hint" style={{ marginTop: 6 }}>
-              精简会关掉页面切换、弹层和启动遮罩的动画，省电，也让低端机少掉帧。
+              跟手把过渡压到 0.06–0.13 秒，按下零延迟；标准保留舒展的节奏；精简全部关掉，
+              省电、低端机少掉帧。
             </div>
 
             {/*

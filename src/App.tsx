@@ -142,6 +142,7 @@ import { applyFont, readFontPref, writeFontPref, type FontPref } from './lib/fon
 import { probeToken } from './lib/tokens'
 import { dismissBoot } from './lib/boot'
 import { applyAppearance, readAppearance, writeAppearance, type Appearance } from './lib/appearance'
+import { motionProfile } from './lib/motion'
 import { setImmersive, syncInsets } from './lib/immersive'
 import { DEFAULT_TABS, TAB_DEFS, fallbackTab, normalizeTabs, toggleTab, type TabKey } from './lib/tabs'
 import { forgetAll, forgetPrefix } from './lib/sheetstate'
@@ -3934,7 +3935,8 @@ export default function App() {
           <TabMetaball
             key={tabs.join('|')}
             index={Math.max(0, tabs.indexOf(tab))}
-            animate={appearance.motion === 'full'}
+            animate={appearance.motion !== 'calm'}
+            duration={motionProfile(appearance.motion).goo}
           />
           {tabs.map((key) => {
             const def = TAB_DEFS.find((t) => t.key === key)

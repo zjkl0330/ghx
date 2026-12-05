@@ -22,8 +22,11 @@ import { useLayoutEffect, useRef } from 'react'
  * 不认的 WebView 会退化成普通实心药丸，不会消失。
  */
 
-/** 一段动画的时长。再长就跟手速脱节，再短就看不见「流」 */
-const DURATION = 430
+/**
+ * 一段动画的时长由动效档位给：跟手 300 / 标准 430（见 lib/motion.ts）。
+ * 430 是「再长就跟手速脱节、再短就看不见流」的平衡点；
+ * 跟手档愿意牺牲一点形变可读性，换切换后更快的落位。
+ */
 
 /** 高 46 的块最多捏到 42：只缩宽度会像「变窄的方块」，两头一起收才是被捏起来的液滴 */
 const SQUEEZE_Y = 4
@@ -35,6 +38,8 @@ interface Props {
   index: number
   /** 精简动效 / 兼容模式下为 false：直接落位，不跑动画 */
   animate: boolean
+  /** 一次流动的毫秒数，由动效档位决定（跟手 300 / 标准 430） */
+  duration: number
 }
 
 /** 读真实布局：offsetLeft/Width 已经把 padding、gap、dock 模式的差异算进去了 */
@@ -57,7 +62,7 @@ const clamp01 = (t: number) => (t < 0 ? 0 : t > 1 ? 1 : t)
  */
 const easeFlow = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
 
-export function TabMetaball({ index, animate }: Props) {
+export function TabMetaball({ index, animate, duration }: Props) {
   const svgRef = useRef<SVGSVGElement>(null)
   const leadRef = useRef<SVGRectElement>(null)
   /** 上一次画到的中心。连点或中途改尺寸时从这里续，而不是跳回旧格子 */
@@ -111,8 +116,10 @@ export function TabMetaball({ index, animate }: Props) {
       const baseW = Math.max(h, to.w - 2)
       /** 起点用「上次画到哪儿」，中途连点才不会从旧格子重新出发 */
       const fromCx = curX.current || to.cx
-      const span = to.cx - fromCx
       const t0 = performance.now()
+      // 兜底 1ms：calm 档理论上进不来动画分支，但除零会出 NaN 把整块抹掉
+      const span = to.cx - fromCx
+      const ms = Math.max(1, duration)
 
       // 动画期间描边/光晕得让位：它们挂在按钮上，不会跟着液体走
       nav.dataset.goo = 'moving'
@@ -129,7 +136,7 @@ export function TabMetaball({ index, animate }: Props) {
        * 这是 16px 融合半径内唯一做得到、且不会留下脏东西的形态。
        */
       const frame = (now: number) => {
-        const t = clamp01((now - t0) / DURATION)
+        const t = clamp01((now - t0) / ms)
         const x = fromCx + span * easeFlow(t)
 
         // 1.2 次方：让「还是药丸」的两端多留一会儿，收缩集中在路程中段
@@ -173,7 +180,7 @@ export function TabMetaball({ index, animate }: Props) {
       cancelAnimationFrame(raf)
       ro.disconnect()
     }
-  }, [index, animate])
+  }, [index, animate, duration])
 
   return (
     <svg ref={svgRef} className="tab-goo" aria-hidden="true" focusable="false">

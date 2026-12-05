@@ -172,6 +172,21 @@
         transition-duration: 0.01ms;
       }
 
+      /* 跟手档：启动屏的三段入场一起收紧，别让「秒开」被 0.46s 的淡入拖回去 */
+      html[data-motion='snappy'] .boot-mark,
+      html[data-motion='snappy'] .boot-word,
+      html[data-motion='snappy'] .boot-bar {
+        animation-duration: 0.3s;
+      }
+
+      html[data-motion='snappy'] .boot-word {
+        animation-delay: 0.06s;
+      }
+
+      html[data-motion='snappy'] .boot-bar {
+        animation-delay: 0.1s;
+      }
+
       /* 系统启动屏退出时图标是「略微放大 + 淡出」，这里从 1.04 回落到 1，
          方向一致，看起来像同一枚图标在收拢，而不是换了一个 */
       @keyframes boot-in {
@@ -239,7 +254,7 @@
           root.dataset.tablabel = pick(ap.tabLabel, ['both', 'icon'], 'both')
           root.dataset.bg = pick(ap.bg, ['plain', 'glow'], 'plain')
           root.dataset.glass = pick(ap.glass, ['clear', 'normal', 'thick'], 'normal')
-          root.dataset.motion = pick(ap.motion, ['full', 'calm'], 'full')
+          root.dataset.motion = pick(ap.motion, ['snappy', 'full', 'calm'], 'snappy')
 
           // 字体：默认用随包内置的 OPPO Sans，'system' 才回退系统字体。
           // 白名单和 src/lib/font.ts 保持一致。
