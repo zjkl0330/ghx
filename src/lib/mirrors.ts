@@ -609,6 +609,43 @@ export async function pickReachable(candidates: string[], probe: ReachProbe): Pr
   return candidates[0] ?? ''
 }
 
+/**
+ * 并发探活，谁先通就用谁。
+ *
+ * 串行版本最坏要等「线路数 × 每条的超时」：六条候选、每条 2.5 秒，就是十五秒的
+ * 「正在选择线路…」。这些候选是**不同站点**，互不争抢，并发探没有代价。
+ *
+ * 全都不通时仍回第一条 —— 探活失败本身可能只是被拦了 HEAD（企业网络、代理没给
+ * CORS 头），把选择权交回浏览器比直接说「下不了」更有机会成功。
+ */
+export async function raceReachable(candidates: string[], probe: ReachProbe): Promise<string> {
+  if (candidates.length === 0) return ''
+  return new Promise<string>((resolve) => {
+    let settled = false
+    let pending = candidates.length
+    const finish = (url: string) => {
+      if (settled) return
+      settled = true
+      resolve(url)
+    }
+    for (const url of candidates) {
+      void (async () => {
+        try {
+          if (await probe(url)) {
+            finish(url)
+            return
+          }
+        } catch {
+          // 与串行版同一口径：异常按不通处理
+        }
+        pending -= 1
+        // 最后一条也不通：退回第一条，让浏览器再试一次
+        if (pending === 0) finish(candidates[0] ?? '')
+      })()
+    }
+  })
+}
+
 /* ---------------- 测速 ---------------- */
 
 /** 单次探测拉多少字节。够看出吞吐，又不至于在移动网络下太费流量 */

@@ -23,6 +23,7 @@ import {
   mirrorRegistry,
   normalizeBase,
   probeMirror,
+  raceReachable,
   releaseCandidates,
   type MirrorStyle,
   type ProbeHttp,
@@ -364,6 +365,29 @@ export function artifactTarget(o: ArtifactInput): DownloadTarget {
     repo: `${o.owner}/${o.repo}`,
     tag: `run #${o.runId}`,
   }
+}
+
+/**
+ * 决定「交给浏览器」的那条地址，以及这次到底要不要现场探路。
+ *
+ * 三层结论，越靠前越省事：
+ *  1. `known`：手选或今天的测速样本已经给出了结论 —— 直接跳，一条请求都不发；
+ *  2. `warm`：面板打开时后台探好的结果 —— 用户点下载时它多半已经就绪；
+ *  3. 都没有才并发探一轮（见 mirrors.raceReachable）。
+ *
+ * 单独拎出来是为了能测：面板里这段逻辑一旦退化成串行探活，用户看到的就是
+ * 「正在选择线路…」干等十几秒，而那时候按钮已经变成别的话了，很难复现。
+ */
+export async function resolveOuterUrl(input: {
+  known: string | null
+  warm: string | null
+  candidates: string[]
+  probe: (url: string) => Promise<boolean>
+}): Promise<{ url: string; probed: boolean }> {
+  if (input.known) return { url: input.known, probed: false }
+  if (input.warm) return { url: input.warm, probed: false }
+  const url = await raceReachable(input.candidates, input.probe)
+  return { url, probed: true }
 }
 
 /* ---------------- 测速 ---------------- */

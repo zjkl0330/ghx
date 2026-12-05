@@ -6,6 +6,7 @@ import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
@@ -40,6 +41,10 @@ public final class ChunkTest {
     private static final AtomicInteger inflight = new AtomicInteger();
     private static final AtomicInteger peak = new AtomicInteger();
     private static final AtomicInteger flakyHits = new AtomicInteger();
+    /** 只探 2 字节的请求次数：>0 说明第一片还在另起连接 */
+    private static final AtomicInteger probeOnly = new AtomicInteger();
+    /** 不认 Range 的线路被请求了几次：复用探针流时应当是 1 */
+    private static final AtomicInteger norangeHits = new AtomicInteger();
     /** 服务器一共吐了多少字节，用来证明续传没有重下整包 */
     private static final AtomicLong served = new AtomicLong();
 
@@ -57,6 +62,10 @@ public final class ChunkTest {
             concurrencyIsReal();
             cancelStops();
             flakyRetries();
+            probeReuse();
+            singleReusesProbe();
+            firstByteIsOneRoundTrip();
+            stallAborts();
             resumeStateTests();
             resumeChunked();
             resumeSingle();
@@ -305,6 +314,90 @@ public final class ChunkTest {
         part.delete();
     }
 
+    /* ---------------- 11. 探针连接复用 ---------------- */
+
+    /**
+     * 第一片必须接着探针那条连接写。
+     *
+     * 以前探针只要 2 个字节、拿到头就丢，再新建一条连接下第一片 —— 国内线路上
+     * 这一进一出就是一次 TLS 握手，全落在「点了下载、进度条不动」的空档里。
+     * 这里用「服务器有没有收到 bytes=0-1 这种只探 2 字节的请求」来判定。
+     */
+    private static void probeReuse() throws Exception {
+        probeOnly.set(0);
+        File part = tempPart();
+        ChunkedFetch.Outcome o = ChunkedFetch.fetch(
+                base + "/range", null, part, data.length, "ghx-test", 4, false, new Rec(), never());
+        ok("第一片复用探针连接，没有补发 2 字节探针", probeOnly.get() == 0, "2 字节请求=" + probeOnly.get());
+        ok("复用之后分片结果仍然完整",
+                o.chunked && o.bytes == data.length && md5.equals(md5Of(Files.readAllBytes(part.toPath()))),
+                "bytes=" + o.bytes);
+        part.delete();
+    }
+
+    /** 不认 Range 的线路：探针拿到的就是整条流，单连接应当直接读它，不再请求第二次 */
+    private static void singleReusesProbe() throws Exception {
+        norangeHits.set(0);
+        File part = tempPart();
+        ChunkedFetch.Outcome o = ChunkedFetch.fetch(
+                base + "/norange", null, part, data.length, "ghx-test", 4, false, new Rec(), never());
+        ok("不认 Range 的线路只请求一次（探针那条流直接下完）", norangeHits.get() == 1,
+                "请求数=" + norangeHits.get());
+        ok("单流复用之后文件完整",
+                o.bytes == data.length && md5.equals(md5Of(Files.readAllBytes(part.toPath()))), "");
+        part.delete();
+    }
+
+    /**
+     * 点下载到首字节之间只剩「一次请求」。
+     *
+     * /lag 对每个请求先睡 500ms 再回响应头，模拟国内线路的建连 + 首包。
+     * 旧做法是「探针 2 字节 + 新建连接下第一片」= 两次，首字节要 1000ms 起；
+     * 复用探针连接后只花一次。断言留了 150ms 余量 —— 进度帧本身是 150ms 一帧。
+     */
+    private static void firstByteIsOneRoundTrip() throws Exception {
+        File part = tempPart();
+        Rec rec = new Rec();
+        long t0 = System.currentTimeMillis();
+        ChunkedFetch.Outcome o = ChunkedFetch.fetch(
+                base + "/lag", null, part, data.length, "ghx-test", 4, false, rec, never());
+        long first = rec.firstAt > 0 ? rec.firstAt - t0 : Long.MAX_VALUE;
+        ok("首字节只花一次建连的时间（旧路径要两次）", first < 900, first + "ms");
+        ok("仍然分片且文件完整",
+                o.chunked && o.bytes == data.length && md5.equals(md5Of(Files.readAllBytes(part.toPath()))),
+                "parts=" + o.parts + " bytes=" + o.bytes);
+        part.delete();
+    }
+
+    /* ---------------- 12. 无响应看门狗 ---------------- */
+
+    /**
+     * 线路接了连接、回了响应头，然后一个字节都不给 —— 这就是用户说的「点了没反应」。
+     * 以前靠 socket 读超时 30 秒，现在整条线路 12 秒没有数据就判死，让上层换线。
+     */
+    private static void stallAborts() throws Exception {
+        long old = ChunkedFetch.STALL_MS;
+        ChunkedFetch.STALL_MS = 800;
+        File part = tempPart();
+        long t0 = System.currentTimeMillis();
+        String msg = null;
+        try {
+            ChunkedFetch.fetch(base + "/stall", null, part, data.length, "ghx-test", 4, true, new Rec(), never());
+        } catch (IOException e) {
+            msg = e.getMessage();
+        }
+        long took = System.currentTimeMillis() - t0;
+        ChunkedFetch.STALL_MS = old;
+        ok("线路不说话了 → 看门狗 800ms 判死", msg != null && msg.contains("没有任何数据"), msg);
+        // 测试里把窗口压到 800ms，但代码给它留了 3 秒下限（防止荒谬值把正常线路误杀），
+        // 所以这里按「3 秒 + 一帧余量」判：关键是「到点就放弃」，而不是等 socket 默认的 30 秒
+        ok("到点就放弃，不等 socket 默认超时", took < 4500, took + "ms");
+        ok("出厂窗口就是 12 秒", old == 12000L, old + "ms");
+        ok("socket 建连 / 读上限是 8 / 12 秒",
+                ChunkedFetch.CONNECT_MS == 8000 && ChunkedFetch.READ_MS == 12000,
+                ChunkedFetch.CONNECT_MS + " / " + ChunkedFetch.READ_MS);
+    }
+
     /* ---------------- 服务端 ---------------- */
 
     private static void startServer() throws Exception {
@@ -338,8 +431,39 @@ public final class ChunkTest {
             ex.sendResponseHeaders(302, -1);
             return;
         }
+        if ("/lag".equals(path)) {
+            // 每个请求都先睡 300ms 再回响应头：模拟建连 + 首包，用来量「点下载到首字节」
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+        }
         boolean ranged = !"/norange".equals(path);
         String range = ex.getRequestHeaders().getFirst("Range");
+        if ("bytes=0-1".equals(range)) probeOnly.incrementAndGet();
+        if ("/norange".equals(path)) norangeHits.incrementAndGet();
+
+        if ("/stall".equals(path)) {
+            // 响应头照常发，吐 64 KB 之后彻底不说话 —— 模拟「连上了但后端不动」
+            long[] r = range == null ? new long[] {0, data.length - 1} : parseRange(range, data.length);
+            if (r == null) {
+                ex.sendResponseHeaders(416, -1);
+                return;
+            }
+            Headers h = ex.getResponseHeaders();
+            h.add("Content-Range", "bytes " + r[0] + "-" + r[1] + "/" + data.length);
+            h.add("Accept-Ranges", "bytes");
+            ex.sendResponseHeaders(206, r[1] - r[0] + 1);
+            try (OutputStream os = ex.getResponseBody()) {
+                os.write(data, (int) r[0], 64 * 1024);
+                os.flush();
+                Thread.sleep(60_000);
+            } catch (Exception ignored) {
+                // 客户端断了，测试里正常
+            }
+            return;
+        }
 
         if (ranged && range != null) {
             if ("/flaky".equals(path) && !"bytes=0-1".equals(range) && flakyHits.incrementAndGet() == 1) {
@@ -413,12 +537,15 @@ public final class ChunkTest {
         long lastDone;
         long lastTotal;
         long firstDone = -1;
+        long firstAt = 0;
         boolean monotonic = true;
         private long prev;
 
         @Override
         public void onBytes(long done, long total, double kbps, int parts) {
-            if (firstDone < 0) firstDone = done;
+            // 只看「真的有字节」的那一帧：分片监视循环会先报一次 0 字节，那不是首字节
+            if (firstAt == 0 && done > 0) firstAt = System.currentTimeMillis();
+            if (firstDone < 0 && done > 0) firstDone = done;
             if (done < prev) monotonic = false;
             prev = done;
             lastDone = done;

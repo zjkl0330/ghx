@@ -39,6 +39,7 @@ import {
   releaseDownloadUrl,
   releasePageUrl,
   pickReachable,
+  raceReachable,
   snapshotFresh,
   snapshotOf,
   userProxyBases,
@@ -710,6 +711,31 @@ describe('安装包下载线路', () => {
         throw new Error('boom')
       }),
     ).toBe('a')
+  })
+
+  it('raceReachable 并发探，先通的那条赢', async () => {
+    const urls = ['a', 'b', 'c']
+    // a 要 50ms、c 立刻通：谁先回话用谁，而不是按列表顺序
+    const t0 = Date.now()
+    const got = await raceReachable(urls, async (u) => {
+      if (u === 'a') await new Promise((r) => setTimeout(r, 50))
+      return u === 'c'
+    })
+    expect(got).toBe('c')
+    expect(Date.now() - t0).toBeLessThan(45)
+  })
+
+  it('raceReachable 全不通时退回第一条，不让用户卡在那儿', async () => {
+    expect(await raceReachable(['a', 'b'], async () => false)).toBe('a')
+    expect(
+      await raceReachable(['a', 'b'], async () => {
+        throw new Error('boom')
+      }),
+    ).toBe('a')
+  })
+
+  it('raceReachable 空候选给空串', async () => {
+    expect(await raceReachable([], async () => true)).toBe('')
   })
 })
 

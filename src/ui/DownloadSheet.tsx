@@ -10,6 +10,7 @@ import {
   progressOf,
   rankRoutes,
   readSpeedBoard,
+  resolveOuterUrl,
   routeDetail,
   routeLabelOf,
   routesWithoutSample,
@@ -25,7 +26,7 @@ import {
   type SpeedBoard,
   type SpeedEntry,
 } from '../lib/download'
-import { formatSpeed, pickReachable, selfMirrorBase } from '../lib/mirrors'
+import { formatSpeed, raceReachable, selfMirrorBase } from '../lib/mirrors'
 import { formatBytes, headReachable, openDownload } from '../lib/update'
 import {
   cancelInnerDownload,
@@ -98,6 +99,11 @@ export function DownloadSheet(p: Props) {
     parts: number
   } | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  /** 正在唤起浏览器 / 正在建连的线路名，用来把「点了没反应」换成一句话 */
+  const [launching, setLaunching] = useState(false)
+  const [activeRoute, setActiveRoute] = useState('')
+  /** 预热探活的结果：面板一打开就开始探，用户点下载时多半已经有结论 */
+  const warm = useRef<string | null>(null)
   const [savedPath, setSavedPath] = useState<string | null>(null)
   /** 另存到公共目录后的完整位置，空串表示没另存 */
   const [savedWhere, setSavedWhere] = useState('')
@@ -192,6 +198,23 @@ export function DownloadSheet(p: Props) {
   const blocked = mustInner && !native
   const effectiveMode: DownloadMode = canInner ? (mustInner ? 'inner' : p.mode) : 'outer'
   const busy = phase === 'downloading' || phase === 'installing'
+
+  /**
+   * 预热：面板打开就去探路，别等用户点下载。
+   *
+   * 外链下载只能交给浏览器，而交出去之前必须先挑一条能通的线路。串行探活最坏
+   * 「六条 × 2.5 秒」= 十五秒的「正在选择线路…」，这就是用户说的那段真空期。
+   * 现在并发探、且一进面板就开始 —— 他还在看文件大小的时候，结论已经有了。
+   */
+  useEffect(() => {
+    if (effectiveMode !== 'outer' || p.target.routes.length === 0) return
+    if (directOuterUrl(p.target.routes, null, entries)) return
+    void raceReachable(p.target.routes.map((r) => r.url), (u) => headReachable(u)).then((url) => {
+      if (aliveRef.current) warm.current = url
+    })
+    // 只在挂载时预热一次；用户手选线路时 start() 会按他的选择走，不吃这份缓存
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   /**
    * 测速。传 only 就只测那几条（自动测速补齐缺的样本），不传则全测（用户点「重新测速」）。
@@ -320,7 +343,7 @@ export function DownloadSheet(p: Props) {
   }
 
   async function start() {
-    if (busy || p.target.routes.length === 0) return
+    if (busy || launching || p.target.routes.length === 0) return
     setErr(null)
     cancelledRef.current = false
 
@@ -346,14 +369,29 @@ export function DownloadSheet(p: Props) {
        */
       const known = directOuterUrl(queue, picked, entries)
       try {
-        if (!known) setPhase('probing')
-        const url = known ?? (await pickReachable(queue.map((r) => r.url), (u) => headReachable(u)))
-        await openDownload(url)
+        /**
+         * 手选 / 今天测过 → 直接跳；否则吃预热结果；再没有才现场并发探。
+         * 串行探活最多能把人晾十几秒，那正是「点了下载没反应」的那段。
+         */
+        if (!known && !warm.current) setPhase('probing')
+        const pick = await resolveOuterUrl({
+          known,
+          warm: warm.current,
+          candidates: queue.map((r) => r.url),
+          probe: (u) => headReachable(u),
+        })
         if (!aliveRef.current) return
+        warm.current = pick.url
+        setPhase('idle')
+        setLaunching(true)
+        await openDownload(pick.url)
+        if (!aliveRef.current) return
+        setLaunching(false)
         setPhase('done')
         p.onToast('已交给浏览器下载，可在通知栏看进度')
       } catch (e) {
         if (!aliveRef.current) return
+        setLaunching(false)
         setPhase('error')
         setErr(`无法唤起浏览器：${(e as Error).message}`)
       }
@@ -366,6 +404,7 @@ export function DownloadSheet(p: Props) {
     for (let i = 0; i < tried.length; i += 1) {
       if (cancelledRef.current) break
       const route = tried[i]
+      setActiveRoute(route.label)
       setPhase('downloading')
       setProgress({ bytes: 0, total: p.target.size, kbps: 0, startedAt: Date.now(), parts: p.parts ?? 1 })
       try {
@@ -619,6 +658,14 @@ export function DownloadSheet(p: Props) {
             <div className="multi-bar">
               <span style={{ width: `${pct}%` }} />
             </div>
+            {progress.bytes === 0 && (
+              <div className="dl-prog-line">
+                <span className="ellipsis">
+                  正在连接{activeRoute ? ` ${activeRoute}` : ''}…
+                </span>
+                <span>12 秒没数据会自动换线</span>
+              </div>
+            )}
             <div className="dl-prog-line">
               <span>
                 {formatBytes(progress.bytes)}
@@ -655,8 +702,8 @@ export function DownloadSheet(p: Props) {
             : effectiveMode === 'inner'
               ? '点「后台下载」可以退出这一页，下载会在通知栏继续；回来还能接着看进度。测速只拉每条线路的前 256 KB。'
               : p.target.installable
-                ? '交给浏览器后进度在通知栏；下载完成后点通知即可安装。'
-                : '交给浏览器后进度在通知栏，完成后可直接打开，也能在下载目录里找到。'}
+                ? '交给浏览器后进度在通知栏；下载完成后点通知即可安装。点下去会先挑一条能通的线路，选好再交给浏览器。'
+                : '交给浏览器后进度在通知栏，完成后可直接打开，也能在下载目录里找到。点下去会先挑一条能通的线路，选好再交给浏览器。'}
         </div>
         </div>
 
@@ -685,11 +732,13 @@ export function DownloadSheet(p: Props) {
           ) : (
             <button
               className="btn primary"
-              disabled={busy || blocked || p.target.routes.length === 0}
+              disabled={busy || launching || blocked || p.target.routes.length === 0}
               onClick={() => void start()}
             >
               <Icon name={effectiveMode === 'inner' ? 'download' : 'external'} size={14} />
-              {phase === 'downloading'
+              {launching
+                ? '正在唤起浏览器…'
+                : phase === 'downloading'
                 ? `下载中 ${pct}%`
                 : phase === 'probing'
                   ? '正在选择线路…'

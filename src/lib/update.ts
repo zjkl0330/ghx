@@ -378,6 +378,14 @@ function isDarkTheme(): boolean {
  */
 export async function openExternal(url: string, opts: OpenExternalOptions = {}): Promise<void> {
   if (!isNativeShell()) {
+    /*
+     * 先让界面画出一帧「正在唤起浏览器…」。
+     *
+     * 同步 window.open 会把「按钮换字」和「新标签打开」挤进同一帧：用户看到的
+     * 一直是「用浏览器下载」，页面却已经跳走了。浏览器只认「刚点过」的手势，
+     * 但 Chrome 的手势有效期有好几秒，30ms 不会越界。
+     */
+    await new Promise<void>((resolve) => setTimeout(resolve, 30))
     globalThis.open(url, '_blank', 'noopener,noreferrer')
     return
   }

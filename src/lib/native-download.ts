@@ -112,13 +112,23 @@ export function nativeDownloadAvailable(): boolean {
   return typeof Capacitor?.isNativePlatform === 'function' && Capacitor.isNativePlatform()
 }
 
-/** 把插件抛出来的异常收敛成能贴到界面上的短句 */
-function humanError(err: unknown): string {
+/**
+ * 把插件抛出来的异常收敛成能贴到界面上的短句。
+ *
+ * 导出只为单测：这些映射每一条都对应一次真实的失败现场（401 是镜像要求先授权、
+ * 没有数据是看门狗判死），改错一句就会让用户在「下载失败」后面看不到任何线索。
+ */
+export function humanError(err: unknown): string {
   const msg = (err as Error)?.message ?? String(err ?? '')
   if (/not implemented|not available/i.test(msg)) return '当前环境不支持应用内下载'
   if (/ENOSPC|No space left/i.test(msg)) return '手机存储空间不足'
   if (/EACCES|Permission denied/i.test(msg)) return '没有写入文件的权限'
   if (/Unable to resolve host|UnknownHost|ECONNREFUSED/i.test(msg)) return '线路连不上'
+  // 「12 秒没有任何数据」是原生看门狗给出的判死，原样透传 —— 它已经是一句人话，
+  // 上层靠它决定换下一条线路，不要在这里改写
+  if (/没有任何数据/.test(msg)) return msg
+  if (/HTTP 401/.test(msg)) return '线路要求授权（HTTP 401），先在浏览器里打开一次该站'
+  if (/HTTP 403/.test(msg)) return '线路拒绝了这次请求（HTTP 403）'
   if (/timeout|timed out/i.test(msg)) return '下载超时'
   if (/HTTP (\d{3})/.test(msg)) return `线路返回 ${/HTTP (\d{3})/.exec(msg)?.[1] ?? ''}`
   return msg.slice(0, 80) || '下载失败'

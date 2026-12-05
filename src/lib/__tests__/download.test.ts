@@ -9,6 +9,7 @@ import {
   boardFresh,
   dayKeyOf,
   directOuterUrl,
+  resolveOuterUrl,
   entriesFromBoard,
   etaSeconds,
   fastestRoute,
@@ -890,5 +891,62 @@ describe('外层下载选线', () => {
 
   it('空候选返回 null', () => {
     expect(directOuterUrl([], null, [])).toBeNull()
+  })
+})
+
+describe('交给浏览器前的那一步', () => {
+  const cands = ['https://a/1.apk', 'https://b/1.apk']
+
+  it('手选/当天样本有结论：一条请求都不发', async () => {
+    let calls = 0
+    const r = await resolveOuterUrl({
+      known: 'https://b/1.apk',
+      warm: null,
+      candidates: cands,
+      probe: async () => {
+        calls += 1
+        return true
+      },
+    })
+    expect(r).toEqual({ url: 'https://b/1.apk', probed: false })
+    expect(calls).toBe(0)
+  })
+
+  it('有预热结果：直接用，不再探', async () => {
+    let calls = 0
+    const r = await resolveOuterUrl({
+      known: null,
+      warm: 'https://a/1.apk',
+      candidates: cands,
+      probe: async () => {
+        calls += 1
+        return true
+      },
+    })
+    expect(r.url).toBe('https://a/1.apk')
+    expect(r.probed).toBe(false)
+    expect(calls).toBe(0)
+  })
+
+  it('都没有才并发探，取先通的那条', async () => {
+    const r = await resolveOuterUrl({
+      known: null,
+      warm: null,
+      candidates: cands,
+      probe: async (u) => u === cands[1],
+    })
+    expect(r.url).toBe(cands[1])
+    expect(r.probed).toBe(true)
+  })
+
+  it('全不通退回第一条交给浏览器', async () => {
+    const r = await resolveOuterUrl({
+      known: null,
+      warm: null,
+      candidates: cands,
+      probe: async () => false,
+    })
+    expect(r.url).toBe(cands[0])
+    expect(r.probed).toBe(true)
   })
 })

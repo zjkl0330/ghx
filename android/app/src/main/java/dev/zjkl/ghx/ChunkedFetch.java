@@ -85,13 +85,33 @@ final class ChunkedFetch {
     }
 
     private static final int BUF = 64 * 1024;
-    /** 每片最多试两次：第一次失败多半是连接抖动，换条连接往往就过了 */
-    private static final int PART_ATTEMPTS = 2;
+    /** 同一片最多试几次：第一次失败多半是连接抖动，换条连接往往就过了 */
+    private static final int PART_ATTEMPTS = 3;
     private static final int MAX_HOPS = 5;
+
+    /** 建连上限。8 秒还没握上手，这条线路基本可以放弃了 */
+    static final int CONNECT_MS = 8_000;
+    /** 单个 socket 的读上限：HttpURLConnection 的读超时是「一次 read 等多久」 */
+    static final int READ_MS = 12_000;
+    /**
+     * 整条线路「连续多久没有任何数据」就判死。
+     *
+     * 为什么不能只靠 socket 读超时：一次下载要建好几次连接（探针、重定向的每一跳、
+     * 每一片），每次各自等满 12 秒，加起来就是一分多钟 —— 用户看到的是「进度条
+     * 一直是 0%，界面什么也不说」。看门狗盯的是整条线路的墙钟时间：这么久没有
+     * 新字节，立刻掐断，让上层换下一条。
+     *
+     * 写成可变是为了 JVM 测试能把窗口压到 1 秒内验证，出厂值仍是 12 秒。
+     */
+    static volatile long STALL_MS = 12_000;
 
     private static final Set<HttpURLConnection> LIVE =
             Collections.newSetFromMap(new ConcurrentHashMap<HttpURLConnection, Boolean>());
     private static final AtomicBoolean ABORT = new AtomicBoolean(false);
+    /** 最近一次「真的收到字节 / 拿到响应头」的时刻，看门狗据此判活 */
+    private static final AtomicLong LAST_ACTIVITY = new AtomicLong(0);
+    /** 看门狗已经判死了：所有在途连接都被掐断，本次下载不该再重试同一线路 */
+    private static final AtomicBoolean STALLED = new AtomicBoolean(false);
 
     private ChunkedFetch() {}
 
@@ -112,6 +132,57 @@ final class ChunkedFetch {
         ABORT.set(false);
     }
 
+    /* ---------------- 无响应看门狗 ---------------- */
+
+    private static void touch() {
+        LAST_ACTIVITY.set(System.currentTimeMillis());
+    }
+
+    /**
+     * 起一个看门狗：连续 {@link #STALL_MS} 没有任何数据就掐断所有在途连接。
+     *
+     * 只在「真的在等数据」的时候算数 —— 拿到响应头、收到一个字节都会 touch()，
+     * 所以慢但一直在动的线路不会被误杀，卡的只是完全不说话的那种。
+     */
+    private static Thread startWatchdog(final Cancel cancel) {
+        STALLED.set(false);
+        touch();
+        Thread t = new Thread(() -> {
+            while (true) {
+                try {
+                    Thread.sleep(200);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                if (STALLED.get()) return;
+                if (cancel != null && cancel.cancelled()) return;
+                if (System.currentTimeMillis() - LAST_ACTIVITY.get() <= STALL_MS) continue;
+                STALLED.set(true);
+                // 主动断，而不是等 socket 自己超时：read 会立刻抛，省掉剩下的等待
+                for (HttpURLConnection c : LIVE) {
+                    try {
+                        c.disconnect();
+                    } catch (Exception ignored) {
+                        // 断不开也没关系，读循环下一轮会看到 STALLED
+                    }
+                }
+                return;
+            }
+        }, "ghx-stall");
+        t.setDaemon(true);
+        t.start();
+        return t;
+    }
+
+    private static void stopWatchdog(Thread t) {
+        if (t != null) t.interrupt();
+    }
+
+    /** 给人看的一句话，界面会原样显示出来 */
+    private static String stallText() {
+        return "线路 " + Math.max(1, STALL_MS / 1000) + " 秒没有任何数据";
+    }
+
     /**
      * 下载到 part。成功时 part 是完整文件，调用方负责改名。
      *
@@ -127,44 +198,93 @@ final class ChunkedFetch {
                          String ua, int wantParts, boolean resume, Progress cb, Cancel cancel)
             throws IOException {
         resetAbort();
-        Probe p = probe(url, headers, ua, cancel);
-        long total = p.total > 0 ? p.total : Math.max(0, expect);
-        int parts = ChunkPlan.partsFor(total, wantParts, ChunkPlan.MIN_PART);
+        Thread wd = startWatchdog(cancel);
+        Probe p = null;
+        try {
+            /*
+             * 探针顺手把第一片的连接开好。
+             *
+             * 以前探针只要 2 个字节，拿到响应头就丢掉，再用一条新连接重新下第一片 ——
+             * 在国内线路上这一进一出就是一次完整的 TLS 握手（0.3–1 秒），全落在
+             * 「点了下载、进度条不动」的那段空档里。codeload 上更贵：源码 ZIP 是
+             * 现打的，重新请求等于让它再生成一遍。
+             *
+             * 所以非续传时探针要的是开放式区间（`bytes=0-`）：206 就留着这条流写第一片，
+             * 200 就留着整条流走单连接。续传的起点不是 0，接了也用不上，仍只探 2 字节。
+             */
+            long guessTotal = Math.max(0, expect);
+            /*
+             * 「接着上次下」这个开关默认是开的，但绝大多数下载根本没有半截文件 ——
+             * 真正决定能不能复用探针流的是「有没有断点」，不是那个开关。
+             */
+            boolean fromScratch = !(resume && part.exists() && part.length() > 0);
+            long probeEnd = fromScratch ? -1 : 1;
 
-        // 先把「上次下到哪」报给界面：续传时进度条应当从 42% 开始，而不是从 0 跳一下。
-        // 只在账本能对得上本次片数时才报 —— 上次 8 路、这次改成单线程，账本会被丢弃，
-        // 那就该老老实实从 0 开始，别先跳一下再退回去。
-        long already = 0;
-        if (resume) {
-            ResumeState st = ResumeState.load(part, total, parts);
-            if (st != null) {
-                for (long q : st.pos) already += q;
-            }
-        }
-        if (already > 0 && total > 0 && already < total) {
-            cb.onBytes(already, total, 0, Math.max(1, parts));
-        }
+            p = probeWithRetry(url, headers, ua, cancel, probeEnd);
+            long total = p.total > 0 ? p.total : guessTotal;
+            int parts = ChunkPlan.partsFor(total, wantParts, ChunkPlan.MIN_PART);
 
-        if (p.ranged && parts > 1 && total > 0) {
-            try {
-                return chunked(p, total, parts, part, ua, cb, cancel, resume);
-            } catch (Cancelled c) {
-                // 用户主动取消：**保留** part 与账本，下次点下载接着下
-                throw c;
-            } catch (Partial pf) {
-                // 已经下了大半就别重来 —— 重下的流量比省下的时间贵
-                if (pf.done >= total / 2) throw pf;
-                // 分片这条路走不通（线路不支持分段）：清掉重来，改走单连接
-                deleteQuietly(part);
-                ResumeState.clear(part);
-            } catch (IOException e) {
-                if (cancel.cancelled() || ABORT.get()) throw new Cancelled();
-                // 线路抖断：保留断点，下次续传比从头下省得多。
-                // 上层会换线路重试；换到的那条同样认这份账本（总长一致即可）。
-                throw new IOException(e.getMessage() == null ? "分片下载中断" : e.getMessage(), e);
+            if (p.reuse != null) {
+                long[][] r0 = ChunkPlan.ranges(total, parts);
+                // 单连接：整条流给 single；分片：第一片必须从 0 开始才接得上
+                boolean ok = parts <= 1 ? fromScratch : (r0.length > 0 && r0[0][0] == 0);
+                if (!ok) {
+                    closeQuietly(p.reuse);
+                    p.reuse = null;
+                }
             }
+
+            // 先把「上次下到哪」报给界面：续传时进度条应当从 42% 开始，而不是从 0 跳一下。
+            // 只在账本能对得上本次片数时才报 —— 上次 8 路、这次改成单线程，账本会被丢弃，
+            // 那就该老老实实从 0 开始，别先跳一下再退回去。
+            long already = 0;
+            if (resume) {
+                ResumeState st = ResumeState.load(part, total, parts);
+                if (st != null) {
+                    for (long q : st.pos) already += q;
+                }
+            }
+            if (already > 0 && total > 0 && already < total) {
+                cb.onBytes(already, total, 0, Math.max(1, parts));
+            }
+
+            if (p.ranged && parts > 1 && total > 0) {
+                try {
+                    return chunked(p, total, parts, part, ua, cb, cancel, resume);
+                } catch (Cancelled c) {
+                    // 用户主动取消：**保留** part 与账本，下次点下载接着下
+                    throw c;
+                } catch (Partial pf) {
+                    // 看门狗已经判死这条路：不要再用单连接试一遍，直接换线路
+                    if (STALLED.get()) throw pf;
+                    // 已经下了大半就别重来 —— 重下的流量比省下的时间贵
+                    if (pf.done >= total / 2) throw pf;
+                    // 分片这条路走不通（线路不支持分段）：清掉重来，改走单连接
+                    deleteQuietly(part);
+                    ResumeState.clear(part);
+                } catch (IOException e) {
+                    if (cancel.cancelled() || ABORT.get()) throw new Cancelled();
+                    if (STALLED.get()) throw e;
+                    // 线路抖断：保留断点，下次续传比从头下省得多。
+                    // 上层会换线路重试；换到的那条同样认这份账本（总长一致即可）。
+                    throw new IOException(e.getMessage() == null ? "分片下载中断" : e.getMessage(), e);
+                }
+            }
+            return single(p, total, part, ua, cb, cancel, resume);
+        } catch (Cancelled c) {
+            throw c;
+        } catch (IOException e) {
+            /*
+             * 看门狗掐断的连接会以各种面目抛出来（SocketException / EOF / 空 message），
+             * 界面需要的是一句能看懂、能据此换线路的话，所以在这里统一口径。
+             */
+            if (STALLED.get()) throw new IOException(stallText(), e);
+            throw e;
+        } finally {
+            stopWatchdog(wd);
+            // 探针连接没被用掉就关掉：挂着会让服务器那头一直等
+            if (p != null && p.reuse != null) closeQuietly(p.reuse);
         }
-        return single(p, total, part, ua, cb, cancel, resume);
     }
 
     /* ---------------- 探针 ---------------- */
@@ -174,37 +294,91 @@ final class ChunkedFetch {
         final long total;
         final boolean ranged;
         final int code;
+        /**
+         * 还能接着用的连接：探针请求的就是第一片的整段、且服务器回 206 时才有。
+         * 非空表示「第一片不必再建一次连接」，由 {@link #chunked} 取走后关闭。
+         */
+        Opened reuse;
 
-        Probe(String url, long total, boolean ranged, int code) {
+        Probe(String url, long total, boolean ranged, int code, Opened reuse) {
             this.url = url;
             this.total = total;
             this.ranged = ranged;
             this.code = code;
+            this.reuse = reuse;
         }
     }
 
     /**
-     * 要 2 个字节，看回的是 206 还是 200。
+     * 探针失败重发一次。
+     *
+     * 「第一次请求撞上 503 / 连接被重置」在国内线路上太常见了，直接把这条线路
+     * 判死会让用户白丢一条最快的那条。5xx 与网络错误重试一次（间隔 150ms），
+     * 4xx 不重试 —— 地址错、没授权，再问一百次也是同样的答案。
+     * 看门狗已经判死的线路也不重试：那不是抖动，是根本不说话。
+     */
+    private static Probe probeWithRetry(String url, Map<String, String> headers, String ua,
+                                        Cancel cancel, long end) throws IOException {
+        IOException last = null;
+        for (int attempt = 1; attempt <= 2; attempt += 1) {
+            try {
+                return probe(url, headers, ua, cancel, end);
+            } catch (Cancelled c) {
+                throw c;
+            } catch (IOException e) {
+                last = e;
+                if (STALLED.get()) throw e;
+                String m = e.getMessage() == null ? "" : e.getMessage();
+                if (m.startsWith("HTTP 4")) throw e;
+                if (attempt == 1) {
+                    try {
+                        Thread.sleep(150);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw e;
+                    }
+                }
+            }
+        }
+        throw last == null ? new IOException("探针失败") : last;
+    }
+
+    /**
+     * 探一段，看回的是 206 还是 200。
      *
      * 不用 `bytes=0-0`：个别反代把零长度区间当非法请求直接回 416。
+     *
+     * @param end 请求的区间末字节。`-1` 表示开放式（`bytes=0-`）：服务器支持 Range
+     *            时回 206 + 整段，不支持时回 200 整段 —— 两种情况都把连接留下来，
+     *            第一片接着用，省掉一次握手，codeload 这类「现打」的地址还省掉一次生成。
+     *            传 1 就是只探 2 字节（续传时用，那条流接不上）。
      */
-    private static Probe probe(String url, Map<String, String> headers, String ua, Cancel cancel)
+    private static Probe probe(String url, Map<String, String> headers, String ua, Cancel cancel, long end)
             throws IOException {
-        Opened o = openAt(url, headers, 0, 1, ua, cancel);
+        long reqEnd = end < 0 ? -1 : Math.max(1, end);
+        Opened o = openAt(url, headers, 0, reqEnd, ua, cancel);
+        touch();
+        boolean keep = false;
         try {
             String cr = o.conn.getHeaderField("Content-Range");
             long total = ChunkPlan.totalFromContentRange(cr);
-            if (o.code == 206 && total > 0) return new Probe(o.url, total, true, o.code);
+            if (o.code == 206 && total > 0) {
+                // 开放式区间拿到整段：这条连接正好能接着写，不关
+                keep = reqEnd != 1;
+                return new Probe(o.url, total, true, o.code, keep ? o : null);
+            }
             if (o.code == 200) {
-                return new Probe(o.url, lengthOf(o.conn), false, o.code);
+                // 不认 Range 的线路：整条流已经在这里了，单连接直接读它，别再请求一次
+                keep = reqEnd != 1;
+                return new Probe(o.url, lengthOf(o.conn), false, o.code, keep ? o : null);
             }
             if (o.code == 416 && total > 0) {
                 // 服务器嫌区间非法，但至少告诉了我们总长：当作不支持分段
-                return new Probe(o.url, total, false, o.code);
+                return new Probe(o.url, total, false, o.code, null);
             }
             throw new IOException("HTTP " + o.code);
         } finally {
-            closeQuietly(o);
+            if (!keep) closeQuietly(o);
         }
     }
 
@@ -232,7 +406,11 @@ final class ChunkedFetch {
             return done;
         }
 
-        Opened o = openAt(p.url, null, have > 0 ? have : -1, -1, ua, cancel);
+        // 探针留下的整条流（非续传、从 0 开始）：直接读它，不再请求第二次。
+        // codeload 上这一条尤其值钱 —— 源码 ZIP 是现打的，重新请求等于让它再生成一遍。
+        Opened o = (p.reuse != null && have == 0)
+                ? p.reuse
+                : openAt(p.url, null, have > 0 ? have : -1, -1, ua, cancel);
         InputStream in = null;
         FileOutputStream fos = null;
         long got = 0;
@@ -256,8 +434,10 @@ final class ChunkedFetch {
             got = have;
             long lastEmit = 0;
             long lastSave = System.currentTimeMillis();
+            try {
             while ((n = in.read(buf)) > 0) {
                 if (cancel.cancelled() || ABORT.get()) throw new Cancelled();
+                touch();
                 fos.write(buf, 0, n);
                 got += n;
                 long now = System.currentTimeMillis();
@@ -270,6 +450,10 @@ final class ChunkedFetch {
                     saveResume(part, total, 1, new long[] {Math.min(got, total)});
                     lastSave = now;
                 }
+            }
+            } catch (java.net.SocketTimeoutException te) {
+                STALLED.set(true);
+                throw te;
             }
             fos.flush();
             if (got <= 0) throw new IOException("下载到 0 字节");
@@ -320,6 +504,9 @@ final class ChunkedFetch {
         FileChannel ch = null;
         ExecutorService pool = null;
         boolean complete = false;
+        /* 探针留下的连接只喂给第一片，且只喂一次 */
+        final Opened pre = p.reuse;
+        final AtomicBoolean preTaken = new AtomicBoolean(false);
         try {
             raf = new RandomAccessFile(part, "rw");
             // 预分配：让「空间不够」在开始时就暴露，而不是下到 90% 才报错；
@@ -352,7 +539,12 @@ final class ChunkedFetch {
                     @Override
                     public void run() {
                         try {
-                            pull(fch, p.url, from, to, idx, ranges[idx][0], wrote, done, fua, cancel);
+                            // 第一片且从头开始：直接接着探针那条连接写，省一次握手
+                            Opened borrowed = null;
+                            if (idx == 0 && from == 0 && pre != null && preTaken.compareAndSet(false, true)) {
+                                borrowed = pre;
+                            }
+                            pull(fch, p.url, from, to, idx, ranges[idx][0], wrote, done, fua, cancel, borrowed);
                         } catch (IOException e) {
                             throw new RuntimeException(e);
                         }
@@ -379,6 +571,11 @@ final class ChunkedFetch {
                         pool.shutdownNow();
                         abortAll();
                         throw new Cancelled();
+                    }
+                    // 看门狗判死：连接已经被它掐断，这里主动收摊，别等线程自己发现
+                    if (STALLED.get()) {
+                        pool.shutdownNow();
+                        throw new IOException(stallText());
                     }
                     if (now - lastEmit >= 150) {
                         long d = Math.min(done.get(), total);
@@ -424,6 +621,8 @@ final class ChunkedFetch {
             return r;
         } finally {
             if (pool != null) pool.shutdownNow();
+            // 探针那条连接没被第一片取走（取消、全部片已下完等）：关掉，别挂着
+            if (pre != null && !preTaken.get()) closeQuietly(pre);
             closeQuietly(ch);
             closeQuietly(raf);
             // 没下完就记账本：取消、断网、进程被杀之后都能接着下。
@@ -441,9 +640,14 @@ final class ChunkedFetch {
         }
     }
 
-    /** 拉一片。落盘用 positional write：多线程各自定位，不需要锁 */
+    /**
+     * 拉一片。落盘用 positional write：多线程各自定位，不需要锁。
+     *
+     * @param pre 探针留下的连接，只有第一片的第一次尝试会传进来；用它就省掉一次
+     *            TLS 握手。用完即关，后面的重试仍然自己建连。
+     */
     private static void pull(FileChannel ch, String url, long from, long end, int idx, long partStart,
-                             AtomicLongArray wrote, AtomicLong done, String ua, Cancel cancel)
+                             AtomicLongArray wrote, AtomicLong done, String ua, Cancel cancel, Opened pre)
             throws IOException {
         IOException last = null;
         long wroteNow = 0;
@@ -452,7 +656,8 @@ final class ChunkedFetch {
             Opened o = null;
             InputStream in = null;
             try {
-                o = openAt(url, null, from, end, ua, cancel);
+                o = attempt == 1 && pre != null ? pre : openAt(url, null, from, end, ua, cancel);
+                touch();
                 if (o.code == 200) throw new Partial("线路不支持分段", done.get());
                 if (o.code != 206) throw new IOException("HTTP " + o.code);
 
@@ -465,16 +670,25 @@ final class ChunkedFetch {
                 int n;
                 while ((n = in.read(buf)) > 0) {
                     if (cancel.cancelled() || ABORT.get()) throw new Cancelled();
-                    ByteBuffer bb = ByteBuffer.wrap(buf, 0, n);
-                    while (bb.hasRemaining()) {
-                        int written = ch.write(bb, pos);
-                        if (written <= 0) throw new IOException("写入没有进展");
-                        pos += written;
+                    touch();
+                    /*
+                     * 探针走的是开放式区间（bytes=0-），这条流可能一口气带着后面几片的字节。
+                     * 只写这一片该有的部分，写满就收 —— 多出来的那片由它自己的连接再去取，
+                     * 反正也不缺这点流量，缺的是「第一片立刻开始动」。
+                     */
+                    int put = (int) Math.min(n, end + 1 - pos);
+                    if (put > 0) {
+                        ByteBuffer bb = ByteBuffer.wrap(buf, 0, put);
+                        while (bb.hasRemaining()) {
+                            int written = ch.write(bb, pos);
+                            if (written <= 0) throw new IOException("写入没有进展");
+                            pos += written;
+                        }
+                        wroteNow += put;
+                        done.addAndGet(put);
+                        wrote.set(idx, pos - partStart);
                     }
-                    wroteNow += n;
-                    done.addAndGet(n);
-                    wrote.set(idx, pos - partStart);
-                    if (pos > end + 1) throw new IOException("线路返回的长度超出分段");
+                    if (pos > end) break;
                 }
                 if (pos != end + 1) {
                     throw new Partial("分段只收到 " + (pos - from) + " / " + (end - from + 1) + " 字节",
@@ -486,6 +700,9 @@ final class ChunkedFetch {
             } catch (Partial pf) {
                 throw pf;
             } catch (IOException e) {
+                // 读到一半 12 秒没数据：不是抖动，是这条路不说话了。重试同一片只会再等一轮
+                if (e instanceof java.net.SocketTimeoutException) STALLED.set(true);
+                if (STALLED.get()) throw e;
                 last = e;
                 // 重试会从 from 重新写，先把这一轮记进 done 的字节退回去，
                 // 否则第二遍会让进度条冲过 100%、末了校验必然失败。
@@ -542,18 +759,34 @@ final class ChunkedFetch {
      *
      * `start < 0` 表示不带 Range。重定向之后不再带调用方的 header（Authorization
      * 不该被带到签名地址那个域上），但 Range 每一跳都要重设。
+     *
+     * 超时压到 8 / 12 秒：以前是 15 / 30，一条「接了 TCP 却不回话」的线路能把
+     * 用户晾半分钟。真正兜底的是 {@link #startWatchdog} 的整线路看门狗，
+     * 这两个值只是 socket 层的保险。
      */
     private static Opened openAt(String url, Map<String, String> headers, long start, long end,
                                  String ua, Cancel cancel) throws IOException {
         String at = url;
+        /*
+         * 一次请求（含重定向的每一跳）的总预算。
+         *
+         * 不设这个预算的话，每一跳都各自有 8 秒建连 + 12 秒读 —— 一条连环 302 到
+         * 死地址的线路能让人干等一分钟。判死窗口就是用户能忍的那 12 秒。
+         */
+        long deadline = System.currentTimeMillis() + Math.max(3_000, STALL_MS);
+        // 读超时也跟着判死窗口走：窗口是 12 秒，socket 就不该允许它等更久
+        int readMs = (int) Math.min(READ_MS, Math.max(3_000, STALL_MS + 500));
+        int connMs = (int) Math.min(CONNECT_MS, Math.max(3_000, STALL_MS));
         for (int hop = 0; hop <= MAX_HOPS; hop += 1) {
             if (cancel != null && cancel.cancelled()) throw new Cancelled();
+            long left = deadline - System.currentTimeMillis();
+            if (left <= 0) throw new IOException(stallText());
             HttpURLConnection c = (HttpURLConnection) new URL(at).openConnection();
             LIVE.add(c);
             try {
                 c.setInstanceFollowRedirects(false);
-                c.setConnectTimeout(15000);
-                c.setReadTimeout(30000);
+                c.setConnectTimeout((int) Math.min(connMs, left));
+                c.setReadTimeout((int) Math.min(readMs, left));
                 c.setRequestProperty("User-Agent", ua);
                 c.setRequestProperty("Accept", "*/*");
                 // 必须显式关掉压缩：否则 Range 按压缩后字节算、写入按解压后字节算
@@ -567,6 +800,8 @@ final class ChunkedFetch {
                     }
                 }
                 int code = c.getResponseCode();
+                // 拿到响应头就算有来有往，重定向链再长也不该被看门狗误杀
+                touch();
                 if (isRedirect(code)) {
                     String loc = c.getHeaderField("Location");
                     if (loc == null || loc.trim().isEmpty()) {
