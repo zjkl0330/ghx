@@ -11,7 +11,7 @@
 export const APPEARANCE_KEY = 'ghx.appearance'
 
 export type AccentKey = 'blue' | 'violet' | 'teal' | 'green' | 'amber' | 'rose'
-export type TabbarShape = 'float' | 'dock'
+export type TabbarShape = 'float' | 'dock' | 'ios'
 export type TabLabelMode = 'both' | 'icon'
 export type BgMood = 'plain' | 'glow'
 export type GlassLevel = 'clear' | 'normal' | 'thick'
@@ -19,7 +19,7 @@ export type MotionLevel = 'full' | 'calm'
 
 export interface Appearance {
   accent: AccentKey
-  /** 悬浮胶囊 / 贴底通栏 */
+  /** 悬浮胶囊 / 贴底通栏 / iOS 毛玻璃条 */
   tabbar: TabbarShape
   /** 图标 + 文字 / 只留图标 */
   tabLabel: TabLabelMode
@@ -59,7 +59,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
 }
 
 const ACCENT_KEYS = ACCENTS.map((a) => a.key)
-const TABBAR_KEYS: TabbarShape[] = ['float', 'dock']
+const TABBAR_KEYS: TabbarShape[] = ['float', 'dock', 'ios']
 const TAB_LABEL_KEYS: TabLabelMode[] = ['both', 'icon']
 const BG_KEYS: BgMood[] = ['plain', 'glow']
 const GLASS_KEYS: GlassLevel[] = ['clear', 'normal', 'thick']

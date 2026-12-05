@@ -55,6 +55,11 @@ describe('normalizeAppearance', () => {
     expect(normalizeAppearance({ accent: 'rainbow' }).accent).toBe('blue')
   })
 
+  it('iOS 底栏是合法取值，不会被兜底成悬浮胶囊', () => {
+    expect(normalizeAppearance({ tabbar: 'ios' }).tabbar).toBe('ios')
+    expect(APPEARANCE_FIELDS.tabbar).toContain('ios')
+  })
+
   it('逐字段兜底：老数据缺的新字段不会把已有选择抹掉', () => {
     const a = normalizeAppearance({ accent: 'violet', tabbar: 'dock' })
     expect(a.accent).toBe('violet')

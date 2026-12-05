@@ -256,6 +256,7 @@ export function SettingsPage(p: Props) {
                 [
                   ['float', '悬浮胶囊'],
                   ['dock', '贴底通栏'],
+                  ['ios', 'iOS'],
                 ] as [TabbarShape, string][]
               ).map(([key, label]) => (
                 <button
@@ -264,13 +265,20 @@ export function SettingsPage(p: Props) {
                   onClick={() =>
                     p.onAppearance(
                       { tabbar: key },
-                      key === 'float' ? '底栏改为悬浮胶囊' : '底栏贴底，内容区让出整块高度',
+                      key === 'float'
+                        ? '底栏改为悬浮胶囊'
+                        : key === 'dock'
+                          ? '底栏贴底，内容区让出整块高度'
+                          : 'iOS 风格：贴边毛玻璃，选中只变色',
                     )
                   }
                 >
                   {label}
                 </button>
               ))}
+            </div>
+            <div className="hint" style={{ marginTop: 6 }}>
+              iOS 档贴住屏幕底边，去掉选中药丸：高透材质 + 顶部发丝线，背后滚动的内容能看见轮廓。
             </div>
 
             <div className="tgl-label" style={{ marginTop: 14 }}>
@@ -349,7 +357,7 @@ export function SettingsPage(p: Props) {
               ))}
             </div>
             <div className="hint" style={{ marginTop: 6 }}>
-              通透档背景几乎全透，字会靠玻璃后的压暗层兜底；看不清就调回标准。
+              通透档背景几乎全透，字会靠玻璃后的压暗层兜底；iOS 档不用压暗层，靠材质与发丝线分界。
             </div>
 
             <div className="tgl-label" style={{ marginTop: 14 }}>

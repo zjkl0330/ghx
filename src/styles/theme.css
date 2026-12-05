@@ -1286,6 +1286,131 @@ html[data-vv-ime='1'] .actionbar {
   transform: scale(0.95);
 }
 
+/* ================= iOS 风格底栏 =================
+ *
+ * 第三档底栏形态。和「贴底通栏」差的不是圆角，而是整套语义：
+ * iOS 的 tab bar 是贴在屏幕底边的一条材质 —— 无圆角、无投影、无药丸，
+ * 选中只把图标与文字染成强调色，边界交给顶部一条 1px 发丝线。
+ *
+ * 通透度走的是另一条路：不是把胶囊的 tint 再调薄，而是靠「边界」立住 ——
+ * 贴住底边、去掉药丸、一道 1px 发丝线，材质本身做到 0.42（浅色 0.5），
+ * 背后滚动的正文能看出字形，不再是胶囊那种被 12px 模糊抹平的色斑。
+ * 标签可读性交给两极色：选中用强调色，未选中用 iOS 的 secondaryLabel 灰，
+ * 不靠加厚底色，也不靠投影。玻璃档位（通透/标准/厚实）在这里照样生效，
+ * 只在同一套材质上加减浓度。
+ */
+html[data-tabbar='ios'] {
+  --tabbar-h: 50px;
+  --ios-bar: rgba(24, 26, 30, 0.42);
+  --ios-label: rgba(235, 235, 245, 0.62);
+  --ios-hairline: rgba(255, 255, 255, 0.16);
+}
+
+html[data-tabbar='ios'][data-glass='clear'] {
+  --ios-bar: rgba(24, 26, 30, 0.28);
+}
+
+html[data-tabbar='ios'][data-glass='thick'] {
+  --ios-bar: rgba(24, 26, 30, 0.62);
+}
+
+html[data-theme='light'][data-tabbar='ios'] {
+  --ios-bar: rgba(250, 250, 252, 0.5);
+  --ios-label: rgba(60, 60, 67, 0.6);
+  --ios-hairline: rgba(60, 60, 67, 0.18);
+}
+
+html[data-theme='light'][data-tabbar='ios'][data-glass='clear'] {
+  --ios-bar: rgba(250, 250, 252, 0.34);
+}
+
+html[data-theme='light'][data-tabbar='ios'][data-glass='thick'] {
+  --ios-bar: rgba(250, 250, 252, 0.7);
+}
+
+html[data-tabbar='ios'] .tabbar {
+  bottom: 0;
+  width: 100%;
+  height: calc(var(--tabbar-h) + var(--safe-bottom));
+  padding: 4px 6px calc(var(--safe-bottom) + 2px);
+  gap: 0;
+  border-radius: 0;
+  background: var(--ios-bar);
+  box-shadow: none;
+  -webkit-backdrop-filter: blur(14px) saturate(180%);
+  backdrop-filter: blur(14px) saturate(180%);
+}
+
+/* 顶边发丝线。用 ::after 而不是 border-top：border 会多算 1px 盒模型，
+   也会被 backdrop 采样成一条实边；1px 的绝对定位块只负责画，不参与布局。 */
+html[data-tabbar='ios'] .tabbar::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  padding: 0;
+  border-radius: 0;
+  background: var(--ios-hairline);
+  -webkit-mask: none;
+  mask: none;
+  pointer-events: none;
+}
+
+/* 胶囊那套上缘白纱与砂面在 iOS 里是多余的：材质已经有明确边界，
+   再叠一层白会把底部的深色内容提亮成灰雾。 */
+html[data-tabbar='ios'] .tabbar::before {
+  display: none;
+}
+
+html[data-tabbar='ios'] .tabbar button {
+  gap: 2px;
+  border-radius: 0;
+  font-size: 10px;
+  letter-spacing: 0;
+  color: var(--ios-label);
+  /* iOS 不给标签加投影：底色够实，投影反而像劣质描边 */
+  text-shadow: none;
+}
+
+html[data-tabbar='ios'] .tabbar button svg {
+  filter: none;
+}
+
+html[data-tabbar='ios'] .tabbar button.on {
+  color: rgb(var(--accent-rgb));
+  font-weight: 500;
+}
+
+/* 没有药丸：选中态只换颜色。带 goo 的选中块与这里的选择器特异性相同，
+   靠这条压掉 —— 所以它必须排在 .tabbar button.on::before 之后。 */
+html[data-tabbar='ios'] .tabbar button.on::before,
+html[data-tabbar='ios'] .tab-goo {
+  display: none;
+}
+
+/* 胶囊背后的压暗层是为了兜住「极薄 tint」的可读性；iOS 材质自己够实，
+   留着会在底栏下方多出一圈不相干的暗角。 */
+html[data-tabbar='ios'] .glass-backdrop {
+  display: none;
+}
+
+@media (orientation: landscape) and (max-height: 620px) {
+  html[data-tabbar='ios'] {
+    --tabbar-h: 46px;
+  }
+}
+
+html[data-tabbar='ios'] .app.with-tabs > .page {
+  padding-bottom: calc(var(--tabbar-h) + 14px + var(--safe-bottom));
+}
+
+/* 预览里也要贴底拉满 —— 上面的绝对定位 left/right 是给胶囊留的 12px */
+html[data-tabbar='ios'] .look-preview .tabbar {
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+
 /* 这里原先还有一条 `html[data-theme='light'] .tabbar::before`，
    铺 72% 的白径向光。它的选择器特异性低于上面的 `:root[...]` 版本，
    从来没有生效过；而且不带噪点层，一旦生效会把砂面丢掉。已删除。 */
