@@ -4388,6 +4388,79 @@ h1.title {
   flex: none;
 }
 
+/* ---- 表情回应 ---- */
+
+.rxwrap {
+  padding: 8px 16px 0;
+}
+
+/* 评论卡片里已经有 12px 内边距，这里只补下方一点，别把卡片撑高 */
+.comment .rxwrap {
+  padding: 0 12px 9px;
+}
+
+.reactions,
+.rx-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.rx-panel {
+  margin-top: 6px;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+
+.rx {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.rx.on {
+  border-color: var(--blue-line-soft);
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+
+.rx:disabled {
+  opacity: 0.55;
+}
+
+.rx-e {
+  font-size: 12px;
+}
+
+.rx-n {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ☺ 入口用虚线，和「已有人点过」的实心胶囊区分开 */
+.rx-add {
+  border-style: dashed;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.rx-hint {
+  font-size: 11px;
+  color: var(--text-dim);
+  padding: 0 2px;
+}
+
 /* ---- diff ---- */
 
 .diff {
@@ -8947,4 +9020,20 @@ html[data-form^='watch'] .chip {
 /* 氛围光是一层铺到 52% 高度的径向渐变，圆屏上连边界都看不见，只剩一片发灰 */
 html[data-form^='watch'][data-bg='glow'] .app {
   background-image: none;
+}
+
+/* 表情胶囊：手表一行放不下四个，压到 20px、字号再小半号 */
+html[data-form^='watch'] .rx {
+  height: 20px;
+  padding: 0 6px;
+  font-size: 10px;
+}
+
+html[data-form^='watch'] .rx-e {
+  font-size: 11px;
+}
+
+html[data-form^='watch'] .reactions,
+html[data-form^='watch'] .rx-panel {
+  gap: 4px;
 }

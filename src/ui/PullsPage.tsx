@@ -30,6 +30,7 @@ import type { TimelineItem } from '../lib/timeline'
 import { PageHeader, PageState } from './PageHeader'
 import { TimelineList } from './TimelineList'
 import { MarkdownView } from './MarkdownView'
+import { ReactionBar } from './ReactionBar'
 import { TransHead } from './TransHead'
 import { useDocTranslation } from './useDocTranslation'
 import { DiffView } from './DiffView'
@@ -537,6 +538,13 @@ export function PullPage(p: {
                   )}
                 </div>
 
+                <ReactionBar
+                  client={p.client}
+                  target={{ kind: 'issue', owner: p.owner, repo: p.repo, number: p.number }}
+                  me={p.login}
+                  onToast={p.onToast}
+                />
+
                 <TimelineList items={events} />
 
                 {commits.length > 0 && (
@@ -592,6 +600,18 @@ export function PullPage(p: {
                             />
                           </div>
                         )}
+                        <ReactionBar
+                          client={p.client}
+                          target={{
+                            kind: 'review',
+                            owner: p.owner,
+                            repo: p.repo,
+                            pull: p.number,
+                            reviewId: r.id,
+                          }}
+                          me={p.login}
+                          onToast={p.onToast}
+                        />
                       </div>
                     ))}
                   </>
@@ -636,6 +656,17 @@ export function PullPage(p: {
                             <span className="muted">（空评论）</span>
                           )}
                         </div>
+                        <ReactionBar
+                          client={p.client}
+                          target={{
+                            kind: 'issue-comment',
+                            owner: p.owner,
+                            repo: p.repo,
+                            commentId: c.id,
+                          }}
+                          me={p.login}
+                          onToast={p.onToast}
+                        />
                       </div>
                     ))}
                   </>

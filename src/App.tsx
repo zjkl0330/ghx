@@ -3558,6 +3558,7 @@ export default function App() {
           owner={route.owner}
           repo={route.repo}
           number={route.number}
+          login={activeRecord?.login ?? null}
           mirror={mirror}
           autoTranslate={scope.issue}
           channel={translateChannel}

@@ -33,6 +33,7 @@ import type { TimelineItem } from '../lib/timeline'
 import { PageHeader, PageState } from './PageHeader'
 import { TimelineList } from './TimelineList'
 import { MarkdownView } from './MarkdownView'
+import { ReactionBar } from './ReactionBar'
 import { TransHead } from './TransHead'
 import { useDocTranslation } from './useDocTranslation'
 import { Icon } from './icons'
@@ -48,6 +49,8 @@ export function IssuePage(p: {
   owner: string
   repo: string
   number: number
+  /** 当前账号，用来判断「我点过没」。没有就只读 */
+  login?: string | null
   onBack: () => void
   onToast: (s: string) => void
   /** 点作者看主页 */
@@ -422,6 +425,13 @@ export function IssuePage(p: {
               )}
             </div>
 
+            <ReactionBar
+              client={p.client}
+              target={{ kind: 'issue', owner: p.owner, repo: p.repo, number: p.number }}
+              me={p.login}
+              onToast={p.onToast}
+            />
+
             <div className="btnrow">
               <button
                 className="btn ghost"
@@ -650,6 +660,12 @@ export function IssuePage(p: {
                     <span className="muted">（空评论）</span>
                   )}
                 </div>
+                <ReactionBar
+                  client={p.client}
+                  target={{ kind: 'issue-comment', owner: p.owner, repo: p.repo, commentId: c.id }}
+                  me={p.login}
+                  onToast={p.onToast}
+                />
               </div>
             ))}
 
