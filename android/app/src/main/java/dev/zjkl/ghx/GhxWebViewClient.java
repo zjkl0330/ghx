@@ -1,7 +1,9 @@
 package dev.zjkl.ghx;
 
 import android.app.Activity;
+import android.net.Uri;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 
 import com.getcapacitor.Bridge;
@@ -65,6 +67,53 @@ final class GhxWebViewClient extends BridgeWebViewClient {
         }
         // true = 已处理。返回 true 系统才不会杀进程。
         return true;
+    }
+
+    /**
+     * 外链的最后一层兜底：系统里没人能接，就用自己的内核打开。
+     *
+     * Capacitor 的 {@link com.getcapacitor.Bridge#launchIntent(Uri)} 在
+     * `startActivity` 抛 ActivityNotFoundException 时是**吞掉异常并返回 true** 的
+     * （源码里留着一句 TODO）。手表上没有浏览器，于是每个外链都变成
+     * 「点了没反应」—— 这正是用户反馈的问题。
+     *
+     * 这里只接管一种情况：非本站、是普通网页、且系统解析不到接收者。
+     * 其余一律交回 super，保持原有行为（GitHub App、允许导航的域名、
+     * mailto 之类都不受影响）。
+     */
+    private boolean fallbackToInApp(WebView view, String url) {
+        try {
+            if (url == null || view == null) return false;
+            // 应用自己的页面（appUrl 配成别的域名时）照旧由 Capacitor 处理
+            if (bridge != null) {
+                Uri app = Uri.parse(bridge.getAppUrl());
+                Uri u = Uri.parse(url);
+                if (app.getScheme() != null && app.getScheme().equals(u.getScheme())
+                        && app.getHost() != null && app.getHost().equals(u.getHost())) {
+                    return false;
+                }
+            }
+            if (!LinkTarget.useInApp(url, BrowserIntent.canOpen(view.getContext(), url))) return false;
+            InAppBrowserActivity.start(view.getContext(), url, true);
+            return true;
+        } catch (Throwable t) {
+            // 兜底逻辑自己不能成为新的崩溃源；返回 false 让 Capacitor 按老路走
+            return false;
+        }
+    }
+
+    @Override
+    public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+        String url = request == null || request.getUrl() == null ? null : request.getUrl().toString();
+        if (fallbackToInApp(view, url)) return true;
+        return super.shouldOverrideUrlLoading(view, request);
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override
+    public boolean shouldOverrideUrlLoading(WebView view, String url) {
+        if (fallbackToInApp(view, url)) return true;
+        return super.shouldOverrideUrlLoading(view, url);
     }
 
     /**

@@ -28,6 +28,18 @@
         </activity>
 
         <!--
+          内置浏览器。手表上没有浏览器 App，外链点开没人接时退回这里。
+          exported=false：只能由本应用拉起，外部应用调不到 —— 这一页能加载任意
+          网页，不该成为别人可以随手拉起的「无痕浏览器」。
+        -->
+        <activity
+            android:name=".InAppBrowserActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation"
+            android:exported="false"
+            android:theme="@style/AppTheme.NoActionBar"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!--
           手表形态（Wear OS 3 / 安卓 11 起）复用同一个 APK：
           页面按 <html data-form> 展开手表布局，圆/方屏由 WatchBridge 判定。
           required=false —— 这条声明只是告诉商店与系统「也支持手表」，
@@ -105,4 +117,21 @@
       下载开始时由 DownloadPlugin 要一次，用户拒绝也不影响下载本身。
     -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!--
+      包可见性（Android 11+）。没有这两段，`resolveActivity(ACTION_VIEW, https://…)`
+      对第三方应用一律返回 null —— 所有外链都会被误判成「没人能开」，
+      全部塞进内置浏览器；装了浏览器的手机也会被夺走。
+      只声明 http/https 两种 scheme，不多要权限。
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="http" />
+        </intent>
+    </queries>
 </manifest>

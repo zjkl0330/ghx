@@ -26,7 +26,7 @@ import {
   type SpeedEntry,
 } from '../lib/download'
 import { formatSpeed, pickReachable, selfMirrorBase } from '../lib/mirrors'
-import { formatBytes, headReachable, openExternal } from '../lib/update'
+import { formatBytes, headReachable, openDownload } from '../lib/update'
 import {
   cancelInnerDownload,
   discardResume,
@@ -348,7 +348,7 @@ export function DownloadSheet(p: Props) {
       try {
         if (!known) setPhase('probing')
         const url = known ?? (await pickReachable(queue.map((r) => r.url), (u) => headReachable(u)))
-        await openExternal(url)
+        await openDownload(url)
         if (!aliveRef.current) return
         setPhase('done')
         p.onToast('已交给浏览器下载，可在通知栏看进度')

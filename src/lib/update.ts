@@ -16,6 +16,13 @@
 import { DEFAULT_MIRROR, releaseDownloadUrl, releasePageUrl } from './mirrors'
 import { pickArchive } from './archive'
 import { EDITION, type Edition } from './edition'
+import {
+  isNativeShell,
+  openInAppBrowser,
+  routeFor,
+  systemCanOpen,
+  type OpenFallback,
+} from './inapp-browser'
 
 /**
  * 当前版本。构建时由 vite 注入；在 vitest / 裸 node 下没有该全局，降级为 dev 标记，
@@ -341,23 +348,64 @@ export function formatDate(iso: string): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-/**
- * 用系统浏览器打开链接。
- *
- * 原生端必须走系统浏览器（Custom Tabs）：APK 下载后要交给系统 PackageInstaller，
- * 在 WebView 内部加载既下不了也装不上。Web 端直接新开标签。
- */
-export async function openExternal(url: string): Promise<void> {
-  const cap = (globalThis as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor
-  if (typeof cap?.isNativePlatform === 'function' && cap.isNativePlatform()) {
-    const { Browser } = await import('@capacitor/browser')
-    await Browser.open({ url, presentationStyle: 'popover' })
-    return
-  }
-  globalThis.open(url, '_blank', 'noopener,noreferrer')
+/** 打开外链时的行为 */
+export interface OpenExternalOptions {
+  /**
+   * 系统里没有应用能接这个链接时怎么办。
+   * - `inApp`（默认）：退回 App 内置的 WebView 内核 —— 手表上唯一的出路；
+   * - `none`：直接抛错。下载类链接必须用它，WebView 下不了文件。
+   */
+  fallback?: OpenFallback
 }
 
-export const openDownload = openExternal
+/** 当前主题，决定内置浏览器是深色还是浅色 */
+function isDarkTheme(): boolean {
+  if (typeof document === 'undefined') return true
+  return document.documentElement.dataset.theme !== 'light'
+}
+
+/**
+ * 用系统浏览器打开链接；系统没有浏览器时退回内置内核。
+ *
+ * 原生的两条路：
+ * 1. 系统能接 → Capacitor Browser（Custom Tabs）。手机上永远走这条，
+ *    Chrome 有密码管理器和下载能力，内置内核替代不了；
+ * 2. 系统接不了（手表）→ InAppBrowserActivity，用系统 WebView 显示。
+ *    以前这里直接 startActivity，异常被 Capacitor 吞掉，表现是「点了没反应」。
+ *
+ * APK 下载必须交给系统 PackageInstaller，在 WebView 内部既下不了也装不上，
+ * 所以下载类调用要传 `fallback: 'none'`。
+ */
+export async function openExternal(url: string, opts: OpenExternalOptions = {}): Promise<void> {
+  if (!isNativeShell()) {
+    globalThis.open(url, '_blank', 'noopener,noreferrer')
+    return
+  }
+
+  const route = routeFor(await systemCanOpen(url), opts.fallback ?? 'inApp')
+  if (route === 'none') throw new Error('这台设备上没有可用的浏览器')
+
+  if (route === 'system') {
+    try {
+      const { Browser } = await import('@capacitor/browser')
+      await Browser.open({ url, presentationStyle: 'popover' })
+      return
+    } catch {
+      // 个别手表 ROM 上 Custom Tabs 会抛（没有 provider）→ 继续走内置
+    }
+  }
+
+  await openInAppBrowser(url, isDarkTheme())
+}
+
+/**
+ * 下载类的跳转：只走系统浏览器。
+ *
+ * 不退回内置内核不是图省事：WebView 没有 DownloadManager，
+ * 点下去要么被我们自己的 DownloadListener 弹一句「不支持」，
+ * 要么什么都没有 —— 两种情况都比一句「这台设备上没有可用的浏览器」更糟。
+ */
+export const openDownload = (url: string) => openExternal(url, { fallback: 'none' })
 
 /**
  * 探活用 HEAD，只有 2xx 才算通。
@@ -393,6 +441,7 @@ export async function headReachable(url: string, timeoutMs = 2500): Promise<bool
 /** 挑一条能通的 zip 地址，再交给系统浏览器下载 */
 export async function openArchive(candidates: string[]): Promise<string> {
   const url = candidates.length > 1 ? await pickArchive(candidates, (u) => headReachable(u)) : candidates[0]
-  await openExternal(url)
+  // ZIP 同样只能交给系统浏览器：内置内核不会把文件落盘
+  await openExternal(url, { fallback: 'none' })
   return url
 }

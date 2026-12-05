@@ -56,6 +56,8 @@ public class MainActivity extends BridgeActivity {
             registerPlugin(DownloadPlugin.class);
             // 备份文件的保存/读取（系统保存面板，可选 Google 云端硬盘）
             registerPlugin(ExporterPlugin.class);
+            // 内置浏览器：手表上没有浏览器 App 时，外链退回自己的 WebView
+            registerPlugin(InAppBrowserPlugin.class);
         } catch (Throwable t) {
             BootFailure.note(this, "registerPlugin", t);
         }
