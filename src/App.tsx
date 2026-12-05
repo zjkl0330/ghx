@@ -3589,6 +3589,7 @@ export default function App() {
           onToast={showToast}
           onOpenUser={(login) => pushTo({ kind: 'user', login })}
           onOpenRoute={pushTo}
+          onOpenCommit={(sha) => pushTo({ kind: 'commit', owner: route.owner, repo: route.repo, sha })}
         />
       )}
 
@@ -3635,7 +3636,11 @@ export default function App() {
           owner={route.owner}
           repo={route.repo}
           sha={route.sha}
+          me={activeRecord?.login ?? null}
+          mirror={mirror}
           onBack={popTo}
+          onToast={showToast}
+          onOpenUser={(login) => pushTo({ kind: 'user', login })}
         />
       )}
 

@@ -12,6 +12,10 @@ import type { PullFile } from '../lib/pulls'
 import { relTime, shortDate } from '../lib/format'
 import { DiffView } from './DiffView'
 import { PageHeader, PageState } from './PageHeader'
+import { addCommitComment, commitCommentFailure, listCommitComments, type CommitComment } from '../lib/commit-comments'
+import { MarkdownView } from './MarkdownView'
+import { parseMarkdown } from '../lib/markdown'
+import type { LinkContext } from '../lib/mdlink'
 import { Icon } from './icons'
 
 /** 提交历史。带 path 时就是「这个文件的历史」 */
@@ -150,17 +154,32 @@ export function CommitsPage(p: {
   )
 }
 
-/** 单次提交：提交信息 + 改动文件 + diff */
+/** 单次提交：提交信息 + 改动文件 + diff + 评论 */
 export function CommitPage(p: {
   client: GitHubClient | null
   owner: string
   repo: string
   sha: string
+  me?: string | null
+  mirror?: string
   onBack: () => void
+  onToast?: (s: string) => void
+  onOpenUser?: (login: string) => void
 }) {
   const [detail, setDetail] = useState<CommitDetail | null>(null)
+  const [comments, setComments] = useState<CommitComment[]>([])
+  const [draft, setDraft] = useState('')
+  const [cBusy, setCBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+
+  const linkCtx: LinkContext = {
+    owner: p.owner,
+    repo: p.repo,
+    branch: p.sha,
+    basePath: '',
+    mirror: p.mirror ?? '',
+  }
 
   const load = useCallback(async () => {
     if (!p.client) {
@@ -170,13 +189,36 @@ export function CommitPage(p: {
     setLoading(true)
     setError(null)
     try {
-      setDetail(await getCommit(p.client, p.owner, p.repo, p.sha))
+      const [d, cs] = await Promise.all([
+        getCommit(p.client, p.owner, p.repo, p.sha),
+        // 评论失败不影响看 diff：403/404 都可能，评论是附带信息
+        listCommitComments(p.client, p.owner, p.repo, p.sha).catch(() => [] as CommitComment[]),
+      ])
+      setDetail(d)
+      setComments(cs)
     } catch (err) {
       setError((err as Error).message)
     } finally {
       setLoading(false)
     }
   }, [p.client, p.owner, p.repo, p.sha])
+
+  async function sendComment() {
+    const body = draft.trim()
+    if (!body || !p.client || cBusy) return
+    setCBusy(true)
+    try {
+      const c = await addCommitComment(p.client, p.owner, p.repo, p.sha, body)
+      setComments((prev) => [...prev, c])
+      setDraft('')
+      p.onToast?.('评论已发送')
+    } catch (err) {
+      const e = err as { status?: number; body?: unknown; message?: string }
+      p.onToast?.(e.status ? commitCommentFailure(e.status, e.body) : (e.message ?? '发送失败'))
+    } finally {
+      setCBusy(false)
+    }
+  }
 
   useEffect(() => {
     void load()
@@ -235,6 +277,60 @@ export function CommitPage(p: {
               <DiffView files={files} />
             </>
           )}
+
+          <div className="section-title" style={{ padding: '14px 16px 6px' }}>
+            评论 · {comments.length}
+          </div>
+          {comments.length === 0 && (
+            <div className="muted" style={{ padding: '0 16px 8px' }}>
+              还没有人评论这条提交
+            </div>
+          )}
+          {comments.map((c) => (
+            <div className="comment" key={c.id}>
+              <div className="comment-head">
+                {c.user?.login && p.onOpenUser ? (
+                  <button className="user-link" onClick={() => p.onOpenUser?.(c.user!.login)}>
+                    <b>{c.user.login}</b>
+                  </button>
+                ) : (
+                  <b>{c.user?.login ?? '未知'}</b>
+                )}
+                <span>{relTime(c.created_at)}</span>
+              </div>
+              <div className="comment-body">
+                {c.body.trim() ? (
+                  <MarkdownView
+                    blocks={parseMarkdown(c.body, { maxBlocks: 120 })}
+                    mirror={p.mirror}
+                    ctx={linkCtx}
+                  />
+                ) : (
+                  <span className="muted">（空评论）</span>
+                )}
+              </div>
+            </div>
+          ))}
+
+          <div className="comment-form">
+            <textarea
+              className="textarea"
+              rows={3}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder="评论这条提交…（支持 Markdown）"
+            />
+            <div className="btnrow" style={{ marginTop: 8 }}>
+              <button
+                className="btn primary"
+                disabled={cBusy || !draft.trim()}
+                onClick={() => void sendComment()}
+              >
+                <Icon name="chat" size={14} />
+                发送
+              </button>
+            </div>
+          </div>
         </>
       )}
     </div>

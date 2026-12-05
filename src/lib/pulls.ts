@@ -8,7 +8,7 @@
  * 3. `files[].patch` 对二进制文件和大文件是空的，界面要能解释「为什么看不到 diff」。
  */
 
-import type { ApiClient } from './api'
+import type { ApiClient, GitHubClient } from './api'
 import type { IssueLabel, IssueUser } from './issues'
 
 export type PullState = 'open' | 'closed'
@@ -160,6 +160,68 @@ export interface DiffSlice {
 
 export function slicePatch(patch: string, max = DIFF_MAX_LINES): DiffSlice {
   const all = parsePatch(patch)
+  if (all.length <= max) return { lines: all, hidden: 0 }
+  return { lines: all.slice(0, max), hidden: all.length - max }
+}
+
+/** 带行号的 diff 行：行内评论要拿它去对 `path + line + side` */
+export interface NumberedLine extends DiffLine {
+  /** 旧文件行号；新增行没有 */
+  oldLine: number | null
+  /** 新文件行号；删除行没有 */
+  newLine: number | null
+}
+
+/**
+ * 和 parsePatch 同一套拆分，但按 hunk 头把行号算出来。
+ *
+ * 行号规则（容易错的地方）：
+ * - `@@ -a,b +c,d @@` 里 a 是旧文件起始行、c 是新文件起始行；
+ * - 上下文行同时占两边，两个号都加一；
+ * - `+` 只占新文件，`-` 只占旧文件；
+ * - `\ No newline at end of file` 不占行号。
+ */
+export function parsePatchNumbered(patch: string): NumberedLine[] {
+  if (!patch) return []
+  let oldNo = 0
+  let newNo = 0
+  return patch.split('\n').map((raw) => {
+    if (raw.startsWith('@@')) {
+      const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw)
+      if (m) {
+        oldNo = Number(m[1])
+        newNo = Number(m[2])
+      }
+      return { kind: 'meta' as const, text: raw, oldLine: null, newLine: null }
+    }
+    if (raw.startsWith('+++') || raw.startsWith('---') || raw.startsWith('\\')) {
+      return { kind: 'meta' as const, text: raw, oldLine: null, newLine: null }
+    }
+    if (raw.startsWith('+')) {
+      const n = newNo
+      newNo += 1
+      return { kind: 'add' as const, text: raw.slice(1), oldLine: null, newLine: n }
+    }
+    if (raw.startsWith('-')) {
+      const n = oldNo
+      oldNo += 1
+      return { kind: 'del' as const, text: raw.slice(1), oldLine: n, newLine: null }
+    }
+    const o = oldNo
+    const n = newNo
+    oldNo += 1
+    newNo += 1
+    return { kind: 'ctx' as const, text: raw.startsWith(' ') ? raw.slice(1) : raw, oldLine: o, newLine: n }
+  })
+}
+
+export interface NumberedSlice {
+  lines: NumberedLine[]
+  hidden: number
+}
+
+export function slicePatchNumbered(patch: string, max = DIFF_MAX_LINES): NumberedSlice {
+  const all = parsePatchNumbered(patch)
   if (all.length <= max) return { lines: all, hidden: 0 }
   return { lines: all.slice(0, max), hidden: all.length - max }
 }
@@ -320,6 +382,64 @@ export async function submitReview(
     { method: 'POST', body: JSON.stringify({ event: input.event, body: input.body ?? '' }) },
   )
   return data
+}
+
+/**
+ * 草稿 → 可审阅。
+ *
+ * 优先 REST：`PATCH /pulls/{n}` 带 `draft: false`。这条路径在官方端点可用，
+ * 也省掉一次 GraphQL 往返。
+ *
+ * 但 REST 的 `draft` 字段比 GraphQL 晚支持，且部分代理/镜像会把它当未知字段
+ * 丢掉（返回 200 但 isDraft 仍是 true）。所以：
+ * - 403 / 404 直接抛，这不是「字段不支持」；
+ * - 其余失败回退 GraphQL `markPullRequestReadyForReview`。
+ * 镜像线没有 `/graphql`，两条都走不通时给一句人话，而不是裸的 404。
+ */
+export async function markReady(
+  client: Pick<GitHubClient, 'request' | 'graphql' | 'graphqlUrl'>,
+  owner: string,
+  repo: string,
+  n: number,
+): Promise<'rest' | 'graphql'> {
+  let restStatus = 0
+  try {
+    const { data } = await client.request<PullRequest>(
+      `/repos/${enc(owner)}/${enc(repo)}/pulls/${n}`,
+      { method: 'PATCH', body: JSON.stringify({ draft: false }) },
+    )
+    // 服务端 200 但仍是草稿 = 该字段被忽略，继续走 GraphQL
+    if (data && data.draft === false) return 'rest'
+  } catch (err) {
+    restStatus = (err as { status?: number }).status ?? 0
+    if (restStatus === 403 || restStatus === 404) throw err
+  }
+
+  if (!client.graphqlUrl) {
+    const e = new Error('当前线路不支持 GraphQL，草稿转可审阅只能到网页操作') as Error & {
+      status?: number
+    }
+    e.status = restStatus || 404
+    throw e
+  }
+
+  const q = `query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){id}}}`
+  const found = await client.graphql<{ repository: { pullRequest: { id: string } | null } | null }>(q, {
+    owner,
+    name: repo,
+    n,
+  })
+  if (found.errors.length > 0) throw new Error(found.errors[0].message)
+  const id = found.data?.repository?.pullRequest?.id
+  if (!id) throw new Error('找不到这个 PR')
+
+  const m = `mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{isDraft}}}`
+  const res = await client.graphql<{ markPullRequestReadyForReview: { pullRequest: { isDraft: boolean } } }>(
+    m,
+    { id },
+  )
+  if (res.errors.length > 0) throw new Error(res.errors[0].message)
+  return 'graphql'
 }
 
 /** 关掉 PR（不删分支）。reopen 用 PATCH state=open */

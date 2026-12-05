@@ -11,6 +11,7 @@ import {
   listReviews,
   mergeFailure,
   mergeableHint,
+  markReady,
   mergePull,
   pullCommits,
   pullFiles,
@@ -39,6 +40,14 @@ import { useKeptState } from './useKept'
 import { EMPTY_FILTER, activeCount, filterSummary, matchesFilter, type IssueFilter } from '../lib/issue-filter'
 import { listMilestones, type Milestone } from '../lib/milestones'
 import { IssueFilterSheet } from './IssueFilterSheet'
+import { ReviewerSheet } from './ReviewerSheet'
+import {
+  addReviewComment,
+  listReviewComments,
+  replyReviewComment,
+  reviewCommentFailure,
+  type ReviewComment,
+} from '../lib/review-comments'
 import { useLoad } from './useLoad'
 import { useMore } from './useMore'
 
@@ -244,6 +253,8 @@ export function PullPage(p: {
   mirror?: string
   /** GitHub 链接的 App 内打开入口。不传的话描述里的链接只能交给系统浏览器 */
   onOpenRoute?: (r: Route) => void
+  /** 点提交进提交详情（那里有提交评论） */
+  onOpenCommit?: (sha: string) => void
   /** 设置里的「Issue 与 PR」开关 */
   autoTranslate?: boolean
   channel?: TranslateChannel
@@ -271,6 +282,11 @@ export function PullPage(p: {
   const [method, setMethod] = useState<MergeMethod>('squash')
   const [confirm, setConfirm] = useState(false)
   const [reviewPanel, setReviewPanel] = useState<'APPROVE' | 'REQUEST_CHANGES' | null>(null)
+  /** 审核人管理弹层 */
+  const [reviewerSheet, setReviewerSheet] = useState(false)
+  /** 行内评论：单独拉、单独忙，避免和合并/审核共用 busy 把按钮全灰掉 */
+  const [inline, setInline] = useState<ReviewComment[]>([])
+  const [inlineBusy, setInlineBusy] = useState(false)
   const [reviewBody, setReviewBody] = useState('')
   /** 对话区：普通评论与动态（标签/指派/关闭）分开拉，任一失败不影响详情 */
   const [comments, setComments] = useState<IssueComment[]>([])
@@ -334,7 +350,7 @@ export function PullPage(p: {
       if (!silent) setLoading(true)
       setError(null)
       try {
-        const [d, f, c, r, cs, tl] = await Promise.all([
+        const [d, f, c, r, cs, tl, rc] = await Promise.all([
           getPull(p.client, p.owner, p.repo, p.number, silent),
           pullFiles(p.client, p.owner, p.repo, p.number, silent),
           pullCommits(p.client, p.owner, p.repo, p.number, silent),
@@ -343,6 +359,9 @@ export function PullPage(p: {
             () => ({ items: [] as IssueComment[], page: 1, last: 1, hasOlder: false }),
           ),
           listTimeline(p.client, p.owner, p.repo, p.number, silent).catch(() => [] as TimelineItem[]),
+          listReviewComments(p.client, p.owner, p.repo, p.number, silent).catch(
+            () => [] as ReviewComment[],
+          ),
         ])
         setPr(d)
         setFiles(f)
@@ -351,6 +370,7 @@ export function PullPage(p: {
         setComments(cs.items)
         setCpage({ page: cs.page, last: cs.last })
         setEvents(tl)
+        setInline(rc)
       } catch (err) {
         setError((err as Error).message)
       } finally {
@@ -406,6 +426,76 @@ export function PullPage(p: {
     } catch (err) {
       const status = (err as { status?: number }).status ?? 0
       p.onToast(reviewFailure(status, (err as { body?: unknown }).body))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** 行内评论：成功返回 true，让 DiffView 清空输入框 */
+  async function sendInline(input: {
+    path: string
+    line: number
+    side: 'LEFT' | 'RIGHT'
+    body: string
+  }): Promise<boolean> {
+    if (!p.client || !pr || inlineBusy) return false
+    setInlineBusy(true)
+    try {
+      const c = await addReviewComment(p.client, p.owner, p.repo, p.number, {
+        body: input.body,
+        commitId: pr.head.sha,
+        path: input.path,
+        line: input.line,
+        side: input.side,
+      })
+      setInline((prev) => [...prev, c])
+      p.onToast('评论已发表')
+      return true
+    } catch (err) {
+      const e = err as { status?: number; body?: unknown; message?: string }
+      p.onToast(
+        e.status ? reviewCommentFailure(e.status, e.body) : (e.message ?? '评论失败'),
+      )
+      return false
+    } finally {
+      setInlineBusy(false)
+    }
+  }
+
+  async function replyInline(commentId: number, body: string): Promise<boolean> {
+    if (!p.client || inlineBusy) return false
+    setInlineBusy(true)
+    try {
+      const c = await replyReviewComment(p.client, p.owner, p.repo, p.number, commentId, body)
+      setInline((prev) => [...prev, c])
+      p.onToast('已回复')
+      return true
+    } catch (err) {
+      const e = err as { status?: number; body?: unknown; message?: string }
+      p.onToast(
+        e.status ? reviewCommentFailure(e.status, e.body) : (e.message ?? '回复失败'),
+      )
+      return false
+    } finally {
+      setInlineBusy(false)
+    }
+  }
+
+  /** 草稿转可审阅。REST 不通会退 GraphQL，两条都不通时给出明确说法 */
+  async function doReady() {
+    if (!pr || !p.client || busy) return
+    setBusy(true)
+    try {
+      await markReady(p.client, p.owner, p.repo, p.number)
+      p.onToast('已标记为可审阅')
+      await load(true)
+    } catch (err) {
+      const e = err as { status?: number; message?: string }
+      p.onToast(
+        e.status === 403
+          ? '没有推送权限，标记可审阅需要 write 权限'
+          : (e.message ?? '标记失败'),
+      )
     } finally {
       setBusy(false)
     }
@@ -495,6 +585,19 @@ export function PullPage(p: {
               <div className="branchline mono">
                 {pr.head.ref} → {pr.base.ref}
               </div>
+              <div className="detail-meta rv-line">
+                <span className="muted">审核人</span>
+                {(pr.requested_reviewers ?? []).length === 0 ? (
+                  <span>未指定</span>
+                ) : (
+                  <span className="rv-inline">
+                    {(pr.requested_reviewers ?? []).map((u) => `@${u.login}`).join(' · ')}
+                  </span>
+                )}
+                <button className="linkbtn" onClick={() => setReviewerSheet(true)}>
+                  {pr.draft ? '添加' : '管理'}
+                </button>
+              </div>
               <div className="detail-meta">
                 {pr.commits} 个提交 · <b className="add">+{stats.additions}</b>{' '}
                 <b className="del">−{stats.deletions}</b> · {stats.changed_files} 个文件
@@ -552,11 +655,16 @@ export function PullPage(p: {
                     <div className="section-title">提交 · {commits.length}</div>
                     <div className="commitlist">
                       {commits.slice(0, 30).map((c) => (
-                        <div className="commitrow" key={c.sha}>
+                        <button
+                          type="button"
+                          className="commitrow linkable"
+                          key={c.sha}
+                          onClick={() => p.onOpenCommit?.(c.sha)}
+                        >
                           <Icon name="package" size={13} />
                           <span className="ellipsis">{c.commit.message.split('\n')[0]}</span>
                           <code className="mono">{c.sha.slice(0, 7)}</code>
-                        </div>
+                        </button>
                       ))}
                     </div>
                   </>
@@ -694,9 +802,35 @@ export function PullPage(p: {
               </>
             )}
 
-            {tab === 'diff' && <DiffView files={files} />}
+            {tab === 'diff' && (
+              <DiffView
+                files={files}
+                review={{
+                  comments: inline,
+                  me: p.login,
+                  canComment: !!p.login,
+                  busy: inlineBusy,
+                  onSend: sendInline,
+                  onReply: replyInline,
+                }}
+              />
+            )}
 
-            {pr.state === 'open' && !pr.merged_at && (
+            {pr.state === 'open' && !pr.merged_at && pr.draft && (
+              <div className="btnrow">
+                <button className="btn primary" disabled={busy} onClick={() => void doReady()}>
+                  <Icon name="check" size={14} />
+                  标记为可审阅
+                </button>
+              </div>
+            )}
+            {pr.state === 'open' && !pr.merged_at && pr.draft && (
+              <div className="hint" style={{ padding: '0 16px 14px' }}>
+                草稿不会自动通知审核人；标记为可审阅后，已请求的人才会收到通知。
+              </div>
+            )}
+
+            {pr.state === 'open' && !pr.merged_at && !pr.draft && (
               <>
                 <div className="btnrow">
                   <button
@@ -791,6 +925,21 @@ export function PullPage(p: {
           </>
         )}
       </div>
+
+      {reviewerSheet && (
+        <ReviewerSheet
+          client={p.client}
+          owner={p.owner}
+          repo={p.repo}
+          number={p.number}
+          author={pr?.user?.login ?? null}
+          me={p.login}
+          reviews={reviews}
+          onClose={() => setReviewerSheet(false)}
+          onToast={p.onToast}
+          onChanged={() => void load(true)}
+        />
+      )}
     </>
   )
 }
