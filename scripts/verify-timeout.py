@@ -19,6 +19,7 @@ TCP 连得上、包回不来，fetch 既不 resolve 也不 reject —— 页面�
     xvfb-run -a python3 scripts/verify-timeout.py
     xvfb-run -a python3 scripts/verify-timeout.py --real
 """
+import atexit
 import glob
 import json
 import os
@@ -30,9 +31,29 @@ from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = 'http://127.0.0.1:4173/'
 RESULTS = []
 REAL = '--real' in sys.argv
+
+
+def shrink_timeout():
+    """把产物里的 25 秒临时改成 1.5 秒，返回恢复函数。
+
+    超时值编译进 bundle，不改就只能真等 25 秒 × 2 次尝试。vite 会把 25_000
+    压成 `25e3`，两种写法都认。只动主 chunk（>100 KB），并在进程退出时还原，
+    不留一个被改过的 dist。
+    """
+    for f in glob.glob(os.path.join(ROOT, 'dist/assets/index-*.js')):
+        if os.path.getsize(f) < 100_000:
+            continue
+        src = open(f, encoding='utf-8').read()
+        for marker in ('25e3', '25_000'):
+            if marker in src:
+                open(f, 'w', encoding='utf-8').write(src.replace(marker, '1500'))
+                print(f'  临时把 {marker} 改成 1500：{os.path.relpath(f, ROOT)}')
+                return lambda: open(f, 'w', encoding='utf-8').write(src)
+    raise SystemExit('找不到 REQUEST_TIMEOUT_MS：dist 未构建，或常量写法变了')
 
 # 挂起的请求：主流程要能在结束前确认它们被 abort 过
 hung = []
@@ -113,6 +134,9 @@ def warn_text(pg):
 
 
 def main():
+    if not REAL:
+        # 进程退出（含 sys.exit(1)）时自动还原，不动用户手上的 dist
+        atexit.register(shrink_timeout())
     with sync_playwright() as pw:
         browser = pw.chromium.launch(args=['--no-sandbox', '--hide-scrollbars'])
         ctx = browser.new_context(
