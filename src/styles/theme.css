@@ -4554,6 +4554,37 @@ h1.title {
   font-size: 11.5px;
 }
 
+/* 截止日期：日期框吃满，清除按钮按内容宽 */
+.duerow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.duerow .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.duerow .btn {
+  flex: none;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 11.5px;
+}
+
+/* 已关闭的里程碑：整行退一档，和「开启中」区分开 */
+.lbrow.off .lbname {
+  color: var(--text-dim);
+}
+
+.ms-pill {
+  margin-left: 6px;
+  font-size: 9.5px;
+  padding: 1px 6px;
+  vertical-align: 1px;
+}
+
 /* ---- diff ---- */
 
 .diff {

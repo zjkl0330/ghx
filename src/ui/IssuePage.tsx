@@ -35,6 +35,7 @@ import { TimelineList } from './TimelineList'
 import { MarkdownView } from './MarkdownView'
 import { ReactionBar } from './ReactionBar'
 import { LabelSheet } from './LabelSheet'
+import { MilestoneSheet } from './MilestoneSheet'
 import { TransHead } from './TransHead'
 import { useDocTranslation } from './useDocTranslation'
 import { Icon } from './icons'
@@ -102,6 +103,7 @@ export function IssuePage(p: {
   const [pickingClose, setPickingClose] = useState(false)
   /** 标签管理弹层：增删改之后要重拉列表，选择器里才看得到新标签 */
   const [managingLabels, setManagingLabels] = useState(false)
+  const [managingMilestones, setManagingMilestones] = useState(false)
 
   /**
    * 正文与评论各走一套翻译：正文换了要立刻重翻，评论是后到的，
@@ -272,6 +274,16 @@ export function IssuePage(p: {
       setLabels(await listLabels(p.client, p.owner, p.repo, true))
     } catch {
       setLabels(null)
+    }
+  }
+
+  /** 里程碑被增删改之后，选择器立刻重拉；失败就让它下次自己再试 */
+  async function refreshMilestones() {
+    if (!p.client) return
+    try {
+      setMilestones(await listMilestones(p.client, p.owner, p.repo, true))
+    } catch {
+      setMilestones(null)
     }
   }
 
@@ -514,7 +526,7 @@ export function IssuePage(p: {
               <div className="labelpick">
                 {milestones === null && <div className="muted">正在读取里程碑…</div>}
                 {milestones?.length === 0 && (
-                  <div className="muted">这个仓库还没有里程碑，去网页端建一个</div>
+                  <div className="muted">这个仓库还没有里程碑，点下面新建</div>
                 )}
                 <div className="chips" style={{ padding: '0' }}>
                   {milestones?.map((m) => {
@@ -539,6 +551,14 @@ export function IssuePage(p: {
                 <div className="hint" style={{ marginTop: 6 }}>
                   再点一次当前里程碑即可移出；没有推送权限时 GitHub 会静默忽略。
                 </div>
+                <button
+                  className="btn ghost block"
+                  style={{ marginTop: 8 }}
+                  onClick={() => setManagingMilestones(true)}
+                >
+                  <Icon name="edit" size={14} />
+                  管理里程碑
+                </button>
               </div>
             )}
 
@@ -712,6 +732,17 @@ export function IssuePage(p: {
           </>
         )}
       </div>
+
+      {managingMilestones && (
+        <MilestoneSheet
+          client={p.client}
+          owner={p.owner}
+          repo={p.repo}
+          onClose={() => setManagingMilestones(false)}
+          onToast={p.onToast}
+          onChanged={() => void refreshMilestones()}
+        />
+      )}
 
       {managingLabels && (
         <LabelSheet

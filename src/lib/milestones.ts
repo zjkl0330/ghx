@@ -2,9 +2,11 @@
  * 里程碑（Milestone）。
  *
  * REST 端点齐全，成本很低：
- * - `GET  /repos/{o}/{r}/milestones` 列表
- * - `POST /repos/{o}/{r}/milestones` 新建（本版不做，用网页端建）
- * - `PATCH /repos/{o}/{r}/issues/{n}` body `{ milestone: number | null }` 设置
+ * - `GET    /repos/{o}/{r}/milestones` 列表
+ * - `POST   /repos/{o}/{r}/milestones` 新建
+ * - `PATCH  /repos/{o}/{r}/milestones/{n}` 改名 / 改描述 / 改截止日期 / 关闭重开
+ * - `DELETE /repos/{o}/{r}/milestones/{n}` 删除（issue 上的这个里程碑会被摘掉）
+ * - `PATCH  /repos/{o}/{r}/issues/{n}` body `{ milestone: number | null }` 设置到 issue
  *
  * 设置走 Issue 的 PATCH 而不是单独端点 —— GitHub 没有「把 issue 挪到某个 milestone」
  * 的专用接口。传 `null` 是移出里程碑，传数字是设置。
@@ -120,4 +122,119 @@ export async function setMilestone(
     } as RequestInit,
   )
   return { number: data?.milestone?.number ?? null }
+}
+
+/**
+ * 里程碑的增、改、关、删。
+ *
+ * 三个要点：
+ * 1. `due_on` 只认带时间的 ISO 8601（`2026-12-31T00:00:00Z`）。
+ *    `<input type="date">` 给的是 `YYYY-MM-DD`，直接发会 422，必须补时间。
+ * 2. 关掉（PATCH state=closed）不等于删除：issue 还挂在上面，只是不再收新活。
+ *    删除才会把 issue 上的这个里程碑摘掉。
+ * 3. 重名会 422（already_exists），和标签一样要单独提示。
+ */
+export interface MilestoneInput {
+  title: string
+  description?: string | null
+  /** `YYYY-MM-DD`，空串表示不设截止日期 */
+  due?: string | null
+  state?: 'open' | 'closed'
+}
+
+/** 表单里的日期 → API 要的 ISO。格式不对返回 null，交给界面拦下 */
+export function dueToIso(day: string): string | null {
+  const s = (day ?? '').trim()
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s)
+  if (!m) return null
+  const d = new Date(`${s}T00:00:00Z`)
+  if (Number.isNaN(d.getTime())) return null
+  // Date.parse 会把 02-30 进位成 03-02，必须按年月日回比，否则「不存在的日期」会被悄悄改掉
+  if (d.getUTCFullYear() !== Number(m[1]) || d.getUTCMonth() + 1 !== Number(m[2]) || d.getUTCDate() !== Number(m[3])) {
+    return null
+  }
+  return `${s}T00:00:00Z`
+}
+
+/** API 的 ISO → `<input type="date">` 的 `YYYY-MM-DD` */
+export function isoToDay(iso: string | null | undefined): string {
+  const m = /^(\d{4}-\d{2}-\d{2})/.exec(iso ?? '')
+  return m ? m[1] : ''
+}
+
+export async function createMilestone(
+  client: { request: <T>(path: string, init?: RequestInit) => Promise<{ data: T }> },
+  owner: string,
+  repo: string,
+  input: MilestoneInput,
+): Promise<Milestone> {
+  const body: Record<string, unknown> = { title: input.title.trim() }
+  const desc = input.description?.trim()
+  if (desc) body.description = desc
+  if (input.due) {
+    const iso = dueToIso(input.due)
+    if (iso) body.due_on = iso
+  }
+  const { data } = await client.request<Milestone>(`/repos/${enc(owner)}/${enc(repo)}/milestones`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+  return data
+}
+
+/**
+ * 改里程碑。`due` 传空串是「清掉截止日期」，传 undefined 是不动。
+ * 清空必须发 `due_on: null` —— 发空串 GitHub 会 422。
+ */
+export async function updateMilestone(
+  client: { request: <T>(path: string, init?: RequestInit) => Promise<{ data: T }> },
+  owner: string,
+  repo: string,
+  number: number,
+  patch: { title?: string; description?: string | null; due?: string | null; state?: 'open' | 'closed' },
+): Promise<Milestone> {
+  const body: Record<string, unknown> = {}
+  if (patch.title !== undefined && patch.title.trim()) body.title = patch.title.trim()
+  if (patch.description !== undefined) body.description = patch.description ?? ''
+  if (patch.state !== undefined) body.state = patch.state
+  if (patch.due !== undefined) {
+    if (!patch.due) body.due_on = null
+    else {
+      const iso = dueToIso(patch.due)
+      if (iso) body.due_on = iso
+    }
+  }
+
+  const { data } = await client.request<Milestone>(
+    `/repos/${enc(owner)}/${enc(repo)}/milestones/${number}`,
+    { method: 'PATCH', body: JSON.stringify(body) },
+  )
+  return data
+}
+
+export async function deleteMilestone(
+  client: { request: <T>(path: string, init?: RequestInit) => Promise<{ data: T }> },
+  owner: string,
+  repo: string,
+  number: number,
+): Promise<void> {
+  await client.request<null>(`/repos/${enc(owner)}/${enc(repo)}/milestones/${number}`, {
+    method: 'DELETE',
+  })
+}
+
+/** 与标签同一套口径：403 是权限，422 要分清重名与日期格式 */
+export function milestoneError(status: number, body?: unknown): string {
+  const b = (body ?? {}) as { message?: string; errors?: { code?: string; message?: string }[] }
+  const msg = b.message ?? ''
+  if (status === 422) {
+    if (b.errors?.some((e) => e.code === 'already_exists')) return '已有同名里程碑，换个名字'
+    if (/due/i.test(msg) || b.errors?.some((e) => /due/i.test(e.message ?? ''))) {
+      return '截止日期格式不对，用 YYYY-MM-DD'
+    }
+    return msg || 'GitHub 拒绝了这次修改，检查标题与日期'
+  }
+  if (status === 403) return '没有推送权限，改里程碑需要 write 权限'
+  if (status === 404) return '里程碑不存在，可能已被别人删掉'
+  return msg || `操作失败（${status}）`
 }
