@@ -72,6 +72,9 @@ def main():
         pg.wait_for_timeout(400)
 
         pg.click('.actrow:has-text("下载源码 ZIP")')
+        # 源码 ZIP 现在多一层确认（防误触触发测速），先点掉再进面板
+        pg.wait_for_selector('.sheet h3:has-text("下载源码压缩包？")', timeout=10000)
+        pg.click('.sheet .btn.primary:has-text("继续")')
         pg.wait_for_selector('.sheet.dl-sheet', timeout=10000)
         pg.wait_for_timeout(800)
 
@@ -115,8 +118,10 @@ def main():
         pg.screenshot(path=f'{OUT}/download-sheet.png')
 
         # 打开面板时后台会去拉自述与 codeload，mock 环境里被 CORS 挡是环境噪声，
-        # 不是应用错误；只对剩下的报错较真
-        noise = ('CORS', 'ERR_FAILED', 'codeload', 'README')
+        # 不是应用错误；只对剩下的报错较真。
+        # ERR_CONTENT_DECODING_FAILED 是 README 那条被沙箱代理改坏的响应
+        # （浏览器只在 console 里给一句通用文案，不带 URL），同样不是应用错误。
+        noise = ('CORS', 'ERR_FAILED', 'codeload', 'README', 'ERR_CONTENT_DECODING_FAILED')
         real = [e for e in errors if not any(k in e for k in noise)]
         assert not real, f'console 有报错：{real[:3]}'
         print(f'全部断言通过（忽略 {len(errors) - len(real)} 条跨域噪声）')

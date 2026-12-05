@@ -287,6 +287,7 @@ import { TokenVault } from './ui/TokenVault'
 import { UnlockScreen } from './ui/UnlockScreen'
 import { UpdateSheet, type UpdatePhase } from './ui/UpdateSheet'
 import { DownloadSheet } from './ui/DownloadSheet'
+import { ZipConfirmSheet } from './ui/ZipConfirmSheet'
 import { DlHistorySheet } from './ui/DlHistorySheet'
 import { ApkStoreSheet } from './ui/ApkStoreSheet'
 import { BatchSheet } from './ui/BatchSheet'
@@ -559,6 +560,10 @@ export default function App() {
   }, [refreshNotify])
 
   const [downloadTarget, setDownloadTarget] = useState<DownloadTarget | null>(null)
+  /** 源码 ZIP 的待确认目标：确认后才交给下载面板 */
+  const [zipTarget, setZipTarget] = useState<DownloadTarget | null>(null)
+  /** 关掉确认层后回到哪一层：仓库主页还是仓库详情 */
+  const [zipReturn, setZipReturn] = useState<SheetName>('none')
   /** 本次会话里点过星标的仓库：列表上的 ☆ 立刻变 ★，不用等重新拉列表 */
   const [starredSet, setStarredSet] = useState<Set<string>>(new Set())
   /** 关掉下载面板后回到哪一层：更新弹层 / 发行版面板 / 仓库详情 */
@@ -694,6 +699,7 @@ export default function App() {
     multiReturn,
     downloadReturn,
     detailReturn,
+    zipReturn,
     sheetLocked: sheet === 'visibility' && phase === 'running',
   }
 
@@ -856,6 +862,8 @@ export default function App() {
     if (from === 'logs' && to !== 'logs') setLogsRun(null)
     if (from === 'thread' && to !== 'thread') setThread(null)
     if (from === 'multi' && to !== 'multi') setMultiKind(null)
+    // 确认层退出（含返回键）就清掉目标，免得下次打开面板还挂着旧仓库
+    if (from === 'zipConfirm') setZipTarget(null)
     setSheet(to)
   }, [])
 
@@ -2388,6 +2396,29 @@ export default function App() {
   }, [])
 
   /**
+   * 从仓库页 / 仓库详情点「源码 ZIP」时先问一句。
+   *
+   * 为什么不把确认做在 RepoPage 自己身上：源码 ZIP 有两个入口（仓库页的
+   * chip、仓库详情的操作面板），分别改两处迟早会漏一个；而且确认层要接
+   * 返回键，只有挂在 App 的 sheet 状态机上才退得对。
+   *
+   * 安装包与发行版附件不走这里 —— 它们本来就要先点进列表、再点具体文件，
+   * 误点的机会小得多，再加一层只会让更新流程变啰嗦。
+   */
+  const requestDownload = useCallback(
+    (target: DownloadTarget, from: SheetName) => {
+      if (target.kind !== 'archive') {
+        openDownload(target, from)
+        return
+      }
+      setZipTarget(target)
+      setZipReturn(from)
+      setSheet('zipConfirm')
+    },
+    [openDownload],
+  )
+
+  /**
    * 打开下载记录。
    *
    * 每次打开都重读 localStorage —— 记录是在下载面板里写的，那边写完
@@ -3520,7 +3551,7 @@ export default function App() {
           onOpenSettings={() => pushTo({ kind: 'admin', owner: route.owner, repo: route.repo })}
           onOpenOwner={() => pushTo({ kind: 'user', login: route.owner })}
           onDownloadArchive={(ref) =>
-            openDownload(
+            requestDownload(
               archiveTarget({ mirror, owner: route.owner, repo: route.repo, ref }),
               'none',
             )
@@ -4103,7 +4134,7 @@ export default function App() {
           }}
           onOpenParent={(fullName) => void openRepoByName(fullName)}
           onDownloadArchive={() =>
-            openDownload(
+            requestDownload(
               archiveTarget({
                 mirror,
                 owner: detailRepo.owner || detailRepo.full_name.split('/')[0],
@@ -4321,6 +4352,22 @@ export default function App() {
             )
           }}
           onClose={() => closeSheetTo('none')}
+        />
+      )}
+
+      {sheet === 'zipConfirm' && zipTarget && (
+        <ZipConfirmSheet
+          target={zipTarget}
+          onCancel={() => {
+            setZipTarget(null)
+            closeSheetTo(zipReturn)
+          }}
+          onConfirm={() => {
+            const t = zipTarget
+            setZipTarget(null)
+            // 直接换成下载面板：两者都是 sheet 的一层，不需要先退到 none
+            openDownload(t, zipReturn)
+          }}
         />
       )}
 

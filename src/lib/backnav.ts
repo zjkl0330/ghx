@@ -34,6 +34,13 @@ export type SheetName =
   | 'multi'
   /** 统一下载面板（更新包 / 发行版附件 / 源码 ZIP） */
   | 'download'
+  /**
+   * 源码 ZIP 的二级确认。
+   *
+   * 它和下载面板是两层：仓库页那排 chip 只有 20 多像素高，误点一下就会
+   * 触发一轮测速（每条线路 256 KB），先问一句比事后解释便宜。
+   */
+  | 'zipConfirm'
   /** 下载记录（设置 → 本机数据） */
   | 'dlHistory'
   /** APK 商店（热门页入口的全屏清单） */
@@ -76,6 +83,8 @@ export interface BackState {
   multiReturn?: SheetName
   /** 下载面板从哪进来的：更新弹层、发行版面板还是仓库详情 */
   downloadReturn?: SheetName
+  /** 源码 ZIP 确认层从哪进来的：仓库主页还是仓库详情弹层 */
+  zipReturn?: SheetName
   /**
    * 仓库详情弹层从哪进来的：列表/搜索/个人页直接进来是 none；
    * 从 APK 商店或复刻列表钻进来时，返回要回到那一层。
@@ -101,6 +110,7 @@ export function sheetBackTarget(
   multiReturn: SheetName = 'detail',
   downloadReturn: SheetName = 'none',
   detailReturn: SheetName = 'none',
+  zipReturn: SheetName = 'none',
 ): SheetName {
   switch (sheet) {
     // 加速站是从更新弹层点进来的，退回去继续看更新说明，而不是整屏收起
@@ -122,6 +132,9 @@ export function sheetBackTarget(
     // 下载面板三个入口：更新弹层、发行版面板、仓库详情
     case 'download':
       return downloadReturn
+    // 确认层可能盖在仓库主页上，也可能盖在仓库详情弹层上
+    case 'zipConfirm':
+      return zipReturn
     case 'run':
       return hasWorkflow ? 'workflow' : 'none'
     case 'logs':
@@ -157,6 +170,7 @@ export function resolveBack(state: BackState): BackAction {
         state.multiReturn,
         state.downloadReturn,
         state.detailReturn,
+        state.zipReturn,
       ),
     }
   }

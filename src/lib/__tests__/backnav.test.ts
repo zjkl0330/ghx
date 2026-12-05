@@ -65,6 +65,19 @@ describe('sheetBackTarget', () => {
     })
   })
 
+  it('源码 ZIP 确认层退回它盖住的那一层', () => {
+    // 仓库主页的 chip：没有上一层弹层，直接收起
+    expect(sheetBackTarget('zipConfirm', false)).toBe('none')
+    // 仓库详情里点「下载源码 ZIP」：退回去继续看详情
+    expect(sheetBackTarget('zipConfirm', false, 'none', 'detail', 'detail', 'none', 'none', 'detail')).toBe(
+      'detail',
+    )
+    expect(resolveBack(state({ sheet: 'zipConfirm', zipReturn: 'detail' }))).toEqual({
+      kind: 'sheet',
+      to: 'detail',
+    })
+  })
+
   it('APK 商店是从热门页拉起的全屏清单，返回直接收起', () => {
     expect(sheetBackTarget('apkstore', false)).toBe('none')
     expect(resolveBack(state({ sheet: 'apkstore', tab: 'hot' }))).toEqual({ kind: 'sheet', to: 'none' })
