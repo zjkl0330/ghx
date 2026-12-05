@@ -70,7 +70,7 @@ def main():
         )
         for l in ('打开个人页', '通知', '刷新', '新建仓库', '批量选择'):
             need('仓库页', l, l in labels, str(labels))
-        need('仓库页', '搜索仓库名或描述', pg.locator('input[placeholder="搜索仓库名或描述"]').count() > 0)
+        need('仓库页', '搜索仓库名或描述', pg.locator('input[placeholder^="搜索仓库"]').count() > 0)
         seg = texts(pg, '.segrow .seg button')
         need('仓库页', '公开/私有筛选', any('公开' in s for s in seg), str(seg))
         need('仓库页', '排序入口', pg.locator('button[aria-label="排列方式"]').count() > 0, str(seg))

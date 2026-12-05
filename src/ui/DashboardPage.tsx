@@ -22,6 +22,7 @@ import {
   type GhEvent,
   type LangSlice,
   type RepoRank,
+  type TopicRepo,
 } from '../lib/stats'
 import type { Repo } from '../lib/types'
 import { PageState } from './PageHeader'
@@ -121,6 +122,8 @@ export function DashboardPage(p: {
    */
   const [selDay, setSelDay] = useState<string | null>(null)
   const [starAll, setStarAll] = useState(false)
+  /** 「有话题」那一格点开后，把仓库列表摊在格子下面 */
+  const [topicOpen, setTopicOpen] = useState(false)
   /** 明细容器：点格子后把它带进视口，省得「点了但什么也没看见」 */
   const dayRef = useRef<HTMLDivElement | null>(null)
   /** 这一屏是否已经有内容（快照或网络）。有的话刷新时不再显示骨架 */
@@ -507,15 +510,41 @@ export function DashboardPage(p: {
                     <b>{dash.counts.archived}</b>
                     <span>已归档{dash.counts.archived > 0 && p.onOpenArchived ? ' ›' : ''}</span>
                   </div>
-                  <div>
+                  <button
+                    className={`dash-fact${topicOpen ? ' on' : ''}`}
+                    onClick={() => setTopicOpen((v) => !v)}
+                    aria-expanded={topicOpen}
+                    disabled={dash.counts.withTopics === 0}
+                  >
                     <b>{dash.counts.withTopics}</b>
-                    <span>有话题</span>
-                  </div>
+                    <span>有话题{dash.counts.withTopics > 0 ? (topicOpen ? ' ▾' : ' ›') : ''}</span>
+                  </button>
                   <div>
                     <b>{dash.stale}</b>
                     <span>90 天没动</span>
                   </div>
                 </div>
+                {topicOpen && (
+                  <div className="dash-topics">
+                    {dash.topicRepos.length === 0 ? (
+                      <div className="hint" style={{ margin: 0 }}>
+                        没有仓库标了话题。仓库页右上角进设置，可以给仓库补上。
+                      </div>
+                    ) : (
+                      <>
+                        {dash.topicRepos.map((r) => (
+                          <TopicRow key={r.fullName} repo={r} onOpen={() => p.onOpenRepo(r.fullName)} />
+                        ))}
+                        <div className="hint" style={{ margin: '8px 0 0' }}>
+                          共 {dash.topicRepos.length} 个，按最近推送排序。
+                          {data.reposTruncated
+                            ? ` 仓库只统计了前 ${REPO_PAGE * REPO_MAX_PAGES} 个，更下面的没算进来。`
+                            : ''}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -919,8 +948,33 @@ function LangRow({ slice }: { slice: LangSlice }) {
   )
 }
 
-function RankRow(p: {
-  rank: number
+/**
+ * 「有话题」点开后的一行。
+ *
+ * 只露前三个话题：`mtk-secureboot-case-study` 有十个，全铺开一行能占三行，
+ * 把下面的仓库挤走。剩下的给个 +N，想看全的点进仓库，话题就在标题下面。
+ */
+function TopicRow(p: { repo: TopicRepo; onOpen: () => void }) {
+  const MAX = 3
+  const shown = p.repo.topics.slice(0, MAX)
+  const rest = p.repo.topics.length - shown.length
+  return (
+    <button className="dash-topic" onClick={p.onOpen}>
+      <span className="dash-topic-main">
+        <b className="ellipsis">{p.repo.fullName}</b>
+        <span className="dash-topic-tags">
+          {shown.map((t) => (
+            <em key={t}>#{t}</em>
+          ))}
+          {rest > 0 && <em className="more">+{rest}</em>}
+        </span>
+      </span>
+      <Icon name="chevron" size={13} className="dash-topic-chev" />
+    </button>
+  )
+}
+
+function RankRow(p: {  rank: number
   repo: RepoRank
   max: number
   unit: string

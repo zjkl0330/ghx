@@ -216,12 +216,12 @@ def main():
         pg.screenshot(path=f'{OUT}/archived-093-list.png')
 
         # ── 3. 归档档里搜索还能用 ──
-        pg.fill('input[placeholder="搜索仓库名或描述"]', 'legacy')
+        pg.fill('input[placeholder^="搜索仓库"]', 'legacy')
         pg.wait_for_timeout(400)
         s = pg.evaluate(MEASURE)
         assert len(s['rows']) == 1, f'归档档搜索应剩 1 行，实际 {len(s["rows"])}'
         assert 'legacy-api' in s['rows'][0]['name'], f'搜错了：{s["rows"][0]["name"]}'
-        pg.fill('input[placeholder="搜索仓库名或描述"]', '')
+        pg.fill('input[placeholder^="搜索仓库"]', '')
         pg.wait_for_timeout(300)
         print('[4] 归档档内搜索正常')
 

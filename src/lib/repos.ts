@@ -171,6 +171,9 @@ export function filterRepos(repos: Repo[], filter: RepoFilter = {}): Repo[] {
     if (filter.visibility === 'public' && r.private) return false
     if (filter.visibility === 'private' && !r.private) return false
     if (!q) return true
+    // 话题也参与搜索：看板里看到「有两个仓库有话题」，回来搜话题名却搜不到，
+    // 等于这条线索只指了一半的路
+    if ((r.topics ?? []).some((t) => t.toLowerCase().includes(q))) return true
     return (
       r.name.toLowerCase().includes(q) ||
       r.full_name.toLowerCase().includes(q) ||

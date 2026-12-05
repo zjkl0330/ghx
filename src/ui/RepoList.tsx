@@ -177,7 +177,7 @@ export function RepoList(p: Props) {
               value={p.query}
               onChange={(e) => p.onQuery(e.target.value)}
               onBlur={ws.foldIfEmpty}
-              placeholder="搜索仓库名或描述"
+              placeholder="搜索仓库名、描述或话题"
               autoCapitalize="off"
               spellCheck={false}
             />

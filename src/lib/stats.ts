@@ -87,6 +87,14 @@ export interface RepoRank {
   pushedAt: string
 }
 
+/** 「有话题」那一格点开后的列表项。话题本身要带上 —— 光看仓库名还是想不起为什么标了它 */
+export interface TopicRepo {
+  fullName: string
+  name: string
+  topics: string[]
+  pushedAt: string
+}
+
 export interface DashboardData {
   counts: RepoCounts
   /** Top N 语言；剩下的合并成「其它」放最后 */
@@ -97,6 +105,8 @@ export interface DashboardData {
   topStars: RepoRank[]
   topForks: RepoRank[]
   recent: RepoRank[]
+  /** 带 topics 的仓库，按最近推送排序。看板上「有话题」那一格点开就看它 */
+  topicRepos: TopicRepo[]
   /** 连续有活动的天数（含今天，今天没活动时从昨天往回数） */
   streak: number
   /** 超过 N 天没推送的仓库数 */
@@ -548,6 +558,25 @@ export function topRepos(repos: Repo[], key: 'stars' | 'forks', limit = 5): Repo
     .map(toRank)
 }
 
+/**
+ * 带话题的仓库列表。
+ *
+ * 看板上原本只有一个「有话题 2」的数字 —— 知道有两个却翻不出来是哪两个，
+ * 比不知道更难受。这里把仓库连同话题一起给出来，按最近推送排序：
+ * 刚收拾过的排在前面，找起来更符合直觉。
+ */
+export function reposWithTopics(repos: Repo[]): TopicRepo[] {
+  return repos
+    .filter((r) => (r.topics ?? []).length > 0)
+    .sort((a, b) => (b.pushed_at || '').localeCompare(a.pushed_at || ''))
+    .map((r) => ({
+      fullName: r.full_name,
+      name: r.name,
+      topics: r.topics ?? [],
+      pushedAt: r.pushed_at,
+    }))
+}
+
 export function recentRepos(repos: Repo[], limit = 5): RepoRank[] {
   return [...repos]
     .filter((r) => !!r.pushed_at)
@@ -613,6 +642,7 @@ export function buildDashboard(
     topStars: topRepos(repos, 'stars', 5),
     topForks: topRepos(repos, 'forks', 5),
     recent: recentRepos(repos, 5),
+    topicRepos: reposWithTopics(repos),
     streak: streakDays(daily),
     stale: staleRepos(repos, opts.staleDays ?? 90, now),
     coveredDays,

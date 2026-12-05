@@ -60,6 +60,16 @@ describe('filterRepos', () => {
     expect(filterRepos(repos, { query: '示例', includeArchived: true })).toHaveLength(3)
   })
 
+  it('话题也参与搜索 —— 看板说有话题，回列表得搜得到', () => {
+    const withTopics = [
+      repo({ name: 'case-study', full_name: 'zjkl/case-study', topics: ['mtk', 'secure-boot'] }),
+      repo({ name: 'plain', full_name: 'zjkl/plain' }),
+    ]
+    expect(filterRepos(withTopics, { query: 'secure' }).map((r) => r.name)).toEqual(['case-study'])
+    expect(filterRepos(withTopics, { query: 'MTK' }).map((r) => r.name)).toEqual(['case-study'])
+    expect(filterRepos(withTopics, { query: 'nope' })).toHaveLength(0)
+  })
+
   /*
    * 归档档。
    *

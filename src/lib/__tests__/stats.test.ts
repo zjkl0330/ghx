@@ -15,6 +15,7 @@ import {
   median,
   mergeEvents,
   recentRepos,
+  reposWithTopics,
   staleRepos,
   streakDays,
   todayKey,
@@ -328,6 +329,24 @@ describe('median', () => {
   })
 })
 
+describe('reposWithTopics', () => {
+  it('只收有话题的仓库，并按最近推送排序', () => {
+    const list = reposWithTopics([
+      repo({ name: 'old', topics: ['legacy'], pushed_at: '2026-01-01T00:00:00Z' }),
+      repo({ name: 'plain', topics: [] }),
+      repo({ name: 'fresh', topics: ['android', 'security'], pushed_at: '2026-11-13T00:00:00Z' }),
+    ])
+    expect(list.map((r) => r.name)).toEqual(['fresh', 'old'])
+    expect(list[0].topics).toEqual(['android', 'security'])
+  })
+
+  it('缺 topics 字段和空数组都不算 —— 看板的 2 与列表的条数必须对得上', () => {
+    const list = reposWithTopics([repo({ name: 'a' }), repo({ name: 'b', topics: [] })])
+    expect(list).toEqual([])
+    expect(countRepos([repo({ name: 'a' }), repo({ name: 'b', topics: [] })]).withTopics).toBe(0)
+  })
+})
+
 describe('buildDashboard', () => {
   it('把仓库与事件拼成一份完整看板数据', () => {
     const d = buildDashboard(
@@ -352,6 +371,21 @@ describe('buildDashboard', () => {
     expect(d.langs[0]).toMatchObject({ language: 'TS', count: 2 })
     expect(d.topStars[0].name).toBe('a')
     expect(d.recent[0].name).toBe('a')
+    expect(d.topicRepos).toEqual([])
+  })
+
+  it('看完板的「有话题 N」能落到具体仓库上', () => {
+    const d = buildDashboard(
+      [
+        repo({ name: 'a', topics: ['android', 'mtk'], pushed_at: '2026-11-13T00:00:00Z' }),
+        repo({ name: 'b' }),
+        repo({ name: 'c', topics: ['abb'], pushed_at: '2026-11-12T00:00:00Z' }),
+      ],
+      [],
+      { now: NOW, offsetMinutes: CST },
+    )
+    expect(d.counts.withTopics).toBe(2)
+    expect(d.topicRepos.map((r) => r.fullName)).toEqual(['zjkl0330/a', 'zjkl0330/c'])
   })
 
   it('没有任何数据时不出现 NaN / Infinity', () => {
