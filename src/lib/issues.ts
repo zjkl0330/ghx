@@ -373,3 +373,104 @@ export async function setLocked(
     body: JSON.stringify(reason ? { lock_reason: reason } : {}),
   })
 }
+
+/**
+ * 标签的增、改、删。
+ *
+ * 三个必须处理的点：
+ * 1. 颜色只认 6 位 hex。传 `#d73a4a` 或 `d73a4a` 都收，但 3 位简写会 422 ——
+ *    界面统一 normalize 成不带 `#` 的小写六位再发。
+ * 2. 改名走 PATCH 的 `new_name`，GitHub 会同步到所有 issue；这不是「新建一个再删旧的」，
+ *    旧名字改完就不存在了，界面必须说明。
+ * 3. 删除会把标签从所有 issue 上摘掉且不可撤销，所以调用方要二次确认。
+ */
+export interface LabelInput {
+  name: string
+  color: string
+  description?: string | null
+}
+
+export async function createLabel(
+  client: ApiClient,
+  owner: string,
+  repo: string,
+  input: LabelInput,
+) {
+  const desc = input.description?.trim()
+  const { data } = await client.request<IssueLabel>(`/repos/${enc(owner)}/${enc(repo)}/labels`, {
+    method: 'POST',
+    body: JSON.stringify({
+      name: input.name.trim(),
+      color: input.color,
+      ...(desc ? { description: desc } : {}),
+    }),
+  })
+  return data
+}
+
+/**
+ * 改标签。`patch.name` 是**新名字**，对应 API 的 `new_name`。
+ *
+ * `description` 传空串是「清空描述」，传 undefined 是不动 —— 两者必须能分开，
+ * 否则用户无法把已有描述删掉。
+ */
+export async function updateLabel(
+  client: ApiClient,
+  owner: string,
+  repo: string,
+  name: string,
+  patch: { name?: string; color?: string; description?: string | null },
+) {
+  const body: Record<string, unknown> = {}
+  if (patch.name !== undefined && patch.name.trim()) body.new_name = patch.name.trim()
+  if (patch.color !== undefined) body.color = patch.color
+  if (patch.description !== undefined) body.description = patch.description ?? ''
+
+  const { data } = await client.request<IssueLabel>(
+    `/repos/${enc(owner)}/${enc(repo)}/labels/${enc(name)}`,
+    { method: 'PATCH', body: JSON.stringify(body) },
+  )
+  return data
+}
+
+export async function deleteLabel(client: ApiClient, owner: string, repo: string, name: string) {
+  await client.request<null>(`/repos/${enc(owner)}/${enc(repo)}/labels/${enc(name)}`, {
+    method: 'DELETE',
+  })
+}
+
+/**
+ * 颜色归一化：去 `#`、转小写、3 位简写展开成 6 位。
+ * 不合格返回 null，交给界面提示，而不是发出去等 422。
+ */
+export function normalizeColor(raw: string): string | null {
+  const s = (raw ?? '').trim().replace(/^#/, '').toLowerCase()
+  if (/^[0-9a-f]{3}$/.test(s)) {
+    return s
+      .split('')
+      .map((c) => c + c)
+      .join('')
+  }
+  return /^[0-9a-f]{6}$/.test(s) ? s : null
+}
+
+/**
+ * 标签接口的错误文案。
+ *
+ * 422 有两种完全不同的原因：重名（already_exists）和颜色格式不对。
+ * 统一说「参数错误」等于让用户猜哪一项错了。
+ */
+export function labelError(status: number, body?: unknown): string {
+  const b = (body ?? {}) as { message?: string; errors?: { code?: string; message?: string }[] }
+  const msg = b.message ?? ''
+  if (status === 422) {
+    if (b.errors?.some((e) => e.code === 'already_exists')) return '已有同名标签，换个名字'
+    if (/color/i.test(msg) || b.errors?.some((e) => /color/i.test(e.message ?? ''))) {
+      return '颜色要 6 位十六进制，例如 d73a4a'
+    }
+    return msg || 'GitHub 拒绝了这次修改，检查名称与颜色'
+  }
+  if (status === 403) return '没有推送权限，改标签需要 write 权限'
+  if (status === 404) return '标签不存在，可能已被别人删掉'
+  return msg || `操作失败（${status}）`
+}

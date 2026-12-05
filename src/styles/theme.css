@@ -4461,6 +4461,99 @@ h1.title {
   padding: 0 2px;
 }
 
+/* ---- 标签管理 ---- */
+
+.lblist {
+  margin-top: 10px;
+  max-height: 46vh;
+  overflow-y: auto;
+}
+
+.lbrow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 2px;
+  border-top: 1px solid var(--line);
+}
+
+.lbrow:first-child {
+  border-top: 0;
+}
+
+.lbdot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+.lbinfo {
+  flex: 1;
+  min-width: 0;
+}
+
+.lbname {
+  font-size: 12.5px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.lbdesc {
+  font-size: 11px;
+  color: var(--text-dim);
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.lbconfirm {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+/* 行内按钮比页面上的小一号，否则一行只剩两个按钮的位置 */
+.lbconfirm .btn {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+
+.lbdraft {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  padding: 10px;
+  margin-bottom: 10px;
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 2px solid transparent;
+}
+
+.swatch.on {
+  border-color: var(--text);
+  box-shadow: 0 0 0 2px var(--surface-2);
+}
+
+.swatch-hex {
+  width: 92px;
+  height: 30px;
+  font-size: 11.5px;
+}
+
 /* ---- diff ---- */
 
 .diff {
@@ -9036,4 +9129,24 @@ html[data-form^='watch'] .rx-e {
 html[data-form^='watch'] .reactions,
 html[data-form^='watch'] .rx-panel {
   gap: 4px;
+}
+
+/* 标签管理：表盘上一屏塞不下几行，行距与色块各自收一档 */
+html[data-form^='watch'] .lbrow {
+  padding: 6px 0;
+  gap: 7px;
+}
+
+html[data-form^='watch'] .lblist {
+  max-height: 38vh;
+}
+
+html[data-form^='watch'] .swatch {
+  width: 20px;
+  height: 20px;
+}
+
+html[data-form^='watch'] .lbconfirm .btn {
+  height: 24px;
+  font-size: 10px;
 }

@@ -34,6 +34,7 @@ import { PageHeader, PageState } from './PageHeader'
 import { TimelineList } from './TimelineList'
 import { MarkdownView } from './MarkdownView'
 import { ReactionBar } from './ReactionBar'
+import { LabelSheet } from './LabelSheet'
 import { TransHead } from './TransHead'
 import { useDocTranslation } from './useDocTranslation'
 import { Icon } from './icons'
@@ -99,6 +100,8 @@ export function IssuePage(p: {
   const [pickingMilestone, setPickingMilestone] = useState(false)
   /** 关 Issue 前先问一句「为什么关」：GitHub 会把 completed / not_planned 分开统计 */
   const [pickingClose, setPickingClose] = useState(false)
+  /** 标签管理弹层：增删改之后要重拉列表，选择器里才看得到新标签 */
+  const [managingLabels, setManagingLabels] = useState(false)
 
   /**
    * 正文与评论各走一套翻译：正文换了要立刻重翻，评论是后到的，
@@ -259,6 +262,16 @@ export function IssuePage(p: {
       setLabels(await listLabels(p.client, p.owner, p.repo))
     } catch (err) {
       p.onToast((err as Error).message)
+    }
+  }
+
+  /** 标签被增删改之后，选择器立刻重拉一份；失败就让它下次自己再试 */
+  async function refreshLabels() {
+    if (!p.client) return
+    try {
+      setLabels(await listLabels(p.client, p.owner, p.repo, true))
+    } catch {
+      setLabels(null)
     }
   }
 
@@ -602,6 +615,14 @@ export function IssuePage(p: {
                     )
                   })}
                 </div>
+                <button
+                  className="btn ghost block"
+                  style={{ marginTop: 8 }}
+                  onClick={() => setManagingLabels(true)}
+                >
+                  <Icon name="edit" size={14} />
+                  管理标签
+                </button>
               </div>
             )}
 
@@ -691,6 +712,17 @@ export function IssuePage(p: {
           </>
         )}
       </div>
+
+      {managingLabels && (
+        <LabelSheet
+          client={p.client}
+          owner={p.owner}
+          repo={p.repo}
+          onClose={() => setManagingLabels(false)}
+          onToast={p.onToast}
+          onChanged={() => void refreshLabels()}
+        />
+      )}
     </>
   )
 }
