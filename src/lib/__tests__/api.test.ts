@@ -1,3 +1,4 @@
+import { createServer } from 'node:http'
 import { describe, expect, it, vi } from 'vitest'
 import { GitHubClient, GitHubError, NetworkError, RateLimitError, describeError, isNetworkError } from '../api'
 
@@ -610,6 +611,33 @@ describe('请求超时', () => {
     expect(err).toBeInstanceOf(NetworkError)
     // 两次尝试 × 40ms，加减一点调度余量
     expect(Date.now() - t0).toBeLessThan(500)
+  })
+
+  it('响应头到了、body 不再来，也按超时收口（不只兜住建连阶段）', async () => {
+    // fetch 在响应头到达时 resolve，res.text() 才搬数据。这里让服务端发完头就停手，
+    // 复现「代理半死 / 中间设备劫持」：不修就是永远停在骨架屏。
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.write('{"login":')
+      // 故意不 end
+    })
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
+    const port = (server.address() as { port: number }).port
+    const client = new GitHubClient({
+      token: 't',
+      baseUrl: `http://127.0.0.1:${port}`,
+      timeoutMs: 60,
+      retryDelayMs: 0,
+    })
+    const t0 = Date.now()
+    const err = await client.whoami().then(
+      () => null,
+      (e: unknown) => e,
+    )
+    expect(err).toBeInstanceOf(NetworkError)
+    expect(Date.now() - t0).toBeLessThan(1_000)
+    server.closeAllConnections()
+    server.close()
   })
 
   it('超时后重试一次，第二次仍挂死才报错', async () => {

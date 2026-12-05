@@ -252,23 +252,83 @@ export class GitHubClient {
 
     const ctrl = new AbortController()
     let timedOut = false
-    const timer = setTimeout(() => {
-      timedOut = true
-      ctrl.abort()
-    }, this.timeoutMs)
     const onOuterAbort = () => ctrl.abort()
     outer?.addEventListener('abort', onOuterAbort)
-    try {
-      return await this.fetchImpl(url, { ...init, signal: ctrl.signal })
-    } catch (err) {
-      // 超时被我们自己掐断：转成 NetworkError，上层才会按网络故障重试 / 给可操作文案。
-      // 其余 AbortError 保持原语义 —— 那是调用方主动取消，原样抛出（既有单测锁着）。
-      if (timedOut) throw new NetworkError(offlineNow(), err)
-      throw err
-    } finally {
+
+    const timer = setTimeout(() => {
+      timedOut = true
+      // 到点就把监听摘掉：调用方之后再 abort 也不会重复触发
+      outer?.removeEventListener('abort', onOuterAbort)
+      ctrl.abort()
+    }, this.timeoutMs)
+
+    const cleanup = () => {
       clearTimeout(timer)
       outer?.removeEventListener('abort', onOuterAbort)
     }
+    // 超时是自己掐的 → NetworkError；调用方取消 → 原样抛 AbortError（既有单测锁着）
+    const asNetwork = (err: unknown) => (timedOut ? new NetworkError(offlineNow(), err) : err)
+
+    let res: Response
+    try {
+      res = await this.fetchImpl(url, { ...init, signal: ctrl.signal })
+    } catch (err) {
+      cleanup()
+      throw asNetwork(err)
+    }
+    return this.watchBody(res, cleanup, asNetwork)
+  }
+
+  /**
+   * 把超时的生命线从「响应头回来」延长到「body 读完」。
+   *
+   * fetch 在响应头到达时就 resolve 了，`res.text()` 才开始搬数据。代理半死、
+   * 中间设备劫持后只回头不回包时，`res.text()` 会永远 pending —— 曾经的实现把
+   * clearTimeout 放在 fetchOnce 的 finally 里，头一到就清掉，等于只兜住了前半程。
+   *
+   * 这里用一条直通的 TransformStream 套住 body：流读完（flush）才清计时器，
+   * 读取失败则由 guard 的 finally 兜底。到点掐断时上游以 AbortError 结束，
+   * 读它的调用方拿到 NetworkError。
+   */
+  private watchBody(res: Response, cleanup: () => void, asNetwork: (err: unknown) => unknown): Response {
+    // 204 / 304 没有 body，不必包一层
+    if (!res.body) {
+      cleanup()
+      return res
+    }
+    let settled = false
+    const done = () => {
+      if (settled) return
+      settled = true
+      cleanup()
+    }
+    const body = res.body.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        // 正常读完：上游 end → flush，这时才摘计时器
+        flush: done,
+      }),
+    )
+    // 重造一个 Response 只为换掉 body；status / headers（限流、ETag、Link）原样保留
+    const out = new Response(body, {
+      status: res.status,
+      statusText: res.statusText,
+      headers: res.headers,
+    })
+    // 读失败一律过一遍 asNetwork：超时转 NetworkError，主动取消保持 AbortError
+    const guard = (fn: () => Promise<unknown>) => async () => {
+      try {
+        return await fn()
+      } catch (err) {
+        throw asNetwork(err)
+      } finally {
+        done()
+      }
+    }
+    out.text = guard(out.text.bind(out)) as typeof out.text
+    out.json = guard(out.json.bind(out)) as typeof out.json
+    out.blob = guard(out.blob.bind(out)) as typeof out.blob
+    out.arrayBuffer = guard(out.arrayBuffer.bind(out)) as typeof out.arrayBuffer
+    return out
   }
 
   /** 手动清缓存。刷新按钮与下拉刷新用得到 */
