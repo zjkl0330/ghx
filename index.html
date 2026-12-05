@@ -38,18 +38,25 @@
     -->
     <style>
       /*
-       * 三个元素各自绝对定位，图标圆心严格压在视口中心。
+       * 手机停在「图标圆心 = 视口中心」：Android 12 的 splash 只有图标、
+       * 画在正中，这一层如果整组居中，图标会被下面的字和条顶高 28.5px，
+       * 系统 splash 淡出时一眼就能看见图标往上跳一下。
        *
-       * 之前是 flex + justify-content: center 把「图标 + 字标 + 进度条」当一整组
-       * 居中，结果图标中心被整组的下半部分顶高了 28.5px —— 系统启动屏那枚图标
-       * 在正中，切到这一层就往上跳一下，看起来像错位。
+       * 手表反过来：227px 的表盘上，图标居中会把字标和进度条一起推到
+       * 下缘（条距底只剩 30px），三样东西挤在圆的下半部 —— 看起来就是
+       * 「都不在中心」。所以手表单独改成整组居中。
        *
-       * 尺寸用变量收在一处：媒体查询只改变量，三个元素的相对位置自己算，
-       * 不会再出现「改了图标大小、字标位置没跟着动」。
+       * 字标与进度条放进同一个 .boot-tail，条用 margin 跟在字后面，
+       * 不再用「行高常量 + 绝对定位」去预测文字高度。系统调大字体时
+       * （WebView textZoom）字号会变而 px 常量不变，旧写法会让字长高、
+       * 压到条上 —— 那就是「字和条错位」的来源。
+       *
+       * 图标用负 margin 居中而不是 translate：boot-in 动画的 transform
+       * 要留给 scale，两者混在一起会互相覆盖。
        */
       #boot {
         --boot-mark: 184px;
-        --boot-word-lh: 17px;
+        --boot-word-size: 17px;
         --boot-gap-word: 18px;
         --boot-gap-bar: 20px;
         --boot-bar-w: 72px;
@@ -76,9 +83,6 @@
        * 内容圆是 192dp。这里 SVG 的 viewBox 正好 192，铺到 184px 时
        * 深色圆盘约 126px，和系统那枚 132dp 的圆盘基本同大 ——
        * 系统 splash 淡出、这层淡入时不会「缩一下」。
-       *
-       * 用负 margin 而不是 translate 居中：下面 boot-in 动画的 transform
-       * 要留给 scale，两者混在一起会互相覆盖。
        */
       .boot-mark {
         position: absolute;
@@ -92,16 +96,19 @@
         animation: boot-in 0.46s cubic-bezier(0.22, 0.9, 0.24, 1) both;
       }
 
-      .boot-word {
+      .boot-tail {
         position: absolute;
         left: 0;
         right: 0;
         top: calc(50% + var(--boot-mark) / 2 + var(--boot-gap-word));
         text-align: center;
-        font: 600 17px/1 -apple-system, 'PingFang SC', system-ui, sans-serif;
+      }
+
+      .boot-word {
+        font: 600 var(--boot-word-size) / 1 -apple-system, 'PingFang SC', system-ui, sans-serif;
         letter-spacing: 0.18em;
-        /* 字距是加在每个字右边，整行会偏左；补一个同样的缩进把它摆正 */
-        text-indent: 0.18em;
+        /* 字距加在每个字右侧（最后一个也加），整行因此偏左半格；补半格摆正 */
+        text-indent: 0.09em;
         color: #e6edf3;
         animation: boot-word 0.46s 0.1s ease both;
       }
@@ -111,14 +118,9 @@
       }
 
       .boot-bar {
-        position: absolute;
-        left: 50%;
-        top: calc(
-          50% + var(--boot-mark) / 2 + var(--boot-gap-word) + var(--boot-word-lh) + var(--boot-gap-bar)
-        );
         width: var(--boot-bar-w);
         height: 2px;
-        margin-left: calc(var(--boot-bar-w) / -2);
+        margin: var(--boot-gap-bar) auto 0;
         border-radius: 2px;
         overflow: hidden;
         background: rgba(125, 133, 144, 0.22);
@@ -135,18 +137,30 @@
       }
 
       /* 手表：227px 的表盘装不下 184px 图标 + 字标 + 进度条，整体缩到一半。
-         只改变量，三个元素的上下位置由上面那几条 calc 自动跟着算。 */
+         同时把「图标居中」换成「整组居中」—— 圆屏上三者挤在下半部时，
+         视觉重心明显下沉，字标和条离屏幕底边只剩 30px。 */
       @media (max-width: 340px) and (max-height: 400px) {
         #boot {
           --boot-mark: 92px;
-          --boot-word-lh: 13px;
+          --boot-word-size: 13px;
           --boot-gap-word: 10px;
           --boot-gap-bar: 12px;
           --boot-bar-w: 54px;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
         }
 
-        .boot-word {
-          font-size: 13px;
+        .boot-mark {
+          position: static;
+          margin: 0;
+        }
+
+        .boot-tail {
+          position: static;
+          width: 100%;
+          margin-top: var(--boot-gap-word);
         }
       }
 
@@ -312,8 +326,10 @@
           />
         </g>
       </svg>
-      <div class="boot-word">ghx</div>
-      <div class="boot-bar"><i></i></div>
+      <div class="boot-tail">
+        <div class="boot-word">ghx</div>
+        <div class="boot-bar"><i></i></div>
+      </div>
     </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
