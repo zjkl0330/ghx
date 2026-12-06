@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { asArray } from '../lib/as-array'
 import { githubUrlAt, releaseDownloadUrl } from '../lib/mirrors'
 import type { GitHubClient } from '../lib/api'
 import { deleteTag } from '../lib/refs'
@@ -189,7 +190,7 @@ export function ReleasesSheet(p: Props) {
       setError(null)
       try {
         const { data } = await p.client.listReleases(p.repo.owner, p.repo.name, 1, 20, fresh)
-        setList(sortReleases(data))
+        setList(sortReleases(asArray<Release>(data)))
       } catch (err) {
         setError((err as Error).message)
       } finally {

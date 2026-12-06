@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { GitHubClient } from '../lib/api'
 import { compactNumber } from '../lib/format'
+import { asArray } from '../lib/as-array'
 import { releaseDate, releaseTitle, sortReleases, totalDownloads } from '../lib/releases'
 import type { Release } from '../lib/types'
 import { PageState } from './PageHeader'
@@ -43,7 +44,7 @@ export function ReleasesPage(p: {
     setError(null)
     try {
       const { data } = await p.client.listReleases(p.owner, p.repo, 1, PAGE)
-      setList(sortReleases(data ?? []))
+      setList(sortReleases(asArray<Release>(data)))
       setPage(1)
     } catch (err) {
       setError((err as Error).message)
@@ -64,7 +65,7 @@ export function ReleasesPage(p: {
       const { data } = await p.client.listReleases(p.owner, p.repo, next, PAGE)
       setList((cur) => {
         const seen = new Set(cur.map((r) => r.id))
-        return sortReleases([...cur, ...(data ?? []).filter((r) => !seen.has(r.id))])
+        return sortReleases([...cur, ...asArray<Release>(data).filter((r) => !seen.has(r.id))])
       })
       setPage(next)
     } catch (err) {

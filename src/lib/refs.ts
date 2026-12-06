@@ -10,6 +10,7 @@
  */
 
 import type { ApiClient } from './api'
+import { asArray } from './as-array'
 
 export interface Branch {
   name: string
@@ -95,7 +96,8 @@ export async function listBranches(
     {},
     { fresh },
   )
-  return data ?? []
+  // 200 但体不是数组（代理限流页 / 镜像回 {}）时当空列表：sortBranches 会展开它
+  return asArray<Branch>(data)
 }
 
 export async function listTags(client: ApiClient, owner: string, repo: string, fresh = false): Promise<Tag[]> {
@@ -104,7 +106,7 @@ export async function listTags(client: ApiClient, owner: string, repo: string, f
     {},
     { fresh },
   )
-  return data ?? []
+  return asArray<Tag>(data)
 }
 
 /** 从某个 ref 建新分支。sha 传分支名或提交 sha 都行，服务端会解析 */
