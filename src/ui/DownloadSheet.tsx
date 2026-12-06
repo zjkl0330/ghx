@@ -37,6 +37,7 @@ import {
   mimeOfName,
   nativeDownloadAvailable,
   saveToPublic,
+  shareApk,
   takePendingDownload,
 } from '../lib/native-download'
 import { appendRecord, makeRecord, recordFromPending } from '../lib/dl-history'
@@ -194,10 +195,12 @@ export function DownloadSheet(p: Props) {
   }, [phase, native, p.target.size])
 
   /**
-   * 应用内只对安装包有意义：其它文件落在 App 私有目录，文件管理器看不到。
-   * 例外是 CI 产物 —— 它必须带令牌才能取，交给浏览器会 401，所以只能应用内。
+   * 哪些目标只能应用内下载：
+   * - CI 产物必须带令牌，交给浏览器是 401；
+   * - 原生壳里的 APK：交给浏览器就变成「点一下跳进发版页」——
+   *   镜像站没有浏览器会话，安装包根本下不下来。这是用户最常撞的那种。
    */
-  const mustInner = p.target.kind === 'artifact'
+  const mustInner = p.target.kind === 'artifact' || (p.target.installable && native)
   const canInner = native && (p.target.installable || mustInner)
   /** 网页端根本没有原生通道，产物又只能走原生 —— 这里必须明说，不能装作能下 */
   const blocked = mustInner && !native
@@ -516,6 +519,19 @@ export function DownloadSheet(p: Props) {
     p.onToast('已清除断点，下次从头下载')
   }
 
+  /** 用别的软件打开：投到公共「下载/ghx」再弹选择器 */
+  async function shareToOther() {
+    if (!savedPath) return
+    setErr(null)
+    try {
+      const r = await shareApk(savedPath)
+      if (r.needPermission) setErr('系统需要你允许「安装未知应用」。已跳到设置页，允许后回来再点一次。')
+      else p.onToast('已投到「下载/ghx」，选一个应用打开')
+    } catch (e) {
+      setErr((e as Error).message)
+    }
+  }
+
   async function cancel() {
     cancelledRef.current = true
     await cancelInnerDownload()
@@ -582,7 +598,7 @@ export function DownloadSheet(p: Props) {
           >
             应用内下载
           </button>
-          <button className={effectiveMode === 'outer' ? 'on' : ''} disabled={busy} onClick={() => p.onMode('outer')}>
+          <button className={effectiveMode === 'outer' ? 'on' : ''} disabled={busy || mustInner} onClick={() => p.onMode('outer')}>
             交给浏览器
           </button>
         </div>
@@ -590,7 +606,9 @@ export function DownloadSheet(p: Props) {
           {blocked
             ? 'CI 产物要在 App 里下载：浏览器没有令牌，也拿不到跳转后的地址。'
             : mustInner
-              ? '这条只能由 App 下载：浏览器没有令牌，取不到产物'
+              ? p.target.kind === 'artifact'
+                ? '这条只能由 App 下载：浏览器没有令牌，取不到产物'
+                : '安装包固定由 App 下载：浏览器打开加速站只会看到仓库页，包拿不到。下完直接调安装器。'
               : modeHint(effectiveMode, native, p.target.installable)}
         </div>
 
@@ -730,10 +748,16 @@ export function DownloadSheet(p: Props) {
           )}
 
           {phase === 'done' && savedPath && p.target.installable ? (
-            <button className="btn primary" onClick={() => void retryInstall()}>
-              <Icon name="package" size={14} />
-              安装
-            </button>
+            <>
+              <button className="btn ghost" onClick={() => void shareToOther()}>
+                <Icon name="share" size={14} />
+                用别的应用
+              </button>
+              <button className="btn primary" onClick={() => void retryInstall()}>
+                <Icon name="package" size={14} />
+                安装
+              </button>
+            </>
           ) : (
             <button
               className="btn primary"
@@ -759,7 +783,6 @@ export function DownloadSheet(p: Props) {
             </button>
           )}
         </div>
-
       </div>
     </div>
   )

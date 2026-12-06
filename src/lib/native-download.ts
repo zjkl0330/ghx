@@ -118,6 +118,7 @@ interface DownloaderBridge {
     reset?: boolean
   }): Promise<NativeDownloadResult>
   install(o: { path: string; autoDelete?: boolean }): Promise<InstallResult>
+  share(o: { path: string }): Promise<InstallResult & { exported?: boolean }>
   cancel(): Promise<void>
   discard(o: { fileName: string }): Promise<void>
   status(): Promise<NativeStatus>
@@ -245,6 +246,21 @@ export async function installApk(path: string, autoDelete = true): Promise<Insta
   if (!nativeDownloadAvailable()) throw new Error('当前环境不支持直接安装')
   try {
     return await Downloader.install({ path, autoDelete })
+  } catch (err) {
+    throw new Error(humanError(err))
+  }
+}
+
+/**
+ * 用别的软件打开安装包：先投到公共「下载/ghx」，再弹系统「用哪个应用打开」。
+ *
+ * 私有目录 FileProvider 只能让本应用调安装器；要让系统「下载」、压缩软件、
+ * 网盘也认，必须有一份在公共下载集合里。
+ */
+export async function shareApk(path: string): Promise<InstallResult & { exported?: boolean }> {
+  if (!nativeDownloadAvailable()) throw new Error('当前环境不支持直接安装')
+  try {
+    return await Downloader.share({ path })
   } catch (err) {
     throw new Error(humanError(err))
   }

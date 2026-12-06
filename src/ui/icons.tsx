@@ -330,6 +330,15 @@ const P: Record<string, ReactNode> = {
   ),
   /* 下箭头：排序用。上箭头复用上面的 up，形状一致，不重复定义键 */
   down: <path d="M12 5v14M6 13l6 6 6-6" />,
+  /* 分享：三个点加连线，与「用别的应用打开」语义对齐 */
+  share: (
+    <>
+      <circle cx="18" cy="5.5" r="2.5" />
+      <circle cx="6" cy="12" r="2.5" />
+      <circle cx="18" cy="18.5" r="2.5" />
+      <path d="M8.2 10.8l7.6-4M8.2 13.2l7.6 4" />
+    </>
+  ),
 }
 
 export type IconName = keyof typeof P

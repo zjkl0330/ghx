@@ -28,6 +28,8 @@ final class ApkInstaller {
         boolean opened;
         /** 缺「安装未知应用」授权，已把用户送到设置页 */
         boolean needPermission;
+        /** 顺手投到了公共「下载/ghx」（能拿给别人 / 别的应用打开） */
+        boolean exported;
         String error;
     }
 
@@ -84,6 +86,52 @@ final class ApkInstaller {
             return r;
         } catch (Exception e) {
             r.error = "无法调起安装器：" + e.getMessage();
+            return r;
+        }
+    }
+
+    /**
+     * 「用别的软件打开」：把包投到公共「下载/ghx」，再发一个 content:// 的
+     * ACTION_VIEW 让用户挑应用（系统安装器、压缩软件、网盘…）。
+     *
+     * 公开目录那份是副本，不是断点续传用的那份 —— 所以清理范围只到私有目录。
+     */
+    static Result share(Activity act, String path) {
+        Result r = new Result();
+        if (act == null) {
+            r.error = "界面已关闭";
+            return r;
+        }
+        if (path == null || path.trim().isEmpty()) {
+            r.error = "缺少文件路径";
+            return r;
+        }
+        File f = new File(path);
+        if (!f.isFile() || f.length() <= 0) {
+            r.error = "安装包不存在或为空";
+            return r;
+        }
+        if (!canInstall(act)) {
+            // 交给别的软件也要用户点「打开」，但系统限制一样存在：先把他送到开关
+            act.startActivity(new Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + act.getPackageName())));
+            r.needPermission = true;
+            return r;
+        }
+        try {
+            String uri = ApkExporter.export(act, f.getParentFile(), f.getName());
+            Intent i = ApkExporter.viewIntent(act, f.getName());
+            if (i == null) throw new IllegalStateException("导出后找不到条目");
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            Intent chooser = Intent.createChooser(i, "用哪个应用打开 " + f.getName());
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            act.startActivity(chooser);
+            r.opened = true;
+            r.exported = uri != null;
+            return r;
+        } catch (Exception e) {
+            r.error = "无法分享：" + e.getMessage();
             return r;
         }
     }

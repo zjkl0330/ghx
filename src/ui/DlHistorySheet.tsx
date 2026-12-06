@@ -18,6 +18,8 @@ export function DlHistorySheet(p: {
   onClose: () => void
   onOpenRepo: (repo: string) => void
   onInstall: (rec: DlRecord) => void
+  /** 投到公共「下载/ghx」再让用户挑应用打开 —— 私有目录那份只有本机能装 */
+  onShare?: (rec: DlRecord) => void
   onClear: () => void
 }) {
   const total = p.records.length
@@ -77,15 +79,29 @@ export function DlHistorySheet(p: {
                     </div>
                   </div>
                   {canInstall ? (
-                    <button
-                      className="dlh-act"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        p.onInstall(r)
-                      }}
-                    >
-                      安装
-                    </button>
+                    <div style={{ display: 'flex', gap: 6, flex: 'none' }}>
+                      {p.onShare && (
+                        <button
+                          className="dlh-act"
+                          aria-label={`用别的应用打开 ${r.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            p.onShare?.(r)
+                          }}
+                        >
+                          其他
+                        </button>
+                      )}
+                      <button
+                        className="dlh-act"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          p.onInstall(r)
+                        }}
+                      >
+                        安装
+                      </button>
+                    </div>
                   ) : r.repo ? (
                     <Icon name="chevron" size={13} className="linkrow-arrow" />
                   ) : null}
@@ -97,6 +113,8 @@ export function DlHistorySheet(p: {
 
         <div className="hint" style={{ marginTop: 12 }}>
           记录只存文件名、大小与仓库，不存下载地址与令牌。点任意一条可以跳回它的仓库。
+          「安装」直接调本机安装器；「其他」先把包投到系统「下载/ghx」，再让你挑应用打开（发给别人、
+          换用别的安装器都走这条）。
         </div>
 
         <div className="btns">

@@ -299,6 +299,28 @@ public class DownloadPlugin extends Plugin {
     }
 
     /**
+     * 用别的软件打开安装包。
+     *
+     * 先把包投到公共「下载/ghx」（MediaStore Downloads），再弹系统「用哪个应用打开」——
+     * 系统安装器、压缩软件、网盘都能选。这是「能不能拿给别人 / 换个安装器装」的答案，
+     * 光靠私有目录里的 FileProvider 做不到。
+     */
+    @PluginMethod
+    public void share(PluginCall call) {
+        String path = call.getString("path");
+        ApkInstaller.Result r = ApkInstaller.share(getActivity(), path == null ? null : path.trim());
+        if (r.error != null) {
+            call.reject(r.error);
+            return;
+        }
+        JSObject ret = new JSObject();
+        ret.put("opened", r.opened);
+        if (r.needPermission) ret.put("needPermission", true);
+        if (r.exported) ret.put("exported", true);
+        call.resolve(ret);
+    }
+
+    /**
      * 申请「安装未知应用」授权后回到 App 时，onResume 会调这里补装；
      * 装完再把私有目录里的包删掉。两条安装入口（面板、通知栏）共用同一份逻辑。
      */
