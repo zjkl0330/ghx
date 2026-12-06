@@ -160,7 +160,18 @@ import {
   type TranslateScope,
   type TranslationStore,
 } from './lib/translate'
-import { APP_VERSION, checkForUpdate, UPDATE_OWNER, UPDATE_REPO, type UpdateCheckResult } from './lib/update'
+import { APP_VERSION, checkForUpdate, openExternal, UPDATE_OWNER, UPDATE_REPO, type UpdateCheckResult } from './lib/update'
+import {
+  NOTICE_ACK_KEY,
+  NOTICE_FETCH_KEY,
+  activeNotices,
+  fetchNotices,
+  parseAck,
+  serializeAck,
+  shouldAck,
+  shouldFetch,
+  type Notice,
+} from './lib/notice'
 import {
   readUpdateMode,
   updateModeEnabled,
@@ -198,6 +209,7 @@ import {
   nativeDownloadAvailable,
   openNotifySettings,
   readNotifyState,
+  shareApk,
   takePendingDownload,
 } from './lib/native-download'
 import { bgDownloadView } from './lib/download'
@@ -292,6 +304,7 @@ import { UpdateSheet, type UpdatePhase } from './ui/UpdateSheet'
 import { DownloadSheet } from './ui/DownloadSheet'
 import { ZipConfirmSheet } from './ui/ZipConfirmSheet'
 import { DlHistorySheet } from './ui/DlHistorySheet'
+import { NoticeSheet } from './ui/NoticeSheet'
 import { ApkStoreSheet } from './ui/ApkStoreSheet'
 import { BatchSheet } from './ui/BatchSheet'
 import { BatchPickSheet } from './ui/BatchPickSheet'
@@ -361,6 +374,8 @@ export default function App() {
   const toastTimer = useRef<number | null>(null)
 
   const [ready, setReady] = useState(false)
+  /** 公告只在首次进入主界面时自动拉一次，之后靠设置页手动刷新 */
+  const noticeBootRef = useRef(false)
   const [bootError, setBootError] = useState<string | null>(null)
   /** 启动是否需要口令：旧口令库或用户主动开启了启动验证 */
   const [needPass, setNeedPass] = useState(false)
@@ -553,6 +568,20 @@ export default function App() {
    */
   const [dlKeepApk, setDlKeepApk] = useState(false)
   /**
+   * 公告。
+   *
+   * 两个变量分工：`notices` 是这次拉到的全部（含已点掉的），`noticeAck` 是点过
+   * 「知道了」的 id。要显示哪几条每次渲染时算 ——
+   * 这样点掉一条不必重新拉网络，翻页也不必维护第二份列表。
+   *
+   * 弹层本身占用 `sheet === 'notice'`，不另起一个布尔值：那样返回键要多一条分支，
+   * 两个状态也迟早不同步。
+   *
+   * 启动时拉一次（10 分钟内不重复拉），失败就当没有公告，不弹任何错误。
+   */
+  const [notices, setNotices] = useState<Notice[]>([])
+  const [noticeAck, setNoticeAck] = useState<string[]>([])
+  /**
    * 通知栏进度能不能看见。null=还没查过。
    * 只在原生壳里有意义：Android 13+ 没给通知权限时，下载照跑但消息栏一片空白，
    * 设置页要能说清楚「为什么看不见」，并给一条去开启的路。
@@ -663,6 +692,78 @@ export default function App() {
     if (toastTimer.current) window.clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => setToast(null), 2600)
   }, [])
+
+  // ── 公告 ────────────────────────────────────────────────────────
+  /**
+   * ack 的实时镜像。
+   *
+   * 启动 effect 刻意不把 noticeAck 放进依赖（否则点一下「知道了」就重拉网络），
+   * 于是它闭包里的 ack 永远是首次渲染那份。需要一个不受依赖影响的读数口。
+   * 在 ackNotice 里同步维护，比另起一个 useEffect(() => ref = v) 少一次渲染。
+   */
+  const noticeAckRef = useRef<string[]>([])
+  /** 同时写 ref 与 state：见上面 noticeAckRef 的说明 */
+  const setNoticeAckBoth = useCallback((next: string[]) => {
+    noticeAckRef.current = next
+    setNoticeAck(next)
+  }, [])
+
+  /** 按当前版本 + ack 算「现在该显示哪几条」。
+   *
+   *
+   * 用 useMemo 而不是在拉取后算一次存起来：点「知道了」会改 noticeAck，
+   * 列表必须跟着缩 —— 存一份就得手动同步两处状态。
+   */
+  const noticeList = useMemo(
+    () => activeNotices(notices, { version: APP_VERSION, acked: noticeAck }),
+    [notices, noticeAck],
+  )
+
+  /**
+   * 拉公告。`silent` 为真时不弹任何提示 —— 启动路径用这个，
+   * 用户没主动要，失败不该多一个 toast。设置页手动点的那次才说话。
+   */
+  const loadNotices = useCallback(
+    async (opts: { silent?: boolean; force?: boolean } = {}) => {
+      const kv = kvRef.current
+      const lastRaw = kv ? await kv.get(NOTICE_FETCH_KEY) : null
+      const lastAt = lastRaw ? Number(lastRaw) : null
+      if (!opts.force && !shouldFetch(lastAt, Date.now())) return
+      const { list, error } = await fetchNotices()
+      if (error) {
+        if (!opts.silent) showToast(`公告没拉到：${error}`)
+        return
+      }
+      setNotices(list)
+      // 只记「拉成功」的时间：失败如果也记时间，断网时会白白冷却 10 分钟
+      if (kvRef.current) void kvRef.current.set(NOTICE_FETCH_KEY, String(Date.now()))
+      // 这里读 ref 而不是闭包里的 noticeAck：本回调不该因为 ack 变化而重建
+      if (!opts.silent) {
+        const show = activeNotices(list, { version: APP_VERSION, acked: noticeAckRef.current })
+        showToast(show.length ? `有 ${show.length} 条公告` : '暂时没有新公告')
+      }
+    },
+    [showToast],
+  )
+
+  /** 点过「知道了」：写盘并关掉这一条。critical 只关不记，下次启动还会出现 */
+  const ackNotice = useCallback(
+    (n: Notice) => {
+      if (!shouldAck(n)) return
+      const prev = noticeAckRef.current
+      if (prev.includes(n.id)) return
+      const next = [...prev, n.id]
+      setNoticeAckBoth(next)
+      if (kvRef.current) void kvRef.current.set(NOTICE_ACK_KEY, serializeAck(next))
+    },
+    [setNoticeAckBoth],
+  )
+
+  /** 打开公告弹层（设置页入口）。本地还没拉过就先拉一次 */
+  const openNotices = useCallback(async () => {
+    if (!notices.length) await loadNotices({ force: true })
+    setSheet('notice')
+  }, [notices.length, loadNotices])
 
   // ── 多账号批量动作：同时 star / 同时复刻 ─────────────────────────
   const [multiKind, setMultiKind] = useState<MultiKind | null>(null)
@@ -1562,6 +1663,19 @@ export default function App() {
         const savedDlKeepApk = await kv.get(DL_KEEP_APK_KEY)
         if (cancelled) return
         setDlKeepApk(parseDlKeepApk(savedDlKeepApk))
+
+        /*
+         * 公告：先读本地「点过知道了」的 id，再去拉。
+         *
+         * 顺序不能反：先有 ack 才能一次性算出「哪些真该弹」，
+         * 否则会把已经点掉的又弹一遍再收回去 —— 一闪而过比不弹更难受。
+         * 拉网络放在主界面出现之后（见下面的 noticeBoot effect），
+         * 这里只读本地。ref 与 state 一起写：启动 effect 读的是 ref。
+         */
+        const savedAck = await kv.get(NOTICE_ACK_KEY)
+        if (cancelled) return
+        noticeAckRef.current = parseAck(savedAck)
+        setNoticeAck(noticeAckRef.current)
 
         // 剪贴板直达：老版本没有这个键，解析成「开」
         const savedClipOpen = await kv.get(CLIP_OPEN_KEY)
@@ -3041,6 +3155,51 @@ export default function App() {
   }, [])
 
   const activeRecord = records.find((r) => r.id === activeId) ?? null
+
+  /**
+   * 首次进入主界面时自动拉一次。
+   *
+   * 放在 ready 之后而不是启动初始化里：初始化那段在口令屏之前跑，
+   * 那会儿弹层会被口令屏盖住，等解锁完公告已经「弹过」了，等于永远看不到。
+   *
+   * **必须已导入账号才弹**。这一条是踩出来的：`unlocked` 只代表保险库解开了，
+   * 空库（第一次装 App）同样是 unlocked，于是公告弹层盖在首屏上，
+   * 而首屏唯一的入口就是左上角头像 —— `.mask` 把点击全吃了，
+   * 用户卡在「既不能导入令牌，也不知道要点哪里」的死局里。
+   * 公告的定位是「提醒已经在用旧版的人」，不是新手引导，所以让位。
+   * 没账号时不弹也不丢：令牌导入后 activeRecord 就位，这个 effect 会再跑一次。
+   */
+  useEffect(() => {
+    if (!ready || !unlocked || !activeRecord || noticeBootRef.current) return
+    noticeBootRef.current = true
+    void (async () => {
+      const kv = kvRef.current
+      const lastRaw = kv ? await kv.get(NOTICE_FETCH_KEY) : null
+      const lastAt = lastRaw ? Number(lastRaw) : null
+      if (!shouldFetch(lastAt, Date.now())) {
+        // 节流期内不拉网络：本地已经有的列表继续用，没拉过就是空，不弹
+        return
+      }
+      const { list, error } = await fetchNotices()
+      if (error) return
+      setNotices(list)
+      if (kvRef.current) void kvRef.current.set(NOTICE_FETCH_KEY, String(Date.now()))
+      /*
+       * ack 用 ref 里的实时值，不用闭包里那份。
+       *
+       * 这个 effect 故意不把 noticeAck 放进依赖（点「知道了」不该触发重拉），
+       * 于是闭包捕获的是启动那一刻的数组。正常路径下启动初始化已经 setNoticeAck 过，
+       * 两者相同；但口令库走「未解锁 → 解锁」时 effect 会二次触发，
+       * 闭包与 state 就未必同步了。读 ref 是最省事且不会错的写法。
+       */
+      const acked = noticeAckRef.current
+      if (activeNotices(list, { version: APP_VERSION, acked }).length) setSheet('notice')
+    })()
+    // noticeAck 故意不进依赖：它在启动那一瞬间取初值即可，
+    // 点「知道了」不该触发重拉
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, unlocked, activeRecord])
+
   /** 按优先级排好的令牌，保险库与账号面板共用同一份顺序 */
   const orderedRecords = useMemo(() => orderRecords(records, tokenOrder), [records, tokenOrder])
 
@@ -3466,6 +3625,8 @@ export default function App() {
           mirrorCheckedAt={probe.at}
           mirrorCustom={mirrorStore.custom.length}
           mirrorChanged={Object.keys(mirrorStore.overrides).length}
+          noticeCount={noticeList.length}
+          onOpenNotices={openNotices}
           dlCount={dlHistory.length}
           onOpenHistory={() => void openDlHistory()}
           onOpenMirrors={() => openMirrors('none')}
@@ -3808,6 +3969,17 @@ export default function App() {
                 setNotifTick((v) => v + 1)
               })
               .catch((err: Error) => showToast(err.message))
+          }}
+        />
+      )}
+
+      {sheet === 'notice' && noticeList.length > 0 && (
+        <NoticeSheet
+          notices={noticeList}
+          onAck={ackNotice}
+          onDismissAll={() => closeSheetTo('none')}
+          onOpenLink={(url) => {
+            void openExternal(url).catch((err: Error) => showToast(err.message))
           }}
         />
       )}
@@ -4440,6 +4612,18 @@ export default function App() {
             clearHistory()
             setDlHistory([])
             showToast('下载记录已清空')
+          }}
+          onShare={(rec) => {
+            if (!rec.path) return
+            void shareApk(rec.path).then(
+              (r) =>
+                showToast(
+                  r.needPermission
+                    ? '请在系统设置里允许「安装未知应用」，再回来点一次'
+                    : '已投到「下载/ghx」，选一个应用打开',
+                ),
+              (e: Error) => showToast(e.message),
+            )
           }}
         />
       )}

@@ -1558,6 +1558,65 @@ html[data-tabbar='ios'] .look-preview .tabbar {
   margin-top: 4px;
 }
 
+/*
+ * ── 公告 ──
+ *
+ * 徽标三档颜色直接用现成的 warnbox 色系：critical 红、warn 琥珀、info 强调色。
+ * 尺寸刻意小（10px / 12px 图标）：它只是一行的「级别标签」，
+ * 做得醒目会抢掉标题本身的注意力。
+ */
+.notice-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 4px 8px;
+  border-radius: 99px;
+  border: 1px solid transparent;
+  margin-bottom: 8px;
+}
+
+.notice-badge.info {
+  color: var(--blue-text);
+  background: var(--blue-soft);
+  border-color: var(--blue-line-soft);
+}
+
+.notice-badge.warn {
+  color: var(--amber);
+  background: var(--amber-bg);
+  border-color: var(--amber-line);
+}
+
+.notice-badge.critical {
+  color: var(--red-text);
+  background: var(--red-bg);
+  border-color: var(--red-line);
+}
+
+/*
+ * 正文限高并独立滚动：公告可能贴一大段迁移说明，
+ * 按内容撑开会把「知道了」按钮顶到屏幕外 —— 那是这个弹层唯一必须可点的东西。
+ */
+.notice-body {
+  margin-top: 10px;
+  max-height: 46vh;
+  overflow-y: auto;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--text-2);
+}
+
+.notice-body > :first-child {
+  margin-top: 0;
+}
+
+.notice-body > :last-child {
+  margin-bottom: 0;
+}
+
 .warnbox {
   display: flex;
   gap: 7px;

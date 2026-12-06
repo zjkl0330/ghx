@@ -1,0 +1,17 @@
+{
+  "_readme": [
+    "App 启动时会拉这个文件（raw.githubusercontent.com，10 分钟内只拉一次）。",
+    "改完 push 到 main 就生效，不用发版。装过旧包的机器下次打开就能看到。",
+    "一个条目 = 一条公告。字段：",
+    "  id          必需，去重键。同一 id 点过「知道了」就永久不再弹；改内容请换新 id。",
+    "  title       必需，标题一句话，控制在 20 字内。",
+    "  body        可选，Markdown 正文。",
+    "  level       可选，info（默认）| warn | critical。critical 点掉后下次启动仍会出现。",
+    "  minVersion  可选，本机版本 >= 它才显示。",
+    "  maxVersion  可选，本机版本 <= 它才显示。想只提醒旧版本就用这个。",
+    "  until       可选，YYYY-MM-DD，过了这天不再显示（当天仍显示）。",
+    "  link        可选，必须是 http(s)，正文下方会多一个「查看详情」按钮。",
+    "把 notices 留成空数组 [] 就等于「当前没有公告」。"
+  ],
+  "notices": []
+}
