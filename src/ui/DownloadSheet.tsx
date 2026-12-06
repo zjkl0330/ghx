@@ -77,6 +77,11 @@ interface Props {
    * 'ask' 弹系统「保存到」面板。另存是拷贝，不挪原件 —— 安装器仍走私有那份。
    */
   saveDir?: DlSaveDir
+  /**
+   * 装完是否保留私有目录里的安装包。默认 false：
+   * 那个目录文件管理器进不去，留着只是占地方。另存到公共目录的副本不受影响。
+   */
+  keepApk?: boolean
 }
 
 export function DownloadSheet(p: Props) {
@@ -461,7 +466,7 @@ export function DownloadSheet(p: Props) {
           return
         }
         setPhase('installing')
-        const r = await installApk(res.path)
+        const r = await installApk(res.path, !p.keepApk)
         if (!aliveRef.current) return
         setPhase('done')
         if (r.needPermission) {
@@ -496,7 +501,7 @@ export function DownloadSheet(p: Props) {
     if (!savedPath) return
     setErr(null)
     try {
-      const r = await installApk(savedPath)
+      const r = await installApk(savedPath, !p.keepApk)
       if (r.needPermission) setErr('还没有拿到「安装未知应用」权限，请允许后再点一次。')
       else p.onToast('已调起安装器')
     } catch (e) {

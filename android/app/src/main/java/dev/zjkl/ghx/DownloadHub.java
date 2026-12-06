@@ -68,6 +68,10 @@ final class DownloadHub {
 
     private static final long WAKE_TIMEOUT_MS = 30 * 60 * 1000L;
 
+    /** 待清理安装包的落盘位置（跨进程，安装器会把本进程换掉） */
+    private static final String CLEANUP_PREF = "ghx-download";
+    private static final String CLEANUP_KEY = "cleanup.apk";
+
     private static final Object LOCK = new Object();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final List<Listener> LISTENERS = new CopyOnWriteArrayList<>();
@@ -99,6 +103,8 @@ final class DownloadHub {
     private static volatile String outPath;
     /** 本次是否命中了断点（探针之前就已有 .part 与账本） */
     private static volatile boolean resumed;
+    /** 安装调起后待清理的包；用户从安装器回来且确认装上了才删 */
+    private static volatile String pendingCleanup;
 
     private static PowerManager.WakeLock wake;
     private static WifiManager.WifiLock wifi;
@@ -431,6 +437,111 @@ final class DownloadHub {
             part.delete();
             ResumeState.clear(part);
             resumed = false;
+        }
+    }
+
+    /* ---------------- 下载目录的账本 ---------------- */
+
+    /** 下载目录里的成品与半截文件；目录还没准备好时返回空表 */
+    static java.util.List<DownloadStore.Entry> files() {
+        return DownloadStore.list(downloadDir());
+    }
+
+    /**
+     * 清空下载目录。正在写的那个（成品或 .part）跳过 ——
+     * 删了会把连接写坏，界面上会显示「有 1 个文件正在下载」。
+     *
+     * @return {已删个数, 释放字节, 跳过个数}
+     */
+    static long[] clearFiles() {
+        synchronized (LOCK) {
+            File dir = downloadDir();
+            if (dir == null) return new long[]{0, 0, 0};
+            String keep = running ? outPath : null;
+            return DownloadStore.clear(dir, keep);
+        }
+    }
+
+    /**
+     * 安装调起后记一笔，等用户从安装器回来再删。
+     *
+     * 不能在 startActivity 之后立刻删：安装器还要读这个文件，删早了装不上。
+     * 同时落一份到 SharedPreferences —— 从安装器「打开」新版本时本进程会被换掉，
+     * 只在内存里记的话这一笔就丢了，包会一直躺在私有目录里。
+     */
+    static void markCleanup(String path) {
+        if (path == null || path.trim().isEmpty()) return;
+        String p = path.trim();
+        pendingCleanup = p;
+        Context ctx = app;
+        if (ctx == null) return;
+        try {
+            ctx.getSharedPreferences(CLEANUP_PREF, Context.MODE_PRIVATE)
+                    .edit().putString(CLEANUP_KEY, p).apply();
+        } catch (Throwable ignored) {
+            // 存不进去就只靠内存，删不掉最多是占点空间
+        }
+    }
+
+    /**
+     * 用户从安装器回到 App 时调用。
+     *
+     * 只删「确实装上了」的那个包：解析 APK 的包名与版本，与系统里已装的比，
+     * 装上了（版本不低于包内）才删。用户点了安装又退出来 —— 包留着，下次还能装，
+     * 不会出现「点了安装没装成、安装包也没了」。
+     */
+    static void cleanupMarked() {
+        String path = pendingCleanup;
+        Context ctx = app;
+        if (path == null && ctx != null) {
+            try {
+                path = ctx.getSharedPreferences(CLEANUP_PREF, Context.MODE_PRIVATE)
+                        .getString(CLEANUP_KEY, null);
+            } catch (Throwable ignored) {
+                path = null;
+            }
+        }
+        if (path == null) return;
+        // 查包信息要走 PackageManager，别拿着 LOCK 等它 —— 那会卡住正在启动的下载
+        if (running && path.equals(outPath)) return;
+        File f = new File(path);
+        File dir = f.getParentFile();
+        if (dir == null || !f.isFile()) {
+            clearMark(ctx);
+            pendingCleanup = null;
+            return;
+        }
+        if (!installedFrom(f)) return;
+        pendingCleanup = null;
+        clearMark(ctx);
+        synchronized (LOCK) {
+            DownloadStore.delete(dir, f.getName());
+            ResumeState.clear(new File(dir, f.getName() + ".part"));
+        }
+    }
+
+    private static void clearMark(Context ctx) {
+        if (ctx == null) return;
+        try {
+            ctx.getSharedPreferences(CLEANUP_PREF, Context.MODE_PRIVATE)
+                    .edit().remove(CLEANUP_KEY).apply();
+        } catch (Throwable ignored) {
+            // 同上
+        }
+    }
+
+    /** 这个 APK 对应的应用是否已经装上（版本不低于包内） */
+    private static boolean installedFrom(File apk) {
+        Context ctx = app;
+        if (ctx == null) return false;
+        try {
+            android.content.pm.PackageManager pm = ctx.getPackageManager();
+            android.content.pm.PackageInfo archive = pm.getPackageArchiveInfo(apk.getAbsolutePath(), 0);
+            if (archive == null) return false;
+            android.content.pm.PackageInfo installed = pm.getPackageInfo(archive.packageName, 0);
+            return installed.versionCode >= archive.versionCode;
+        } catch (Exception e) {
+            return false;
         }
     }
 

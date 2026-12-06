@@ -6,6 +6,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -235,13 +236,78 @@ public class DownloadPlugin extends Plugin {
     }
 
     /**
-     * 调起系统安装器。逻辑在 {@link ApkInstaller} —— 通知栏的「安装」按钮走同一份，
-     * 免得两处各写一遍、哪天悄悄漂掉。
+     * 下载目录里有什么、占了多少。
+     *
+     * 这个目录是 {@code Android/data/dev.zjkl.ghx/files/Download}，Android 11 起
+     * 文件管理器进不去 —— 不给接口，用户既看不见又删不掉，只能卸载应用。
+     */
+    @PluginMethod
+    public void list(PluginCall call) {
+        JSObject ret = new JSObject();
+        JSArray arr = new JSArray();
+        long total = 0;
+        try {
+            for (DownloadStore.Entry e : DownloadHub.files()) {
+                JSObject o = new JSObject();
+                o.put("name", e.name);
+                o.put("bytes", e.bytes);
+                o.put("at", e.at);
+                o.put("part", e.part);
+                o.put("apk", e.apk);
+                arr.put(o);
+                total += e.bytes;
+            }
+            ret.put("files", arr);
+            ret.put("totalBytes", total);
+            ret.put("count", arr.length());
+            call.resolve(ret);
+        } catch (Throwable t) {
+            // 插件线程上绝不外抛：抛出去没人接，进程会直接被杀
+            ret.put("files", arr);
+            ret.put("totalBytes", 0);
+            ret.put("count", 0);
+            ret.put("error", "读取下载目录失败");
+            try {
+                call.resolve(ret);
+            } catch (Throwable ignored) {
+                // 无计可施
+            }
+        }
+    }
+
+    /** 清空下载目录；正在下载的那个跳过，结果里如实说 */
+    @PluginMethod
+    public void clear(PluginCall call) {
+        JSObject ret = new JSObject();
+        try {
+            long[] r = DownloadHub.clearFiles();
+            ret.put("removed", r[0]);
+            ret.put("bytes", r[1]);
+            ret.put("skipped", r[2]);
+            call.resolve(ret);
+        } catch (Throwable t) {
+            ret.put("removed", 0);
+            ret.put("bytes", 0);
+            ret.put("skipped", 0);
+            ret.put("error", "清理失败：" + t.getMessage());
+            try {
+                call.resolve(ret);
+            } catch (Throwable ignored) {
+                // 同上
+            }
+        }
+    }
+
+    /**
+     * 申请「安装未知应用」授权后回到 App 时，onResume 会调这里补装；
+     * 装完再把私有目录里的包删掉。两条安装入口（面板、通知栏）共用同一份逻辑。
      */
     @PluginMethod
     public void install(PluginCall call) {
         String path = call.getString("path");
-        ApkInstaller.Result r = ApkInstaller.install(getActivity(), path == null ? null : path.trim());
+        Boolean auto = call.getBoolean("autoDelete", Boolean.TRUE);
+        boolean cleanup = auto == null || auto;
+        ApkInstaller.Result r = ApkInstaller.install(getActivity(), path == null ? null : path.trim(), cleanup);
         if (r.error != null) {
             call.reject(r.error);
             return;

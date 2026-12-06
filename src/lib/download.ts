@@ -114,6 +114,19 @@ export type DlSaveDir = 'inner' | 'system' | 'ask'
 
 export const DL_SAVE_DIR_KEY = 'ghx.download.savedir'
 
+/**
+ * 装完之后是否保留 App 私有目录里的安装包。
+ *
+ * 默认保留 = false，即装完就删：那个目录在 Android 11 起文件管理器进不去，
+ * 用户既看不见也删不掉，留着只是白占十几兆。要留档的人应该把「保存位置」
+ * 改成「系统下载」—— 那份是副本，删私有目录不影响它。
+ */
+export const DL_KEEP_APK_KEY = 'ghx.download.keepapk'
+
+export function parseDlKeepApk(raw: string | null | undefined): boolean {
+  return raw === '1' || raw === 'true'
+}
+
 /** 容错解析：旧版本没有这个键，坏值一律按 inner */
 export function parseDlSaveDir(raw: string | null | undefined): DlSaveDir {
   const v = (raw ?? '').trim()

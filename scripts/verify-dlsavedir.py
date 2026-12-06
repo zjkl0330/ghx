@@ -174,11 +174,49 @@ def main():
         assert '浏览器' in hint, f'网页端说明不该变：{hint!r}'
         print('[4] 切「每次询问」→ localStorage 写 ask')
 
-        # 交给浏览器时这块不该出现（保存位置只对应用内下载有意义）
+        # ---- 下载文件：占用、清理、装完是否保留 ----
+        # 网页端 native=false，看不到真实占用，也不该出现点了没反应的清理按钮。
+        # 真实删除范围由 android/test-jvm 的 DownloadStoreTest（17 条）覆盖，
+        # 这里只证「这块在、文案如实、开关会落盘、刷新记得住」。
+        usage = pg.locator('.dl-usage')
+        assert usage.count() == 1, '没找到「下载文件」这一行'
+        usage.first.scroll_into_view_if_needed()
+        text = usage.inner_text()
+        assert '网页版没有本地下载目录' in text, f'网页端文案不对：{text!r}'
+        assert pg.locator('.dl-usage button').count() == 0, '网页端不该出现清理按钮'
+        print('[5] 「下载文件」如实说网页版没有本地目录，也不给点不动的清理按钮')
+
+        row = pg.locator('.tglrow', has_text='装完删掉安装包')
+        assert row.count() == 1, '没找到「装完删掉安装包」'
+        box = row.locator('input.tgl')
+        assert box.is_checked(), '默认应该是「删掉」（勾选）'
+        box.click()
+        pg.wait_for_timeout(400)
+        keep = pg.evaluate("() => localStorage.getItem('ghx.download.keepapk')")
+        assert keep == '1', f'关掉后应写 1，实际 {keep!r}'
+        assert not box.is_checked(), '点了之后开关没变'
+        pg.screenshot(path=f'{OUT}/dlsavedir-154-keepapk.png')
+        print('[6] 「装完删掉安装包」默认开，关掉落盘 keepapk=1')
+
+        # 刷新后要记住：老版本没有这个键时按「删掉」处理，写过就按写的来
+        pg.reload()
+        pg.wait_for_timeout(1200)
+        pg.wait_for_selector('.rows .row', timeout=25000)
+        open_settings(pg)
+        box = pg.locator('.tglrow', has_text='装完删掉安装包').locator('input.tgl')
+        assert not box.is_checked(), '刷新后没记住「保留」'
+        box.click()
+        pg.wait_for_timeout(400)
+        assert pg.evaluate("() => localStorage.getItem('ghx.download.keepapk')") == '0', '再打开应写 0'
+        assert box.is_checked(), '恢复「删掉」后开关应勾上'
+        print('[7] 刷新后仍是「保留」；点回来落盘 keepapk=0')
+
+        # 交给浏览器时这两块都不该出现（它们只对应用内下载有意义）
         pg.locator('.seg', has_text='应用内下载').first.locator('button', has_text='交给浏览器').click()
         pg.wait_for_timeout(600)
         assert pg.locator('.dl-savedir-seg').count() == 0, '交给浏览器时还显示保存位置'
-        print('[5] 改成「交给浏览器」后，保存位置整块消失')
+        assert pg.locator('.dl-usage').count() == 0, '交给浏览器时还显示下载文件'
+        print('[8] 改成「交给浏览器」后，保存位置与下载文件整块消失')
 
         b.close()
         print('全部断言通过')

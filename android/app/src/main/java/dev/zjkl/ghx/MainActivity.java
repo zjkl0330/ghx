@@ -391,6 +391,14 @@ public class MainActivity extends BridgeActivity {
         } catch (Throwable t) {
             BootFailure.note(this, "tryInstallPending", t);
         }
+
+        // 从安装器回来：包确实装上了，就把私有目录里那份删掉。
+        // 私有目录在 Android 11 起文件管理器进不去，留着用户既看不见也删不掉。
+        try {
+            DownloadHub.cleanupMarked();
+        } catch (Throwable t) {
+            BootFailure.note(this, "cleanupMarked", t);
+        }
     }
 
     /**

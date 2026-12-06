@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { DEFAULT_BASE_URL } from '../lib/api'
+import { formatBytes } from '../lib/format'
 import { formatSpeed, mirrorLabel } from '../lib/mirrors'
+import { clearDlFiles, listDlFiles, type DlDirInfo } from '../lib/native-download'
 import {
   dlSaveDirHint,
   DL_SAVE_LABEL,
@@ -73,6 +75,12 @@ interface Props {
   /** 下完之后把成品放哪儿：App 私有 / 系统下载 / 每次询问 */
   dlSaveDir: DlSaveDir
   onDlSaveDir: (v: DlSaveDir) => void
+  /**
+   * 装完之后是否保留 App 私有目录里的安装包。
+   * 默认 false（装完就删）—— 那个目录 Android 11 起文件管理器进不去，留着就只是占地方。
+   */
+  dlKeepApk: boolean
+  onDlKeepApk: (keep: boolean) => void
   /**
    * 通知栏进度能不能看见。null 表示还没查到 —— 查不到就别吓唬用户，
    * 只有明确 false 时才显示「去开启」。
@@ -166,6 +174,41 @@ export function SettingsPage(p: Props) {
   const [url, setUrl] = useState(p.baseUrl)
   const [key, setKey] = useState(p.azureKey)
   const [showKey, setShowKey] = useState(false)
+  /** 私有下载目录的占用；null 表示还没查到 */
+  const [dlUsage, setDlUsage] = useState<DlDirInfo | null>(null)
+  /** 清理是破坏性操作：第一下只把按钮变成「确认清理」，三秒内再点才真删 */
+  const [clearArmed, setClearArmed] = useState(false)
+  const [clearMsg, setClearMsg] = useState('')
+
+  useEffect(() => {
+    if (!p.native) return
+    let alive = true
+    void listDlFiles().then((r) => {
+      if (alive) setDlUsage(r)
+    })
+    return () => {
+      alive = false
+    }
+  }, [p.native, clearMsg])
+
+  async function clearDownloads() {
+    if (!clearArmed) {
+      setClearArmed(true)
+      window.setTimeout(() => setClearArmed(false), 3000)
+      return
+    }
+    setClearArmed(false)
+    const r = await clearDlFiles()
+    if (r.error) {
+      setClearMsg(`清理失败：${r.error}`)
+      return
+    }
+    setClearMsg(
+      r.skipped > 0
+        ? `已删 ${r.removed} 个，释放 ${formatBytes(r.bytes)}；${r.skipped} 个正在使用，没动`
+        : `已删 ${r.removed} 个，释放 ${formatBytes(r.bytes)}`,
+    )
+  }
   const changed = url.trim() !== p.baseUrl
   const keyChanged = key.trim() !== p.azureKey.trim()
   const azureRelevant = p.translateChannel === 'auto' || p.translateChannel === 'azure'
@@ -857,6 +900,47 @@ export function SettingsPage(p: Props) {
                 <div className="hint" style={{ marginTop: 8 }}>
                   {dlSaveDirHint(p.dlSaveDir, p.native)}
                 </div>
+
+                <div className="tgl-label" style={{ marginTop: 14 }}>
+                  下载文件
+                </div>
+                <div className="linkrow dl-usage">
+                  <span className="linkrow-main">
+                    <b>
+                      {!p.native
+                        ? '网页版没有本地下载目录'
+                        : dlUsage
+                          ? `${dlUsage.count} 个文件 · ${formatBytes(dlUsage.totalBytes)}`
+                          : '正在统计…'}
+                    </b>
+                    <i>
+                      {p.native
+                        ? 'App 私有目录，文件管理器进不去。装完的包默认删掉，可在下面关掉。'
+                        : '这一项只在装进手机后生效。'}
+                    </i>
+                  </span>
+                  {p.native && dlUsage != null && dlUsage.count > 0 && (
+                    <button
+                      className="btn ghost"
+                      style={{ flex: 'none', padding: '6px 10px', fontSize: 12 }}
+                      onClick={() => void clearDownloads()}
+                    >
+                      {clearArmed ? '确认清理' : '清理'}
+                    </button>
+                  )}
+                </div>
+                {clearMsg && (
+                  <div className="hint" style={{ marginTop: 6 }}>
+                    {clearMsg}
+                  </div>
+                )}
+
+                <SwitchRow
+                  label="装完删掉安装包"
+                  hint="只删 App 私有目录里的那份；另存到「下载/ghx」的副本不动。关掉就留着，方便重装或传给别人。"
+                  on={!p.dlKeepApk}
+                  onChange={(v) => p.onDlKeepApk(!v)}
+                />
 
                 <div className="tgl-label" style={{ marginTop: 14 }}>
                   分片下载 · 最高 32 路

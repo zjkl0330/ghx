@@ -38,6 +38,8 @@ import {
   DL_SAVE_LABEL,
   dlSaveDirHint,
   parseDlSaveDir,
+  parseDlKeepApk,
+  DL_KEEP_APK_KEY,
   serializeDlSaveDir,
   toRoutes,
   type DlParts,
@@ -824,6 +826,27 @@ describe('下载保存位置', () => {
 
   it('网页版直接说这项不生效', () => {
     expect(dlSaveDirHint('system', false)).toContain('浏览器')
+  })
+})
+
+describe('装完是否保留安装包', () => {
+  it('老版本没这个键：按「装完就删」处理', () => {
+    expect(parseDlKeepApk(null)).toBe(false)
+    expect(parseDlKeepApk(undefined)).toBe(false)
+    expect(parseDlKeepApk('')).toBe(false)
+  })
+
+  it('只认 1 / true，别的一律当作不保留', () => {
+    expect(parseDlKeepApk('1')).toBe(true)
+    expect(parseDlKeepApk('true')).toBe(true)
+    expect(parseDlKeepApk('0')).toBe(false)
+    expect(parseDlKeepApk('false')).toBe(false)
+    expect(parseDlKeepApk('yes')).toBe(false)
+  })
+
+  it('键名与保存位置分开，改一个不能把另一个冲掉', () => {
+    expect(DL_KEEP_APK_KEY).not.toBe(DL_SAVE_DIR_KEY)
+    expect(DL_KEEP_APK_KEY).toContain('keep')
   })
 })
 

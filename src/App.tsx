@@ -182,6 +182,8 @@ import {
   parseDlSaveDir,
   serializeDlSaveDir,
   DL_SAVE_DIR_KEY,
+  parseDlKeepApk,
+  DL_KEEP_APK_KEY,
   PARTS_OF,
   type DownloadMode,
   type DlParts,
@@ -545,6 +547,11 @@ export default function App() {
    * 想拿安装包给别的应用打开，改成「系统下载」即落到 /sdcard/Download/ghx。
    */
   const [dlSaveDir, setDlSaveDir] = useState<DlSaveDir>('inner')
+  /**
+   * 装完是否留着私有目录里的安装包。默认不留 —— 那个目录文件管理器进不去，
+   * 留着只会让「装完的包」越攒越多，用户还看不见。
+   */
+  const [dlKeepApk, setDlKeepApk] = useState(false)
   /**
    * 通知栏进度能不能看见。null=还没查过。
    * 只在原生壳里有意义：Android 13+ 没给通知权限时，下载照跑但消息栏一片空白，
@@ -1551,6 +1558,11 @@ export default function App() {
         if (cancelled) return
         setDlSaveDir(parseDlSaveDir(savedDlSaveDir))
 
+        // 装完是否留着安装包：老版本没有这个键，按「删掉」处理
+        const savedDlKeepApk = await kv.get(DL_KEEP_APK_KEY)
+        if (cancelled) return
+        setDlKeepApk(parseDlKeepApk(savedDlKeepApk))
+
         // 剪贴板直达：老版本没有这个键，解析成「开」
         const savedClipOpen = await kv.get(CLIP_OPEN_KEY)
         if (cancelled) return
@@ -2492,6 +2504,15 @@ export default function App() {
     [showToast],
   )
 
+  const changeDlKeepApk = useCallback(
+    (keep: boolean) => {
+      setDlKeepApk(keep)
+      if (kvRef.current) void kvRef.current.set(DL_KEEP_APK_KEY, keep ? '1' : '0')
+      showToast(keep ? '装完保留安装包' : '装完自动删掉安装包')
+    },
+    [showToast],
+  )
+
   const changeClipOpen = useCallback(
     (on: boolean) => {
       setClipOpen(on)
@@ -3357,6 +3378,8 @@ export default function App() {
           onDlParts={changeDlParts}
           dlSaveDir={dlSaveDir}
           onDlSaveDir={changeDlSaveDir}
+          dlKeepApk={dlKeepApk}
+          onDlKeepApk={changeDlKeepApk}
           notifyVisible={notifyVisible}
           onOpenNotifySettings={() => void openNotifySettings()}
           onDownloadMode={changeDownloadMode}
@@ -4382,6 +4405,7 @@ export default function App() {
           onMode={changeDownloadMode}
           parts={PARTS_OF[dlParts]}
           saveDir={dlSaveDir}
+          keepApk={dlKeepApk}
           onClose={() => closeSheetTo(downloadReturn)}
           onToast={showToast}
           auth={client?.authToken ?? null}
@@ -4404,7 +4428,7 @@ export default function App() {
           }}
           onInstall={(rec) => {
             if (!rec.path) return
-            void installApk(rec.path).then(
+            void installApk(rec.path, !dlKeepApk).then(
               (r) =>
                 showToast(
                   r.needPermission ? '请在系统设置里允许「安装未知应用」，再回来点一次' : '已调起安装器',

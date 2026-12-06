@@ -38,6 +38,32 @@ export interface InstallResult {
   needPermission?: boolean
 }
 
+/** 下载目录里的一个文件（成品或半截） */
+export interface DlDirFile {
+  name: string
+  bytes: number
+  /** 修改时间，毫秒 */
+  at: number
+  /** 半截文件（断点），显示成「未完成」 */
+  part: boolean
+  apk: boolean
+}
+
+export interface DlDirInfo {
+  files: DlDirFile[]
+  totalBytes: number
+  count: number
+  error?: string
+}
+
+export interface DlClearResult {
+  removed: number
+  bytes: number
+  /** 删不掉的个数（正在下载的那个会被跳过） */
+  skipped: number
+  error?: string
+}
+
 /**
  * 原生侧的下载快照。
  *
@@ -91,11 +117,13 @@ interface DownloaderBridge {
     /** 先清掉断点再下（用户点「重新下载」时） */
     reset?: boolean
   }): Promise<NativeDownloadResult>
-  install(o: { path: string }): Promise<InstallResult>
+  install(o: { path: string; autoDelete?: boolean }): Promise<InstallResult>
   cancel(): Promise<void>
   discard(o: { fileName: string }): Promise<void>
   status(): Promise<NativeStatus>
   exists(o: { paths: string[] }): Promise<{ exists: Record<string, boolean> }>
+  list(): Promise<DlDirInfo>
+  clear(): Promise<DlClearResult>
   takePending(): Promise<{ raw?: string }>
   notifyState(): Promise<{ needed: boolean; granted: boolean; enabled: boolean; visible: boolean }>
   openNotifySettings(): Promise<void>
@@ -206,13 +234,55 @@ export async function discardResume(fileName: string): Promise<void> {
   }
 }
 
-/** 调起系统安装器。没有「未知来源」授权时会跳到设置页并返回 needPermission */
-export async function installApk(path: string): Promise<InstallResult> {
+/**
+ * 调起系统安装器。没有「未知来源」授权时会跳到设置页并返回 needPermission。
+ *
+ * @param autoDelete 装完后是否删掉 App 私有目录里的这个包。默认删 —— 那个目录
+ *                   Android 11 起文件管理器进不去，留着用户既看不见也删不掉。
+ *                   真正删除在原生侧 onResume 里，且确认装上了才动手。
+ */
+export async function installApk(path: string, autoDelete = true): Promise<InstallResult> {
   if (!nativeDownloadAvailable()) throw new Error('当前环境不支持直接安装')
   try {
-    return await Downloader.install({ path })
+    return await Downloader.install({ path, autoDelete })
   } catch (err) {
     throw new Error(humanError(err))
+  }
+}
+
+/**
+ * 看 App 私有下载目录里有什么、占多少。
+ *
+ * 网页端恒为空 —— 那边没有本地下载目录，设置页据此显示一句说明。
+ */
+export async function listDlFiles(): Promise<DlDirInfo> {
+  if (!nativeDownloadAvailable()) return { files: [], totalBytes: 0, count: 0 }
+  try {
+    const r = await Downloader.list()
+    return {
+      files: Array.isArray(r?.files) ? r.files : [],
+      totalBytes: Number(r?.totalBytes) || 0,
+      count: Number(r?.count) || 0,
+      error: r?.error,
+    }
+  } catch {
+    return { files: [], totalBytes: 0, count: 0 }
+  }
+}
+
+/** 清空私有下载目录；正在下载的那个会被跳过，skipped 里如实反映 */
+export async function clearDlFiles(): Promise<DlClearResult> {
+  if (!nativeDownloadAvailable()) return { removed: 0, bytes: 0, skipped: 0 }
+  try {
+    const r = await Downloader.clear()
+    return {
+      removed: Number(r?.removed) || 0,
+      bytes: Number(r?.bytes) || 0,
+      skipped: Number(r?.skipped) || 0,
+      error: r?.error,
+    }
+  } catch (err) {
+    return { removed: 0, bytes: 0, skipped: 0, error: humanError(err) }
   }
 }
 

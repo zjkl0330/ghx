@@ -34,6 +34,15 @@ final class ApkInstaller {
     private ApkInstaller() {}
 
     static Result install(Activity act, String path) {
+        return install(act, path, true);
+    }
+
+    /**
+     * @param cleanupAfter 装完后是否删掉 App 私有目录里的这个包。
+     *                     只标记、不当场删 —— 安装器还要读文件；真正删除发生在
+     *                     用户从安装器回到 App 的 onResume，而且要先确认确实装上了。
+     */
+    static Result install(Activity act, String path, boolean cleanupAfter) {
         Result r = new Result();
         if (act == null) {
             r.error = "界面已关闭";
@@ -70,6 +79,7 @@ final class ApkInstaller {
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             act.startActivity(i);
+            if (cleanupAfter) DownloadHub.markCleanup(f.getAbsolutePath());
             r.opened = true;
             return r;
         } catch (Exception e) {
