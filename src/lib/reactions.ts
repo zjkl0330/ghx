@@ -202,3 +202,45 @@ export function rememberReactionId(
 ): ReactionGroup[] {
   return groups.map((g) => (g.content === content ? { ...g, mine: id } : g))
 }
+
+/**
+ * 一次「已经拉过的」凭据：换了宿主或换了账号就必须重拉。
+ *
+ * 为什么不是单纯的布尔值（v1.8.2 修）：`ReactionBar` 只在组件实例里记「拉过了」，
+ * 而 React 会复用同一个实例 —— Issue 详情页从 A 账号的 #5 换到 B 账号的 #5 时，
+ * 路由与组件树都没变，只有 `client` / `me` 变了。布尔值仍为 true，展开后
+ * 显示的是 A 拉回来的计数，且 `mine` 是拿 A 的登录名比的：「我的」高亮全错。
+ */
+export interface ReactionsLoaded {
+  /** 宿主身份，见 `reactionTargetKey` */
+  target: string
+  /** 拉取时的登录名；null 表示当时拿不到（只读态） */
+  me: string | null
+}
+
+/** 宿主的稳定身份：同类同 id 才算同一个宿主，跨仓库/跨编号不算 */
+export function reactionTargetKey(t: ReactionTarget): string {
+  switch (t.kind) {
+    case 'issue':
+      return `issue:${t.owner}/${t.repo}#${t.number}`
+    case 'issue-comment':
+      return `comment:${t.owner}/${t.repo}#${t.commentId}`
+    case 'review':
+      return `review:${t.owner}/${t.repo}#${t.pull}/r${t.reviewId}`
+  }
+}
+
+/**
+ * 这次展开要不要打网络。
+ *
+ * `me` 也算进凭据：登录名从 null 变成某个账号时，之前那份是「没有我的 id」的
+ * 只读数据，直接复用会让用户点不出取消。改动很小，重拉一次的代价可以接受。
+ */
+export function shouldFetchReactions(
+  loaded: ReactionsLoaded | null,
+  target: ReactionTarget,
+  me?: string | null,
+): boolean {
+  if (!loaded) return true
+  return loaded.target !== reactionTargetKey(target) || loaded.me !== (me ?? null)
+}

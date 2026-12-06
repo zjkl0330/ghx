@@ -6,11 +6,14 @@ import {
   applyReaction,
   groupReactions,
   listReactions,
+  reactionTargetKey,
   rememberReactionId,
   removeReaction,
+  shouldFetchReactions,
   type ReactionContent,
   type ReactionGroup,
   type ReactionTarget,
+  type ReactionsLoaded,
 } from '../lib/reactions'
 
 /**
@@ -37,23 +40,43 @@ export function ReactionBar(p: {
   const [groups, setGroups] = useState<ReactionGroup[] | null>(null)
   const [busy, setBusy] = useState<ReactionContent | null>(null)
   const [loading, setLoading] = useState(false)
-  /** 只拉一次。用 ref 而不是 groups：快速连点两下时 state 还没写回，会发两次 */
-  const loaded = useRef(false)
+  /**
+   * 拉过的凭据（宿主 + 账号），不是「拉过一次就永远不再拉」。
+   *
+   * 以前这里是个布尔 `loaded`：切账号后路由与组件树都没变（Issue 详情从
+   * A 的 #5 换成 B 的 #5），React 复用同一个实例，布尔值仍是 true ——
+   * 展开后显示的是 A 拉回来的计数，「我的」高亮也按 A 的名字算。
+   * 现在换宿主或换号都会重新拉（见 `shouldFetchReactions`）。
+   */
+  const loaded = useRef<ReactionsLoaded | null>(null)
+  /** 正在发的那一次：快速连点两下时 state 还没写回，不挡就会发两次 */
+  const inflight = useRef(false)
 
   async function toggleOpen() {
     const next = !open
     setOpen(next)
-    if (!next || loaded.current || !p.client) return
-    loaded.current = true
+    if (!next || !p.client || inflight.current) return
+    if (!shouldFetchReactions(loaded.current, p.target, p.me)) return
+    const target = reactionTargetKey(p.target)
+    const me = p.me ?? null
+    const stale = loaded.current !== null
+    loaded.current = { target, me }
+    inflight.current = true
     setLoading(true)
+    // 换宿主时旧数据属于上一个 Issue：先清掉，别让人看到别人的计数一闪而过
+    if (stale) setGroups(null)
     try {
-      setGroups(groupReactions(await listReactions(p.client, p.target), p.me))
+      const list = await listReactions(p.client, p.target)
+      // 期间又换了宿主 / 换了账号：这份结果已经过期，丢掉，别覆盖新的
+      if (loaded.current?.target !== target || loaded.current?.me !== me) return
+      setGroups(groupReactions(list, p.me))
     } catch (err) {
       // 失败不锁死，下次展开还能重试
-      loaded.current = false
+      loaded.current = null
       setGroups([])
       p.onToast?.((err as Error).message)
     } finally {
+      inflight.current = false
       setLoading(false)
     }
   }
