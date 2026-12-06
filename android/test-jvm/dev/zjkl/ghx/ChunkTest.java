@@ -377,22 +377,42 @@ public final class ChunkTest {
      */
     private static void stallAborts() throws Exception {
         long old = ChunkedFetch.STALL_MS;
-        ChunkedFetch.STALL_MS = 800;
-        File part = tempPart();
-        long t0 = System.currentTimeMillis();
+        long took;
         String msg = null;
+        /*
+         * 复原必须走 finally。
+         *
+         * STALL_MS 是 static，漏复原的话**后面所有用例**都在 800ms 窗口里跑：
+         * 表面上是这一条过了、下一条莫名其妙「线路 12 秒没有任何数据」——
+         * 实际只等了 3 秒（代码里有 Math.max(3_000, STALL_MS) 的下限），
+         * 报错文案却按 12 秒写，日志和实际完全对不上，非常难查。
+         *
+         * CI 上就是这样挂的：stallAborts 结束 3.17 秒后 resumeChunked 在
+         * chunked()：578 的 STALLED 分支抛错 —— 3 秒正是 800ms 被抬到下限的值。
+         * 本地跑不出来是因为时序刚好绕开了，不是代码没问题。
+         */
+        ChunkedFetch.STALL_MS = 800;
         try {
-            ChunkedFetch.fetch(base + "/stall", null, part, data.length, "ghx-test", 4, true, new Rec(), never());
-        } catch (IOException e) {
-            msg = e.getMessage();
+            File part = tempPart();
+            long t0 = System.currentTimeMillis();
+            try {
+                ChunkedFetch.fetch(base + "/stall", null, part, data.length, "ghx-test", 4, true, new Rec(), never());
+            } catch (IOException e) {
+                msg = e.getMessage();
+            }
+            took = System.currentTimeMillis() - t0;
+        } finally {
+            ChunkedFetch.STALL_MS = old;
         }
-        long took = System.currentTimeMillis() - t0;
-        ChunkedFetch.STALL_MS = old;
         ok("线路不说话了 → 看门狗 800ms 判死", msg != null && msg.contains("没有任何数据"), msg);
         // 测试里把窗口压到 800ms，但代码给它留了 3 秒下限（防止荒谬值把正常线路误杀），
         // 所以这里按「3 秒 + 一帧余量」判：关键是「到点就放弃」，而不是等 socket 默认的 30 秒
         ok("到点就放弃，不等 socket 默认超时", took < 4500, took + "ms");
         ok("出厂窗口就是 12 秒", old == 12000L, old + "ms");
+        // 单独断言一次复原结果，而不是只依赖「后面的用例碰巧能过」：
+        // 漏复原的代价是后面每条都报一句与实际耗时不符的错，值得单独一条守着
+        ok("判死窗口用完复原（否则后面的用例全在 800ms 里跑）",
+                ChunkedFetch.STALL_MS == old, "now=" + ChunkedFetch.STALL_MS + " 期望 " + old);
         ok("socket 建连 / 读上限是 8 / 12 秒",
                 ChunkedFetch.CONNECT_MS == 8000 && ChunkedFetch.READ_MS == 12000,
                 ChunkedFetch.CONNECT_MS + " / " + ChunkedFetch.READ_MS);
