@@ -142,6 +142,46 @@ export function blobUrl(
   return `https://github.com/${owner}/${repo}/blob/${encodeURIComponent(branch)}/${clean}`
 }
 
+/**
+ * 目录链接：规则同 blobUrl，只是把 `blob` 换成 `tree`。
+ *
+ * 根目录（path 为空）也要能复制：截图里停在仓库根时，用户想分享的就是首页，
+ * 拼成 `/tree/HEAD` 虽然能跳，但比仓库首页多绕一次重定向，所以直接给根地址。
+ */
+export function dirUrl(
+  owner: string,
+  repo: string,
+  ref: string | undefined,
+  path: string,
+  fallback?: string | null,
+): string {
+  if (fallback) return fallback
+  if (!path) return `https://github.com/${owner}/${repo}`
+  const branch = encodeURIComponent(ref ?? 'HEAD')
+  const clean = path.split('/').map(encodeURIComponent).join('/')
+  return `https://github.com/${owner}/${repo}/tree/${branch}/${clean}`
+}
+
+/**
+ * 列表里某一行对应的网页地址。
+ *
+ * `html_url` 指向的是**默认分支**，用户切到别的分支后直接用它就会跳错版本，
+ * 所以只有在没指定 ref 时才信任它；指定了 ref 就按 ref 现拼。
+ */
+export function entryUrl(
+  owner: string,
+  repo: string,
+  ref: string | undefined,
+  path: string,
+  type: 'file' | 'dir',
+  htmlUrl?: string | null,
+): string {
+  const fallback = ref ? null : htmlUrl
+  return type === 'dir'
+    ? dirUrl(owner, repo, ref, path, fallback)
+    : blobUrl(owner, repo, ref, path, fallback)
+}
+
 /** 文件行数与字符数，给操作面板显示 */
 export function fileStats(text: string): { lines: number; chars: number } {
   return { lines: text ? text.split('\n').length : 0, chars: text.length }

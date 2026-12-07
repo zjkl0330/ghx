@@ -18,6 +18,8 @@ interface Props {
   checking: string | null
   onActivate: (id: string) => void
   onAdd: () => void
+  /** 去 GitHub 网页建令牌（经典 PAT 预填权限） */
+  onOpenCreateToken: (kind: 'classic' | 'fine') => void
   onRemove: (id: string) => void
   onCheck: (id: string) => void
   /** 打开主/副密钥面板 */
@@ -60,8 +62,15 @@ export function TokenVault(p: Props) {
         {p.records.length === 0 && (
           <div className="empty">
             <b>还没有令牌</b>
-            点右上角 + 导入一个 PAT。GitHub 不提供创建令牌的接口，需要先在网页
-            settings/tokens 生成，再粘贴进来。
+            GitHub 不提供创建令牌的接口，得先在网页生成，再回来点右上角 + 粘贴。
+            <button
+              className="btn ghost"
+              style={{ marginTop: 12 }}
+              onClick={() => p.onOpenCreateToken('classic')}
+            >
+              <Icon name="external" size={13} />
+              去 GitHub 创建令牌
+            </button>
           </div>
         )}
 

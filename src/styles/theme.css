@@ -5215,7 +5215,9 @@ html[data-form^='watch'] .cmt-body {
 .dirbar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+  row-gap: 6px;
   padding: 8px 16px 2px;
 }
 
@@ -9178,6 +9180,15 @@ html[data-form^='watch'] .row {
   gap: 6px;
   padding: 6px var(--watch-side);
   align-items: center;
+}
+
+/*
+ * 行尾的「复制链接」在手表上收起。
+ * 一行只有 168px：图标位 26 + 编辑 30 + 箭头 13 + 间距已占掉一半，
+ * 再加一个 30px 的复制，文件名就只剩两个字。手表上从文件详情面板复制。
+ */
+html[data-form^='watch'] .row-copy {
+  display: none;
 }
 
 /*

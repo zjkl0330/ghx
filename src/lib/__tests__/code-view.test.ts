@@ -3,6 +3,8 @@ import {
   CODE_PREFS_KEY,
   DEFAULT_CODE_PREFS,
   blobUrl,
+  dirUrl,
+  entryUrl,
   fileStats,
   findHits,
   groupHitsByLine,
@@ -180,6 +182,39 @@ describe('链接与统计', () => {
     expect(blobUrl('a', 'b', 'main', '文档/说明 文件.md')).toBe(
       'https://github.com/a/b/blob/main/%E6%96%87%E6%A1%A3/%E8%AF%B4%E6%98%8E%20%E6%96%87%E4%BB%B6.md',
     )
+  })
+
+  it('目录用 tree，不用 blob', () => {
+    expect(dirUrl('a', 'b', 'main', 'docs/api')).toBe('https://github.com/a/b/tree/main/docs/api')
+  })
+
+  it('根目录直接给仓库首页，不拼 /tree/HEAD', () => {
+    expect(dirUrl('a', 'b', 'main', '')).toBe('https://github.com/a/b')
+    expect(dirUrl('a', 'b', undefined, '')).toBe('https://github.com/a/b')
+  })
+
+  it('目录名里的中文与空格同样要编码', () => {
+    expect(dirUrl('a', 'b', 'main', '文档/说明 文件')).toBe(
+      'https://github.com/a/b/tree/main/%E6%96%87%E6%A1%A3/%E8%AF%B4%E6%98%8E%20%E6%96%87%E4%BB%B6',
+    )
+  })
+
+  it('切了分支就不再信 html_url：它永远指默认分支', () => {
+    const html = 'https://github.com/a/b/blob/main/x.ts'
+    expect(entryUrl('a', 'b', 'dev', 'x.ts', 'file', html)).toBe('https://github.com/a/b/blob/dev/x.ts')
+    expect(entryUrl('a', 'b', 'dev', 'docs', 'dir', 'https://github.com/a/b/tree/main/docs')).toBe(
+      'https://github.com/a/b/tree/dev/docs',
+    )
+  })
+
+  it('没指定 ref 时用 html_url，省一次字符串拼装', () => {
+    const html = 'https://github.com/a/b/blob/main/x.ts'
+    expect(entryUrl('a', 'b', undefined, 'x.ts', 'file', html)).toBe(html)
+  })
+
+  it('文件与目录走各自的规则', () => {
+    expect(entryUrl('a', 'b', 'main', 'x.ts', 'file')).toBe('https://github.com/a/b/blob/main/x.ts')
+    expect(entryUrl('a', 'b', 'main', 'docs', 'dir')).toBe('https://github.com/a/b/tree/main/docs')
   })
 
   it('行数与字符数按实际文本算', () => {

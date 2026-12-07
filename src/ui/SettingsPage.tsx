@@ -1053,7 +1053,7 @@ export function SettingsPage(p: Props) {
             <br />
             令牌只在发起请求时于内存中解密，请求直连你配置的 API 地址。
             <br />
-            受 GitHub 限制，令牌必须先在网页端生成后粘贴导入，App 内无法代你创建。
+            受 GitHub 限制，令牌只能在网页端生成；令牌保险库里有直达创建页的入口。
           </div>
         </div>
       </div>

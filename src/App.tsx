@@ -161,6 +161,7 @@ import {
   type TranslationStore,
 } from './lib/translate'
 import { APP_VERSION, checkForUpdate, openExternal, UPDATE_OWNER, UPDATE_REPO, type UpdateCheckResult } from './lib/update'
+import { FINE_TOKEN_URL, classicTokenUrl } from './lib/token-links'
 import {
   NOTICE_ACK_KEY,
   NOTICE_FETCH_KEY,
@@ -245,7 +246,8 @@ import {
   type MultiKind,
   type MultiResult,
 } from './lib/multi'
-import { currentWatchForm } from './lib/watch'
+import { currentWatchForm, isWatch } from './lib/watch'
+import { copyText } from './lib/clipboard'
 import { slidePageIn } from './ui/slidePage'
 import { useWatchDock } from './ui/useWatchDock'
 import { useWatchSwipe } from './ui/useWatchSwipe'
@@ -692,6 +694,32 @@ export default function App() {
     if (toastTimer.current) window.clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => setToast(null), 2600)
   }, [])
+
+  /**
+   * 去 GitHub 网页建令牌。
+   *
+   * GitHub 没有创建 PAT 的接口，只能代开网页：经典 PAT 预填 scopes，
+   * 少勾错一项就少一个「为什么 403」。没系统浏览器时 openExternal 会
+   * 退到内置 WebView —— 手表上这是唯一能走的路。
+   */
+  const openTokenCreate = useCallback(
+    (kind: 'classic' | 'fine') => {
+      const url = kind === 'fine' ? FINE_TOKEN_URL : classicTokenUrl()
+      /*
+       * 手表上没有系统浏览器，openExternal 会退到内置 WebView。
+       * GitHub 的令牌页要登录，2FA 与密码输入在 227px 的 WebView 里基本没法完成，
+       * 落到那一页等于把人困住 —— 直接复制链接，让他去手机上开。
+       */
+      if (isWatch()) {
+        void copyText(url).then((ok) =>
+          showToast(ok ? '创建地址已复制，去手机浏览器打开' : '复制失败，请在手机端创建令牌'),
+        )
+        return
+      }
+      void openExternal(url).catch((err) => showToast((err as Error).message || '没有可用的浏览器'))
+    },
+    [showToast],
+  )
 
   // ── 公告 ────────────────────────────────────────────────────────
   /**
@@ -3656,6 +3684,7 @@ export default function App() {
             setAddError(null)
             setSheet('add')
           }}
+          onOpenCreateToken={openTokenCreate}
           onRemove={(id) => void removeToken(id)}
           onCheck={(id) => void checkToken(id)}
           onOpenSecret={openSecret}
@@ -4235,6 +4264,7 @@ export default function App() {
           busy={addBusy}
           error={addError}
           onCancel={() => closeSheetTo('none')}
+          onOpenCreateToken={openTokenCreate}
           onSubmit={(input) => void addToken(input)}
         />
       )}

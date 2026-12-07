@@ -26,7 +26,8 @@ import {
   CODE_PREFS_KEY,
   CODE_SIZES,
   DEFAULT_CODE_PREFS,
-  blobUrl,
+  dirUrl,
+  entryUrl,
   fileStats,
   findHits,
   groupHitsByLine,
@@ -257,6 +258,16 @@ export function CodePage(p: {
   const segs = pathSegments(p.path)
   const title = p.path ? baseName(p.path) : `${p.owner}/${p.repo}`
 
+  /** 一键复制网页地址。成功才说「已复制」，失败给一条能走通的替代路径 */
+  function copyLink(url: string, label: string) {
+    void copyText(url).then((ok) =>
+      p.onToast(ok ? `已复制 ${label}` : '复制失败，打开文件后可在「⋯」里长按地址'),
+    )
+  }
+
+  /** 当前这一屏对应的地址：根目录给仓库首页，子目录给 tree */
+  const dirLink = dirUrl(p.owner, p.repo, p.ref, p.path)
+
   return (
     <>
       <PageHeader
@@ -319,6 +330,14 @@ export function CodePage(p: {
                 <Icon name={upBusy ? 'clock' : 'upload'} size={13} />
                 <span>{upBusy ? '上传中…' : '上传文件'}</span>
               </button>
+              <button
+                className="btn ghost tiny dir-copy"
+                onClick={() => copyLink(dirLink, '本页链接')}
+                aria-label="复制本页链接"
+              >
+                <Icon name="link" size={13} />
+                <span>复制链接</span>
+              </button>
             </div>
             {upErr && <div className="errline">{upErr}</div>}
             {items.length === 0 && <div className="empty">这个目录是空的</div>}
@@ -348,6 +367,26 @@ export function CodePage(p: {
                             : `${formatBytes(it.size ?? 0)} · ${languageOf(it.path)}`}
                     </span>
                   </span>
+                  <button
+                    className="icon-btn row-copy"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      copyLink(
+                        entryUrl(
+                          p.owner,
+                          p.repo,
+                          p.ref,
+                          it.path,
+                          it.type === 'dir' ? 'dir' : 'file',
+                          it.html_url,
+                        ),
+                        `${it.name} 的链接`,
+                      )
+                    }}
+                    aria-label={`复制 ${it.name} 的链接`}
+                  >
+                    <Icon name="link" size={14} />
+                  </button>
                   {it.type !== 'dir' && (
                     <button
                       className="icon-btn"
@@ -561,15 +600,15 @@ export function CodePage(p: {
               <button
                 className="linkrow"
                 onClick={() => {
-                  const url = blobUrl(p.owner, p.repo, p.ref, file.item.path, file.item.html_url)
-                  void copyText(url).then((ok) => p.onToast(ok ? '已复制链接' : '复制失败'))
+                  const url = entryUrl(p.owner, p.repo, p.ref, file.item.path, 'file', file.item.html_url)
+                  void copyText(url).then((ok) => p.onToast(ok ? '已复制文件链接' : '复制失败'))
                   setSheetOpen(false)
                 }}
               >
                 <Icon name="link" size={16} />
                 <span className="linkrow-main">
                   <b>复制文件链接</b>
-                  <i>{blobUrl(p.owner, p.repo, p.ref, file.item.path, file.item.html_url)}</i>
+                  <i>{entryUrl(p.owner, p.repo, p.ref, file.item.path, 'file', file.item.html_url)}</i>
                 </span>
               </button>
 
@@ -586,22 +625,6 @@ export function CodePage(p: {
                 <span className="linkrow-main">
                   <b>复制仓库内路径</b>
                   <i>{file.item.path}</i>
-                </span>
-              </button>
-
-              <button
-                className="linkrow"
-                onClick={() => {
-                  setSheetOpen(false)
-                  // 硬要求：GitHub 地址不再踢去浏览器。要网页版就复制出去自己粘
-                  const url = blobUrl(p.owner, p.repo, p.ref, file.item.path, file.item.html_url)
-                  void copyText(url).then((ok) => p.onToast(ok ? '文件地址已复制' : '复制失败'))
-                }}
-              >
-                <Icon name="copy" size={16} />
-                <span className="linkrow-main">
-                  <b>复制文件地址</b>
-                  <i>需要网页版时自己粘贴打开</i>
                 </span>
               </button>
 

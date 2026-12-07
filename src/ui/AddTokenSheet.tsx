@@ -6,6 +6,8 @@ interface Props {
   busy: boolean
   error: string | null
   onCancel: () => void
+  /** 去 GitHub 网页建令牌：经典 PAT 会预填 scopes，细粒度只能送到创建页 */
+  onOpenCreateToken: (kind: 'classic' | 'fine') => void
   onSubmit: (input: {
     name: string
     secret: string
@@ -14,7 +16,7 @@ interface Props {
   }) => void
 }
 
-export function AddTokenSheet({ busy, error, onCancel, onSubmit }: Props) {
+export function AddTokenSheet({ busy, error, onCancel, onOpenCreateToken, onSubmit }: Props) {
   const [name, setName] = useState('')
   const [secret, setSecret] = useState('')
   const [secondary, setSecondary] = useState('')
@@ -29,7 +31,22 @@ export function AddTokenSheet({ busy, error, onCancel, onSubmit }: Props) {
         <div className="grab" />
         <h3>导入令牌</h3>
         <div className="sheet-sub">
-          在 github.com/settings/tokens 生成后粘贴到这里。需要 Administration: write 才能改可见度。
+          在 GitHub 网页生成后粘贴到这里。需要 Administration: write 才能改可见度。
+        </div>
+
+        <button className="linkrow" onClick={() => onOpenCreateToken('classic')}>
+          <Icon name="external" size={16} />
+          <span className="linkrow-main">
+            <b>去 GitHub 生成令牌</b>
+            <i>已预填仓库 / 用户 / Actions / 通知 / 代码片段权限，建完复制回来</i>
+          </span>
+        </button>
+        <div className="hint" style={{ marginTop: 6, marginBottom: 14 }}>
+          想要最小权限？用
+          <button className="linkbtn" onClick={() => onOpenCreateToken('fine')}>
+            细粒度令牌
+          </button>
+          ，但要自己选仓库、逐项勾权限。
         </div>
 
         <div className="field">
