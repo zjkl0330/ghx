@@ -1,3 +1,4 @@
+import { requireArray } from './as-array'
 import { ResponseCache, ttlFor } from './cache'
 import {
   findChineseReadmeLink,
@@ -594,7 +595,7 @@ export class GitHubClient {
       affiliation: 'owner,collaborator,organization_member',
     })
     const { data, rate, scopes } = await this.request<RawRepo[]>(`/user/repos?${query.toString()}`, {}, { fresh })
-    return { data: (data ?? []).map(normalizeRepo), rate, scopes }
+    return { data: requireArray<RawRepo>(data, '/user/repos').map(normalizeRepo), rate, scopes }
   }
 
   /** 修改单个仓库的可见度。需要 Administration: write 权限。 */
@@ -714,7 +715,11 @@ export class GitHubClient {
       {},
       { fresh },
     )
-    return { data: (data ?? []).map(normalizeRepo), rate, scopes }
+    return {
+      data: requireArray<RawRepo>(data, '/user/starred').map(normalizeRepo),
+      rate,
+      scopes,
+    }
   }
 
   /**
@@ -891,7 +896,7 @@ export class GitHubClient {
       {},
       { fresh },
     )
-    return { data: data ?? [], rate, scopes }
+    return { data: requireArray<Release>(data, '/releases'), rate, scopes }
   }
 
   /** 新建发行版。tag 不存在时 GitHub 会按 target_commitish 创建标签。 */
@@ -925,7 +930,7 @@ export class GitHubClient {
       {},
       { fresh },
     )
-    return { data: (data ?? []).map((r) => normalizeRepo(r) as Fork), rate, scopes }
+    return { data: requireArray<RawRepo>(data, '/forks').map((r) => normalizeRepo(r) as Fork), rate, scopes }
   }
 
   /** 复刻到当前账号。GitHub 返回 202，复刻是后台队列任务。 */
@@ -950,7 +955,7 @@ export class GitHubClient {
       {},
       { fresh: true },
     )
-    return { data: data ?? [], rate, scopes, link }
+    return { data: requireArray<Stargazer>(data, '/stargazers'), rate, scopes, link }
   }
 
   /**

@@ -270,7 +270,7 @@ export function RepoList(p: Props) {
             <Icon name="warn" size={14} />
             <span>
               {p.repos.length > 0
-                ? `刷新失败：${p.error}。下面是上次拿到的列表`
+                ? `刷新失败：${p.error.replace(/[。.]$/, '')}。下面是上次拿到的列表`
                 : p.error}
             </span>
             <button className="warn-retry" onClick={p.onRefresh}>
