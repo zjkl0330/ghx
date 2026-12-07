@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useState } from 'react'
 import type { GitHubClient } from '../lib/api'
 import {
   canUseNotifications,
+  filterThreads,
   getThreadSubscription,
   groupByRepo,
   listNotifications,
@@ -20,6 +21,23 @@ import {
 import { relTime } from '../lib/format'
 import { PageHeader, PageState } from './PageHeader'
 import { Icon } from './icons'
+
+/**
+ * 收件箱的快速筛选。
+ *
+ * reason 有十几种，但需要分开处理的就这四类：点我名的、等我审的、派给我的、
+ * CI 出结果的。其余（subscribed / author / state_change…）混在一起看就够了。
+ * 「提及我」必须同时收 mention 与 team_mention —— GitHub 把 @团队 单列了一个原因，
+ * 只按 mention 筛会漏掉一半 @。
+ */
+const REASON_FILTERS = [
+  { key: 'mention', label: '提及我', reasons: ['mention', 'team_mention'] },
+  { key: 'review_requested', label: '待审核', reasons: ['review_requested'] },
+  { key: 'assign', label: '指派给我', reasons: ['assign'] },
+  { key: 'ci_activity', label: 'CI', reasons: ['ci_activity'] },
+] as const
+
+type ReasonKey = (typeof REASON_FILTERS)[number]['key']
 
 /**
  * 通知收件箱。
@@ -47,6 +65,8 @@ export function NotificationsPage(p: {
   const [error, setError] = useState<string | null>(null)
   const [notModified, setNotModified] = useState(false)
   const [unreadOnly, setUnreadOnly] = useState(true)
+  /** null = 不按原因筛。只作用于当前这 50 条，接口本身不支持按 reason 过滤 */
+  const [reason, setReason] = useState<ReasonKey | null>(null)
   const [busy, setBusy] = useState(false)
   /** 展开订阅设置的那条通知 id（同一时间只开一条，避免整屏都是面板） */
   const [subFor, setSubFor] = useState<string | null>(null)
@@ -134,7 +154,8 @@ export function NotificationsPage(p: {
     }
   }
 
-  const shown = unreadOnly ? items.filter((t) => t.unread) : items
+  const picked = REASON_FILTERS.find((f) => f.key === reason) ?? null
+  const shown = filterThreads(items, { unreadOnly, reasons: picked?.reasons })
   const groups = groupByRepo(shown)
   const unread = unreadCount(items)
 
@@ -181,11 +202,42 @@ export function NotificationsPage(p: {
           </button>
         </div>
 
+        {/* 有通知才显示原因筛选：空收件箱上再摆一排 0 是噪声 */}
+        {items.length > 0 && (
+          <div className="chips reason-chips">
+            <button className={`chip${reason === null ? ' on' : ''}`} onClick={() => setReason(null)}>
+              全部原因
+            </button>
+            {REASON_FILTERS.map((f) => {
+              const n = filterThreads(items, { unreadOnly, reasons: f.reasons }).length
+              return (
+                <button
+                  key={f.key}
+                  className={`chip${reason === f.key ? ' on' : ''}`}
+                  // 再点一次同一颗就取消，省一个「全部原因」的来回
+                  onClick={() => setReason(reason === f.key ? null : f.key)}
+                >
+                  {f.label}
+                  {n > 0 && <em className="chip-n">{n}</em>}
+                </button>
+              )
+            })}
+          </div>
+        )}
+
         <PageState
           loading={loading && items.length === 0}
           error={error}
           onRetry={() => void load()}
-          empty={shown.length === 0 ? (unreadOnly ? '没有未读通知' : '收件箱是空的') : undefined}
+          empty={
+            shown.length === 0
+              ? picked
+                ? `没有「${picked.label}」的通知`
+                : unreadOnly
+                  ? '没有未读通知'
+                  : '收件箱是空的'
+              : undefined
+          }
         />
 
         {groups.map((g) => (

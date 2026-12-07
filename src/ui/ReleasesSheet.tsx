@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { githubUrlAt } from '../lib/mirrors'
+import { githubUrlAt, releaseDownloadUrl } from '../lib/mirrors'
 import type { GitHubClient } from '../lib/api'
 import { deleteTag } from '../lib/refs'
 import { deleteAsset, publishRelease, updateRelease } from '../lib/release-ext'
@@ -18,8 +18,10 @@ import {
 } from '../lib/releases'
 import type { Release, ReleaseAsset, Repo } from '../lib/types'
 import { formatBytes, openExternal } from '../lib/update'
+import { copyText } from '../lib/clipboard'
 import { Icon } from './icons'
 import { MarkdownView } from './MarkdownView'
+import { useLongPress } from './useLongPress'
 import { useDocTranslation } from './useDocTranslation'
 
 interface Props {
@@ -165,6 +167,20 @@ export function ReleasesSheet(p: Props) {
   const [dropTag, setDropTag] = useState(true)
   /** 待确认删除的附件 id */
   const [confirmAsset, setConfirmAsset] = useState<number | null>(null)
+
+  /**
+   * 长按附件复制直链。
+   *
+   * 复制的是 github.com 的官方地址，不是当前加速线路：这条链接是拿去发给别人、
+   * 贴进浏览器或下载工具的，带上自己的自建镜像对方根本打不开。要下载直接点一下，
+   * 走的是测速选线那一套，两条路互不影响。
+   */
+  const lp = useLongPress<{ rel: Release; asset: ReleaseAsset }>(({ rel, asset }) => {
+    const url = releaseDownloadUrl('https://github.com', p.repo.owner, p.repo.name, rel.tag_name, asset.name)
+    void copyText(url).then((ok) =>
+      p.onToast(ok ? `已复制直链 · ${asset.name}` : '复制失败，可在网页里右键复制'),
+    )
+  })
 
   const load = useCallback(
     async (fresh = false) => {
@@ -561,7 +577,20 @@ export function ReleasesSheet(p: Props) {
                           <div className="asset-list">
                             {r.assets.map((a) => (
                               <div className="asset-line" key={a.id}>
-                                <button className="asset-link" onClick={() => p.onDownloadAsset(r, a)}>
+                                <button
+                                  className="asset-link"
+                                  // 长按复制直链，正常点击仍然直接下载
+                                  onPointerDown={(e) => lp.down(e, { rel: r, asset: a })}
+                                  onPointerMove={lp.move}
+                                  onPointerUp={lp.up}
+                                  onPointerLeave={lp.cancel}
+                                  onPointerCancel={lp.cancel}
+                                  onContextMenu={(e) => lp.force(e, { rel: r, asset: a })}
+                                  onClick={() => {
+                                    if (lp.takeFired()) return
+                                    p.onDownloadAsset(r, a)
+                                  }}
+                                >
                                   <Icon name="download" size={12} />
                                   <span className="mono ellipsis">{a.name}</span>
                                   <span className="asset-size">{formatBytes(a.size)}</span>
@@ -586,6 +615,10 @@ export function ReleasesSheet(p: Props) {
                               </div>
                             ))}
                           </div>
+                        )}
+
+                        {r.assets.length > 0 && (
+                          <div className="hint asset-hint">点一下下载，长按复制官方直链。</div>
                         )}
 
                         <div className="rel-actions">

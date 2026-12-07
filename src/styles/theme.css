@@ -2200,6 +2200,45 @@ h1.title {
   padding: 2px 2px;
 }
 
+/*
+ * ── 令牌到期提醒 ──
+ *
+ * 和「有新版本」用同一条横幅的位置，但换成琥珀色：它不是可选的更新，
+ * 而是再过几天就会让所有接口 401 的硬到期。字体与间距跟 updatebar 对齐，
+ * 免得两条同时出现时高低不一。
+ */
+.tokenbar {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: calc(100% - 32px);
+  margin: 0 16px 10px;
+  padding: 9px 12px;
+  background: var(--amber-bg);
+  border: 1px solid var(--amber-line);
+  border-radius: 10px;
+  font-size: 11.5px;
+  color: var(--amber);
+  text-align: left;
+}
+
+.tokenbar.bad {
+  background: var(--red-bg);
+  border-color: var(--red-line);
+  color: var(--red-text);
+}
+
+.tokenbar span {
+  flex: 1;
+  min-width: 0;
+}
+
+.tokenbar em {
+  flex: none;
+  font-style: normal;
+  font-weight: 600;
+}
+
 /* ---- 设置页分区 ---- */
 .section-title {
   margin: 26px 0 8px;
@@ -5610,6 +5649,17 @@ button.ustat:active {
   /* 从 <a> 换成 <button> 之后：按钮默认居中，这里压回列表的左对齐 */
   text-align: left;
   padding: 0;
+  /*
+   * 长按复制直链：先掐掉系统的文字选择与 iOS 长按气泡，
+   * 否则按住 480ms 弹出来的是「拷贝 / 查询」而不是我们的回调。
+   */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.asset-hint {
+  margin-top: 6px;
 }
 
 .asset-del {
@@ -9331,6 +9381,26 @@ html[data-form^='watch'] .dlbar {
   padding: 6px 8px;
   gap: 6px;
   font-size: 10.5px;
+}
+
+/* 227px 里「还有 N 天过期」+「去续期」挤不下，去掉尾巴；整条本来就可点 */
+html[data-form^='watch'] .tokenbar {
+  /* 按钮是 inline 级盒，width:auto 会缩成内容宽 —— 这里要跟别的横幅一样通栏 */
+  width: calc(100% - 2 * var(--watch-side));
+  margin-left: var(--watch-side) !important;
+  margin-right: var(--watch-side) !important;
+  padding: 6px 8px;
+  gap: 6px;
+  font-size: 10px;
+}
+
+html[data-form^='watch'] .tokenbar em {
+  display: none;
+}
+
+/* 手表没有 hover 提示，这行说明只在有鼠标/手指的宽屏上帮忙发现长按 */
+html[data-form^='watch'] .asset-hint {
+  display: none;
 }
 
 html[data-form^='watch'] .warnbox {

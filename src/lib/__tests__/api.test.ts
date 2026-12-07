@@ -47,6 +47,24 @@ describe('GitHubClient', () => {
     expect(client.scopes).toEqual(['repo', 'workflow'])
   })
 
+  it('读取令牌过期时间响应头并转成 ISO', async () => {
+    const client = new GitHubClient({
+      token: 't',
+      fetchImpl: mockFetch(200, { login: 'zjkl' }, {
+        'github-authentication-token-expiration': '2027-01-01 08:30:00 UTC',
+      }),
+    })
+    expect(client.tokenExpiresAt).toBeNull()
+    await client.whoami()
+    expect(client.tokenExpiresAt).toBe('2027-01-01T08:30:00Z')
+  })
+
+  it('没有过期头时保持 null，不当成「永不过期」也清掉旧值', async () => {
+    const client = new GitHubClient({ token: 't', fetchImpl: mockFetch(200, { login: 'zjkl' }) })
+    await client.whoami()
+    expect(client.tokenExpiresAt).toBeNull()
+  })
+
   it('403 且配额耗尽时抛 RateLimitError', async () => {
     const client = new GitHubClient({
       token: 't',

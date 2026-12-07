@@ -10,6 +10,7 @@ import {
 } from './readme'
 import { normalizeRepo, type RawRepo } from './repos'
 import { parseLink } from './paging'
+import { parseTokenExpiration } from './tokens'
 import type {
   CompareResult,
   Fork,
@@ -190,6 +191,11 @@ export class GitHubClient {
   private readonly cache = new ResponseCache()
   rate: RateLimit | null = null
   scopes: string[] = []
+  /**
+   * 令牌过期时间（ISO）。来自 `github-authentication-token-expiration` 响应头，
+   * 永久令牌与匿名请求没有这个头，所以保持 null 表示「不知道」，不是「永不过期」。
+   */
+  tokenExpiresAt: string | null = null
 
   constructor(opts: ClientOptions) {
     // 空令牌 = 匿名客户端，只读公开数据（热门、搜索、仓库页）。
@@ -398,6 +404,9 @@ export class GitHubClient {
         .map((s) => s.trim())
         .filter(Boolean)
     }
+    // 过期时间只在带令牌的请求里出现；匿名请求没有这个头，别把上一次的值抹掉
+    const exp0 = res.headers.get('github-authentication-token-expiration')
+    if (exp0 !== null) this.tokenExpiresAt = parseTokenExpiration(exp0)
     const link = parseLink(res.headers.get('link'))
     const etag = res.headers.get('etag') ?? undefined
 

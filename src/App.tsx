@@ -139,7 +139,7 @@ import {
   type ThemePref,
 } from './lib/theme'
 import { applyFont, readFontPref, writeFontPref, type FontPref } from './lib/font'
-import { probeToken } from './lib/tokens'
+import { daysUntil, probeToken } from './lib/tokens'
 import { dismissBoot } from './lib/boot'
 import { applyAppearance, readAppearance, writeAppearance, type Appearance } from './lib/appearance'
 import { motionProfile } from './lib/motion'
@@ -1483,6 +1483,7 @@ export default function App() {
             scopes: probe.scopes,
             login: probe.login,
             avatarUrl: probe.avatarUrl,
+            expiresAt: probe.expiresAt,
             lastCheckedAt: probe.checkedAt,
             lastStatus: probe.status,
           })
@@ -1937,6 +1938,7 @@ export default function App() {
               scopes: probe.scopes,
               login: probe.login,
               avatarUrl: probe.avatarUrl,
+              expiresAt: probe.expiresAt,
               lastCheckedAt: probe.checkedAt,
               lastStatus: probe.status,
             })
@@ -2028,6 +2030,7 @@ export default function App() {
       const updated = await v.update(id, {
         scopes: probe.scopes,
         login: probe.login,
+        expiresAt: probe.expiresAt,
         lastCheckedAt: probe.checkedAt,
         lastStatus: probe.status,
       })
@@ -3184,6 +3187,12 @@ export default function App() {
 
   const activeRecord = records.find((r) => r.id === activeId) ?? null
 
+  /*
+   * 令牌快过期就在首页挂一条。只看当前账号 —— 多账号下别的令牌到期不该在这屏报警。
+   * 14 天是留得及续期的窗口；已过期给负数，文案换成「已过期」。
+   */
+  const tokenWarnDays = activeRecord ? daysUntil(activeRecord.expiresAt) : null
+
   /**
    * 首次进入主界面时自动拉一次。
    *
@@ -3412,6 +3421,8 @@ export default function App() {
           onOpenNotifications={() => pushTo({ kind: 'notifications' })}
           descZh={descZh}
           onOpenRepo={(r) => openDetail(r)}
+          tokenDays={tokenWarnDays !== null && tokenWarnDays <= 14 ? tokenWarnDays : null}
+          onOpenTokens={() => pushTo({ kind: 'tokens' })}
           updateVersion={updateResult?.hasUpdate ? (updateResult.info?.version ?? null) : null}
           updateBeta={!!updateResult?.info?.prerelease}
           onOpenUpdate={() => void runCheck(true)}

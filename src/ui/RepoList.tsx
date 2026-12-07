@@ -72,6 +72,12 @@ interface Props {
   /** 这条更新是不是预发布，用来在横幅上标「测试版」 */
   updateBeta?: boolean
   onOpenUpdate: () => void
+  /**
+   * 当前账号令牌的剩余天数，14 天内（含已过期为负数）才有值。
+   * 过期后所有接口都会 401，与其等用户点到红字，不如在首页先提醒。
+   */
+  tokenDays?: number | null
+  onOpenTokens?: () => void
   onCreate: () => void
   canCreate: boolean
   sort: RepoSort
@@ -218,6 +224,16 @@ export function RepoList(p: Props) {
             </button>
           </div>
         </div>
+
+        {p.tokenDays != null && p.onOpenTokens && (
+          <button className={`tokenbar${p.tokenDays < 0 ? ' bad' : ''}`} onClick={p.onOpenTokens}>
+            <Icon name="clock" size={14} />
+            <span className="ellipsis">
+              {p.tokenDays < 0 ? '令牌已过期，接口会全部失败' : `令牌还有 ${p.tokenDays} 天过期`}
+            </span>
+            <em>去续期</em>
+          </button>
+        )}
 
         {p.updateVersion && (
           <div className="updatebar">

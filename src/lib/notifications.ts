@@ -101,14 +101,21 @@ export function subjectTarget(t: NotificationThread): { kind: 'issue' | 'pull' |
   return { kind: 'repo', owner, repo }
 }
 
-/** 按未读/原因筛选 */
+/**
+ * 按未读 / 原因筛选。
+ *
+ * reason 收单个或一组：界面上「提及我」要同时含 mention 与 team_mention，
+ * 只认一个值就得让用户在两颗胶囊之间来回点，等于没做聚合。
+ */
 export function filterThreads(
   list: NotificationThread[],
-  opts: { unreadOnly?: boolean; reason?: string } = {},
+  opts: { unreadOnly?: boolean; reason?: string; reasons?: readonly string[] } = {},
 ): NotificationThread[] {
+  const allow = opts.reasons && opts.reasons.length > 0 ? new Set(opts.reasons) : null
   return list.filter((t) => {
     if (opts.unreadOnly && !t.unread) return false
     if (opts.reason && t.reason !== opts.reason) return false
+    if (allow && !allow.has(t.reason)) return false
     return true
   })
 }

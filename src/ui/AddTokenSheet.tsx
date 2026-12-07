@@ -78,7 +78,9 @@ export function AddTokenSheet({ busy, error, onCancel, onOpenCreateToken, onSubm
         <div className="field">
           <label htmlFor="te">过期时间（可选）</label>
           <input id="te" type="date" value={expires} onChange={(e) => setExpires(e.target.value)} />
-          <div className="hint">GitHub 不会在接口里返回过期时间，填了才能提前提醒。</div>
+          <div className="hint">
+            可以先不填：联网校验时会读 GitHub 返回的过期时间。手填只给离线与旧端点兜底。
+          </div>
         </div>
 
         <div className="field">
