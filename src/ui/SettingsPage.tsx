@@ -119,6 +119,8 @@ interface Props {
   onClearReveal: () => void
   /** 备份与恢复（导出设置+账号，可含密钥；支持存到云盘） */
   onOpenBackup: () => void
+  /** 关于：作者、功能、免责声明、官网 */
+  onOpenAbout: () => void
   onSaveBaseUrl: (url: string) => void
   mirrorAuto: boolean
   mirrorSpeed: number | null
@@ -1038,6 +1040,21 @@ export function SettingsPage(p: Props) {
             <button className="btn danger block" style={{ marginTop: 10 }} onClick={p.onClearAudit}>
               <Icon name="trash" size={14} />
               清空审计日志
+            </button>
+          </div>
+
+          <div className="section-title">关于</div>
+          <div className="panel">
+            {/*
+              单独一页，不塞进「版本与更新」：关于页里还有作者、免责声明与官网，
+              那三样和「有没有新版本」不是一回事，混在一起会把更新按钮挤下去。
+            */}
+            <button className="linkrow" onClick={p.onOpenAbout}>
+              <span className="linkrow-main">
+                <b>关于 ghx</b>
+                <i>v{p.version} · 作者 · 功能介绍 · 免责声明 · 官方网站</i>
+              </span>
+              <Icon name="chevron" size={13} className="linkrow-arrow" />
             </button>
           </div>
 

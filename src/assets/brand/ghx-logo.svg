@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!--
+    ghx 应用图标：底板（assets/icon/ghx-tile.svg）+ 标记（assets/icon/ghx-mark.svg）合在一起。
+    打包用的图标由 scripts 里那套流程从这两份单独的文件生成；这里这一份只给界面显示用
+    （关于页、官网）。改底板或标记时三份要一起改，`about.test.ts` 会盯着别漂。
+  -->
+  <defs>
+    <linearGradient id="bg" x1="0.08" y1="0" x2="0.92" y2="1">
+      <stop offset="0" stop-color="#ffffff" />
+      <stop offset="0.46" stop-color="#fbfcfd" />
+      <stop offset="1" stop-color="#eef1f5" />
+    </linearGradient>
+    <radialGradient id="aura" cx="0.26" cy="0.1" r="0.76">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.95" />
+      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0.34" />
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.62" stop-color="#0d1117" stop-opacity="0" />
+      <stop offset="1" stop-color="#0d1117" stop-opacity="0.07" />
+    </linearGradient>
+    <linearGradient id="disk" gradientUnits="userSpaceOnUse" x1="200" y1="150" x2="860" y2="900">
+      <stop offset="0" stop-color="#242c36" />
+      <stop offset="0.5" stop-color="#141a22" />
+      <stop offset="1" stop-color="#080b10" />
+    </linearGradient>
+    <filter id="spec" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="58" />
+    </filter>
+    <clipPath id="tile">
+      <rect width="1024" height="1024" rx="232" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#tile)">
+    <rect width="1024" height="1024" fill="url(#bg)" />
+    <rect width="1024" height="1024" fill="url(#aura)" />
+    <ellipse cx="286" cy="52" rx="430" ry="132" fill="#ffffff" opacity="0.85" filter="url(#spec)" />
+    <rect width="1024" height="1024" fill="url(#shade)" />
+  </g>
+  <rect x="3" y="3" width="1018" height="1018" rx="229" fill="none" stroke="#0d1117" stroke-opacity="0.115" stroke-width="6" />
+
+  <!-- 标记缩到 60%，围绕画布中心缩放：856×0.6=513.6，左边界落在 (1024-513.6)/2=255.2，
+       标记自身的左边界是 84，所以平移量 = 255.2 − 84×0.6 = 204.8 -->
+  <g transform="translate(204.8 204.8) scale(0.6)">
+    <g transform="translate(84 84) scale(53.5)">
+      <path fill="url(#disk)" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
+    </g>
+  </g>
+</svg>

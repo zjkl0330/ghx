@@ -254,6 +254,7 @@ import { slidePageIn } from './ui/slidePage'
 import { useWatchDock } from './ui/useWatchDock'
 import { useWatchSwipe } from './ui/useWatchSwipe'
 import { AccountSheet } from './ui/AccountSheet'
+import { AboutPage } from './ui/AboutPage'
 import { AddTokenSheet } from './ui/AddTokenSheet'
 import { AuditLog } from './ui/AuditLog'
 import { BackupSheet } from './ui/BackupSheet'
@@ -3679,6 +3680,7 @@ export default function App() {
             setSheet('reveal')
           }}
           onOpenBackup={() => setSheet('backup')}
+          onOpenAbout={() => pushTo({ kind: 'about' })}
           mirrorAuto={mirrorAuto}
           mirrorSpeed={currentSpeed}
           mirrorCheckedAt={probe.at}
@@ -3735,6 +3737,16 @@ export default function App() {
               setAudit([])
               showToast('审计日志已清空')
             })
+          }}
+        />
+      )}
+
+      {route?.kind === 'about' && (
+        <AboutPage
+          onBack={popTo}
+          onOpenLink={(url) => {
+            // 外链统一走系统浏览器：关于页里的官网 / 仓库 / 反馈都不该把当前页面顶掉
+            void openExternal(url).catch((err: Error) => showToast(err.message || '没有可用的浏览器'))
           }}
         />
       )}

@@ -9848,3 +9848,252 @@ html[data-form^='watch'] .lbconfirm .btn {
   height: 24px;
   font-size: 10px;
 }
+
+/* ---- 关于页 ----
+ *
+ * 这一页是「给人看」的，不是「给手点」的：字号比列表大一号，行距放开。
+ * 底色一律走主题变量，浅色下就是白底 + #d0d7de 描边，和 App 其它面板同一套；
+ * 品牌块额外叠一层极淡的强调色光晕，免得整页全是灰框、分不出主次。
+ */
+.about-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 15px 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background:
+    radial-gradient(92% 130% at 2% 0%, rgba(var(--accent-rgb), 0.1), transparent 62%),
+    var(--surface);
+}
+
+.about-tile {
+  width: 64px;
+  height: 64px;
+  flex: none;
+  border-radius: 15px;
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 18px rgba(31, 35, 40, 0.14);
+}
+
+.about-brand-main {
+  min-width: 0;
+}
+
+.about-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 22px;
+  font-weight: 750;
+  letter-spacing: -0.5px;
+  line-height: 1.1;
+}
+
+.about-ver {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--text-dim);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 7px;
+}
+
+.about-tag {
+  margin-top: 5px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+
+.about-lede {
+  margin-top: 12px;
+  font-size: 12.5px;
+  line-height: 1.72;
+  color: var(--text-2);
+}
+
+.about-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.about-chips span {
+  font-size: 10.5px;
+  color: var(--text-dim);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 3px 8px;
+}
+
+/* 两个作者并排；手机上一栏放两列会把「ghx 最初由他写出来」拆成四行，
+ * 所以最小列宽卡在 260px —— 390px 的手机放不下两列，自动落成一行一个；
+ * 平板 / 桌面才并排。 */
+.about-authors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 8px;
+}
+
+.about-author {
+  display: flex;
+  gap: 11px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.about-ava {
+  width: 48px;
+  height: 48px;
+  flex: none;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.about-a-main {
+  min-width: 0;
+}
+
+.about-a-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.about-a-top b {
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.about-role {
+  font-size: 9.5px;
+  line-height: 1;
+  color: rgb(var(--accent-fg-rgb));
+  background: var(--blue-soft-2);
+  border: 1px solid var(--blue-line-soft);
+  border-radius: 999px;
+  padding: 3px 6px;
+}
+
+.about-a-handle {
+  margin-top: 3px;
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
+.about-a-note {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
+.about-a-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 7px 0 0;
+  font-size: 10.5px;
+  text-decoration: none;
+}
+
+.about-feats {
+  display: grid;
+  gap: 8px;
+}
+
+.about-feat {
+  padding: 12px 12px 11px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.about-feat-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.about-feat-ic {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: rgb(var(--accent-fg-rgb));
+  background: var(--blue-soft-2);
+  border: 1px solid var(--blue-line-soft);
+}
+
+.about-feat-list {
+  list-style: none;
+  margin: 9px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.about-feat-list li {
+  display: grid;
+  gap: 2px;
+}
+
+.about-feat-list b {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.about-feat-list span {
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--text-dim);
+}
+
+.about-legal ul {
+  margin: 0;
+  padding-left: 15px;
+  display: grid;
+  gap: 8px;
+}
+
+.about-legal li {
+  font-size: 11px;
+  line-height: 1.65;
+  color: var(--text-2);
+}
+
+.about-legal li::marker {
+  color: var(--text-dim);
+}
+
+/* 表盘：两栏会挤成两行字，直接单栏；头像与图标各收一档 */
+html[data-form^='watch'] .about-authors {
+  grid-template-columns: 1fr;
+}
+
+html[data-form^='watch'] .about-tile {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+}
+
+html[data-form^='watch'] .about-name {
+  font-size: 18px;
+}
+
+html[data-form^='watch'] .about-ava {
+  width: 38px;
+  height: 38px;
+}

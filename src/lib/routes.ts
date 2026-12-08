@@ -18,6 +18,8 @@ export type Route =
   | { kind: 'settings' }
   | { kind: 'tokens' }
   | { kind: 'audit' }
+  /** 关于：作者、功能、免责声明、官网。设置里的入口进来 */
+  | { kind: 'about' }
   | { kind: 'notifications' }
   | { kind: 'search'; repo?: string }
   | { kind: 'user'; login: string }
@@ -77,7 +79,7 @@ export function replaceTop(stack: Route[], next: Route): Route[] {
 }
 
 /**
- * 面板类路由：「我的」以及它下面的设置、令牌、审计。
+ * 面板类路由：「我的」以及它下面的设置、令牌、审计、关于。
  *
  * 这些都是配置入口，不是内容。恢复现场时落在这里，等于一打开 App 就停在
  * 「我的」页，仓库列表反而看不见 —— 现场该记的是「上次看到哪个仓库、哪个
@@ -88,6 +90,7 @@ const PANEL_KINDS: ReadonlySet<Route['kind']> = new Set<Route['kind']>([
   'settings',
   'tokens',
   'audit',
+  'about',
 ])
 
 /**
@@ -158,6 +161,8 @@ export function routeLabel(r: Route): string {
       return '令牌'
     case 'audit':
       return '审计日志'
+    case 'about':
+      return '关于'
     case 'notifications':
       return '通知'
     case 'search':

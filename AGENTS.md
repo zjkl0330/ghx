@@ -114,6 +114,7 @@ Capacitor 7 + React 19 + TypeScript + Vite。没有 router、没有 markdown 库
 | `appearance.ts` | 外观偏好（强调色 / 底栏形态 / 底栏文字 / 背景 / 玻璃 / 动效）：`normalizeAppearance` 逐字段兜底、`applyAppearance` 只写 `<html data-*>`、`ACCENTS` 色板、`accentSwatch` |
 | `boot.ts` | 首屏遮罩的撤除：给 `#boot` 打 `data-leaving`，`transitionend` + 420ms 超时双保险，重复调用幂等 |
 | `format.ts` | 相对时间、短日期、体积、紧凑数字、路径切分 |
+| `about.ts` | 关于页与官网共用的文本：两位作者（含头像文件名与是否给链接）、免责声明五条、功能介绍四组、官网 / 仓库 / 发行版 / 反馈四个地址。组件不写死文案，单测直接对着数据断言；`site/index.html` 与它的同步也在这里盯着 |
 | `download.ts` | 下载域：`DownloadTarget`（apk/asset/archive）、`mirrorOfUrl`、`measureRoutes`（**分批并发**）、`rankRoutes`（先分档再比速度）、`SpeedBoard`（按站点存、按自然日有效）、`parseDlParts` / `PARTS_OF` / `PARTS_LABEL`（**6 档分片**，旧值 `multi` 迁移成 `auto`）、`parseDlSaveDir` / `DL_SAVE_LABEL` / `dlSaveDirHint`（**保存位置三档**）、`bgDownloadView`（后台下载横幅文案，纯函数可测） |
 | `native-download.ts` | 原生下载桥：`status` / `exists` / `takePending` / `notifyState` / `openNotifySettings` / `discardResume`，`status` 带 `resumeBytes` / `resumable` / `resumed`，字段与 `DownloadPlugin.java` 逐项对齐；另存的 `saveToPublic` / `mimeOfName` 从 `savefile.ts` 转出（Exporter 插件只在那里注册一次） |
 | `dl-history.ts` | 下载记录：`pushRecord` / `parseHistory` / `removeRecord`，上限 60、去重键 `repo\|kind\|name`、取消不留记录 |
@@ -128,7 +129,7 @@ Capacitor 7 + React 19 + TypeScript + Vite。没有 router、没有 markdown 库
 
 ### ui（组件）
 
-`RepoList` 主列表 · `RepoDetailSheet` 仓库详情动作 · `ReadmeSheet` 自述阅读+机翻 · `StarsPage` 星标 · `HotPage` 热门/搜索 · `PipelinesPage` 流水线二级页 · `WorkflowSheet`/`RunSheet` 工作流与运行 · `LogSheet` **日志与产物** · `ReleasesSheet` **发行版列表 + 说明渲染与机翻** · `ForksSheet` · `StargazersSheet` **star 名单（头像多源回退、最多 3 页）** · `VisibilitySheet` 批量可见度 · `CreateRepoSheet` · `SortSheet` · `MirrorSheet` **加速站管理** · `ProfilePage` 个人页 · `SettingsPage` 设置 · `TokenVault` 令牌库 · `AuditLog` · `GuardSheet`/`UnlockScreen`/`LockedScreen` 口令三件套 · `UpdateSheet` · `RepoPickerSheet` · `useDescTranslation` 简介批量机翻 hook · `icons.tsx`
+`RepoList` 主列表 · `RepoDetailSheet` 仓库详情动作 · `ReadmeSheet` 自述阅读+机翻 · `StarsPage` 星标 · `HotPage` 热门/搜索 · `PipelinesPage` 流水线二级页 · `WorkflowSheet`/`RunSheet` 工作流与运行 · `LogSheet` **日志与产物** · `ReleasesSheet` **发行版列表 + 说明渲染与机翻** · `ForksSheet` · `StargazersSheet` **star 名单（头像多源回退、最多 3 页）** · `VisibilitySheet` 批量可见度 · `CreateRepoSheet` · `SortSheet` · `MirrorSheet` **加速站管理** · `ProfilePage` 个人页 · `SettingsPage` 设置 · `AboutPage` **关于（作者 / 功能 / 免责 / 官网）** · `TokenVault` 令牌库 · `AuditLog` · `GuardSheet`/`UnlockScreen`/`LockedScreen` 口令三件套 · `UpdateSheet` · `RepoPickerSheet` · `useDescTranslation` 简介批量机翻 hook · `icons.tsx`
 
 第二批（v0.5.3）：`RepoPage` 仓库主页（自述/发行版/分支/流水线/复刻/设置 chips + 代码/Issues/PR/动作页签）· `IssuesPage`/`IssuePage` · `PullsPage`（含 `PullPage`）/`DiffView` · `CodePage`（含 `FileEditor`）· `CommitsPage`（含 `CommitPage`）· `RefsPage` · `NotificationsPage` · `SearchPage` · `UserPage` · `RepoAdminPage` · `ComposeSheet` 新建 Issue/PR · `MarkdownView` 通用渲染（表格/任务列表）· `PageHeader`+`PageState` 统一顶栏与状态 · `useLoad` 统一加载 hook
 
@@ -898,7 +899,7 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - 踩坑：动画进行中用 Playwright 截图会拍到「双帧叠影」（前一帧背景 + 当前帧弹层），看着像弹层半透明 —— 实际渲染没这回事，所以 `verify-motion.py` 的截图挪到落定后，动效由 `getAnimations()` / `animation-delay` 数值断言证明。
   - 验收：`verify-motion.py` 17 条，反向验证（抽掉 `.page` / `.sheet` 动画与整块 delay）挂 5 条。
 
-- **v1.8.3（未发版）**：热门页接了第三方榜单，榜单来源从「一种」变成「三种」。
+- **v1.8.3（未发版）**：热门页接了第三方榜单（一种→三种），设置里加了「关于」页，官网挂上 GitHub Pages。
   - **问题不在「榜太少」，在「榜太偏」**：原来那份榜是 `search` 近似 —— `created:>=… stars:>=10` 再按日均涨星重排，回答的是「最近新冒头的小仓库」。大仓库天天涨的星比它多，却永远进不了这张表；原站 `github.com/trending` 那份「过去 24 小时涨得最多」在 App 里根本看不到。
   - **选源就地验证过（2026-12-08）**：OSS Insight 的 API 12 月 4 日已关停（410，附关停公告）；`api.gitterapp.com` / `gh-trending-api.*` / `gh-stars.com` / `gitstar-ranking.com` 要么域名不通、要么 404；HackerTab 的数据接口对任何版本号都回「Outdated version」。活下来且能用的只有两家：**GitStock**（`gitstock.org/api/v1/github/trending`，逐小时抓原站存快照，回 `ACAO: *`，带 `stars_gained`，还支持 `description_lang=zh` 直接要中文简介）与 **HelloGitHub**（`api.hellogithub.com/v1/?sort_by=featured&page=N`，中文人工精选，20 条/页带 `has_more`，但**没有 star 字段**）。
   - **两份榜的能力不一样，界面就得分开**（见「第三方榜单」一节）：Trending 没有语言筛选（上游只存全语言榜）、精选没有时间档也没有星数。共用一套控件的结果是一排假按钮和满屏「★ 0」。
@@ -909,6 +910,11 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - **换来源要清现场**：`HotPref` 加 `source`（老偏好没有就按 GitHub 读）；第三方缓存按 (来源, 周期) 存，不按账号分 —— 公开数据换号看到的是一样的；切来源先贴目标来源的缓存再请求，找不到才露骨架。
   - 验收：单测 2060 → 2085（解析 19 条：脏条目丢号重排 / 涨星 0 / 星数缺失 / 无时区时间按 UTC / 重复去重；取数 5 条；缓存 6 条；来源表 5 条）；`scripts/verify-trends.py` 六段（默认 GitHub 有语言筛选 → 切 Trending 后语言筛选消失但涨星与署名都在 → 切精选没有时间档也不出现「★ 0」→ 接口 502 时红条说实话 → 切回 GitHub 控件复原 → 全程无 pageerror）。反向验证：把星数兜底改成 `stars ?? 0`，[C] 立刻报 `★ 0`。
   - 顺带补了两条约束进脚本：手表 280px 下两排分段控件 + 三行榜单仍放得下（截图 `docs/screenshots/trends-trending.png` / `trends-hellogithub.png`）。
+  - **关于页是独立路由**（`{kind:'about'}`），不是弹层：作者、12 条功能、5 条免责、四个官方链接加起来两屏多，塞进底部弹层只能靠内滚动，返回键语义也乱。路由表里同时进 `PANEL_KINDS` —— 它是配置面板，恢复现场时不能停在「关于」上，否则一启动就在看作者。
+  - **头像不放大图**：两张 144px WebP（4–7 KB）进 `src/assets/avatars/`，官网另存 192px 一份。原作者 827802685 不是 GitHub 账号（`api.github.com/users/827802685` 回 404），头像是按 QQ 号从 `q1.qlogo.cn` 取的；**这张是推断，未经本人确认**，换图只需替换同名的两个文件。已确认的那位直接写 `href`，没有公开主页的那位 `href: null`，不给假链接。
+  - **文案收在 `lib/about.ts`**：关于页和官网写的是同一批事实，一边改一边忘就会「App 里说是 A、网页上说是 B」。`about.test.ts` 断言作者名、作者介绍、官网地址、免责关键词在两边都在，官网漏一条就红。
+  - **官网是单文件**（`site/index.html`，CSS 内联、零 JS、零统计）：白底 + `#d0d7de` 描边，色值直接对齐浅色主题，不跟随系统深色。发布到 `zjkl0330.github.io` 仓库根目录（用户站点仓库名必须是 `<用户名>.github.io`，`.nojekyll` 关掉 Jekyll）。手机端「界面」三张截图是横向 scroll-snap，不竖着排三屏。
+  - 验收：单测 2085 → 2097（关于页 12 条）；`scripts/verify-about.py` 七段（入口存在且副标题带版本 → 标题与副标题 → 两位作者与角色 → 两张头像 `naturalWidth>0` → 四组功能 12 条 + 5 条免责 → 点官网打开 `https://zjkl0330.github.io/` → 返回两层落到「我的」→ 280px 不横向溢出 → 无 pageerror）。反向验证：把作者数组砍成一位，[B] 立刻红。
 
 - **v1.8.2**：点 star 报「连不上 GitHub」的回归修复，外加把「列表接口回 200 但不是数组」这一类收干净。
   - **star 的根因不在网络**。v1.8.1 加超时的时候引入了 `watchBody`：为了把超时生命线延长到「body 读完」，它用 `new Response(body, { status })` 重造响应。规范禁止 204/205/304 带体，构造器直接抛 `TypeError: Invalid response status code 204`，被包成 `NetworkError` → 界面「连不上 GitHub，检查网络或换加速站」。原代码以为 `if (!res.body)` 能挡住 204，但经代理 / Service Worker / 部分 WebView 时 204 会带回一个空的 ReadableStream，`res.body` 不是 null，于是照样走到重建那步炸掉。GET 200 有体永远走不到，所以症状是「能看不能点」。修法是新增 `NULL_BODY_STATUS`（101/204/205/304）按状态码显式绕开，不再只信 `res.body`。
