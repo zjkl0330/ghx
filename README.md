@@ -349,7 +349,7 @@ GitHub 的个人主页 README，其实就是 `{login}/{login}` 这个同名仓�
 
 从 [Releases](https://github.com/zjkl0330/ghx/releases) 下载 `ghx-<版本>-debug.apk` 直接安装。要求 Android 6.0+（minSdk 23）。
 
-官网 [zjkl0330.github.io](https://zjkl0330.github.io/) 只有一页静态说明（介绍、作者、免责声明），不放统计脚本；安装包一律从 Releases 取，官网不镜像任何文件。
+官网 [zjkl0330.github.io/ghx](https://zjkl0330.github.io/ghx/) 只有一页静态说明（介绍、作者、免责声明），不放统计脚本；安装包一律从 Releases 取，官网不镜像任何文件。
 
 打开即用，不设口令、不弹解锁页。要加锁的话去「设置 → 安全 → 开启启动验证」，口令至少 8 位，忘了无法找回。
 

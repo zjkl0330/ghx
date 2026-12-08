@@ -913,8 +913,9 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - **关于页是独立路由**（`{kind:'about'}`），不是弹层：作者、12 条功能、5 条免责、四个官方链接加起来两屏多，塞进底部弹层只能靠内滚动，返回键语义也乱。路由表里同时进 `PANEL_KINDS` —— 它是配置面板，恢复现场时不能停在「关于」上，否则一启动就在看作者。
   - **头像不放大图**：两张 144px WebP（4–7 KB）进 `src/assets/avatars/`，官网另存 192px 一份。原作者 827802685 不是 GitHub 账号（`api.github.com/users/827802685` 回 404），头像是按 QQ 号从 `q1.qlogo.cn` 取的；**这张是推断，未经本人确认**，换图只需替换同名的两个文件。已确认的那位直接写 `href`，没有公开主页的那位 `href: null`，不给假链接。
   - **文案收在 `lib/about.ts`**：关于页和官网写的是同一批事实，一边改一边忘就会「App 里说是 A、网页上说是 B」。`about.test.ts` 断言作者名、作者介绍、官网地址、免责关键词在两边都在，官网漏一条就红。
-  - **官网是单文件**（`site/index.html`，CSS 内联、零 JS、零统计）：白底 + `#d0d7de` 描边，色值直接对齐浅色主题，不跟随系统深色。发布到 `zjkl0330.github.io` 仓库根目录（用户站点仓库名必须是 `<用户名>.github.io`，`.nojekyll` 关掉 Jekyll）。手机端「界面」三张截图是横向 scroll-snap，不竖着排三屏。
-  - 验收：单测 2085 → 2097（关于页 12 条）；`scripts/verify-about.py` 七段（入口存在且副标题带版本 → 标题与副标题 → 两位作者与角色 → 两张头像 `naturalWidth>0` → 四组功能 12 条 + 5 条免责 → 点官网打开 `https://zjkl0330.github.io/` → 返回两层落到「我的」→ 280px 不横向溢出 → 无 pageerror）。反向验证：把作者数组砍成一位，[B] 立刻红。
+  - **官网是单文件**（`site/index.html`，CSS 内联、零 JS、零统计）：白底 + `#d0d7de` 描边，色值直接对齐浅色主题，不跟随系统深色。手机端「界面」三张截图是横向 scroll-snap，不竖着排三屏。
+  - **官网发布在 ghx 自己的仓库里**（`https://zjkl0330.github.io/ghx/`），由 `.github/workflows/pages.yml` 在 `site/**` 变动时把目录作为 artifact 交给 Pages（Settings → Pages 的 Source 必须是 GitHub Actions）。早先建过独立的 `<用户名>.github.io` 仓库只为让路径不带前缀，代价是多养一个仓库、官网改动要去另一处提交，已删。项目站点挂在子路径下，**页面里所有资源引用必须写相对路径**（`assets/…`，不能 `/assets/…`），只有 `canonical` / `og:url` / `og:image` 三处写绝对地址。
+  - 验收：单测 2085 → 2097（关于页 12 条）；`scripts/verify-about.py` 七段（入口存在且副标题带版本 → 标题与副标题 → 两位作者与角色 → 两张头像 `naturalWidth>0` → 四组功能 12 条 + 5 条免责 → 点官网打开 `https://zjkl0330.github.io/ghx/` → 返回两层落到「我的」→ 280px 不横向溢出 → 无 pageerror）。反向验证：把作者数组砍成一位，[B] 立刻红。
 
 - **v1.8.2**：点 star 报「连不上 GitHub」的回归修复，外加把「列表接口回 200 但不是数组」这一类收干净。
   - **star 的根因不在网络**。v1.8.1 加超时的时候引入了 `watchBody`：为了把超时生命线延长到「body 读完」，它用 `new Response(body, { status })` 重造响应。规范禁止 204/205/304 带体，构造器直接抛 `TypeError: Invalid response status code 204`，被包成 `NetworkError` → 界面「连不上 GitHub，检查网络或换加速站」。原代码以为 `if (!res.body)` 能挡住 204，但经代理 / Service Worker / 部分 WebView 时 204 会带回一个空的 ReadableStream，`res.body` 不是 null，于是照样走到重建那步炸掉。GET 200 有体永远走不到，所以症状是「能看不能点」。修法是新增 `NULL_BODY_STATUS`（101/204/205/304）按状态码显式绕开，不再只信 `res.body`。

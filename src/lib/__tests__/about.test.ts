@@ -57,7 +57,7 @@ describe('作者', () => {
 
 describe('链接', () => {
   it('官网是 https 且以 / 结尾（拼相对路径不会吃掉最后一段）', () => {
-    expect(SITE_URL).toBe('https://zjkl0330.github.io/')
+    expect(SITE_URL).toBe('https://zjkl0330.github.io/ghx/')
     expect(SITE).toContain(SITE_URL)
   })
 

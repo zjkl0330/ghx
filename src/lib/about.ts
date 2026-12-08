@@ -9,9 +9,15 @@
  * 这里只放「事实」，不放版式。图标、分组、排版都在 `ui/AboutPage.tsx`。
  */
 
-/** 官网。GitHub Pages 的用户站点，仓库名必须是 `<用户名>.github.io`。 */
-export const SITE_URL = 'https://zjkl0330.github.io/'
-export const SITE_LABEL = 'zjkl0330.github.io'
+/**
+ * 官网。GitHub Pages 的项目站点，和源码在同一个仓库，发布子目录 `site/`。
+ *
+ * 早先挂在独立的 `<用户名>.github.io` 仓库上，好处只是路径不带前缀；为这点
+ * 便利多养一个仓库、官网改动还要记得去另一处提交，不划算。搬回来以后所有
+ * 资源引用都写成相对路径（`assets/…`），换子路径、换域名都不用动页面。
+ */
+export const SITE_URL = 'https://zjkl0330.github.io/ghx/'
+export const SITE_LABEL = 'zjkl0330.github.io/ghx'
 
 export const REPO_URL = 'https://github.com/zjkl0330/ghx'
 export const RELEASES_URL = 'https://github.com/zjkl0330/ghx/releases'

@@ -6,7 +6,7 @@
   [B] 两个作者都在，头像真的加载出来了（naturalWidth > 0）——
       只看 <img> 存在是没用的，src 写错时浏览器照样有一个空盒子；
   [C] 四组功能 + 五条免责声明全在；
-  [D] 「官方网站」点下去打开的是 https://zjkl0330.github.io/（拦 window.open，不真开）；
+  [D] 「官方网站」点下去打开的是 https://zjkl0330.github.io/ghx/（拦 window.open，不真开）；
   [E] 返回键退回设置，没有再退一层就掉出 App；
   [F] 280px 手表宽度下不横向溢出。
 
@@ -22,7 +22,7 @@ from playwright.sync_api import sync_playwright
 
 BASE = 'http://127.0.0.1:4173/'
 OUT = 'docs/screenshots'
-SITE = 'https://zjkl0330.github.io/'
+SITE = 'https://zjkl0330.github.io/ghx/'
 
 FAIL = []
 
@@ -154,7 +154,7 @@ def main():
 
         print('[D] 官方网站点得开')
         link = pg.locator('button.linkrow', has_text='官方网站').first
-        check('官网一行显示域名', 'zjkl0330.github.io' in link.inner_text(), link.inner_text())
+        check('官网一行显示域名', 'zjkl0330.github.io/ghx' in link.inner_text(), link.inner_text())
         link.scroll_into_view_if_needed()
         link.click()
         pg.wait_for_timeout(300)

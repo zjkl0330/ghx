@@ -1,0 +1,57 @@
+name: pages
+
+# 官网就是仓库里的 site/ 目录，push 到 main 自动发到
+# https://zjkl0330.github.io/ghx/ 。
+#
+# 早先发布在独立的 <用户名>.github.io 仓库，只为让路径不带前缀；代价是多养
+# 一个仓库、官网改动要记得去另一处提交。搬回同一个仓库后，页面里所有资源都
+# 写成相对路径（assets/…），子路径前缀由 Pages 自己拼，不用改 HTML。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 官网没有并发写的场景，但两次部署抢同一个 environment 会互相打断，
+# 所以排队而不是取消：宁可慢一次，也别让线上停在半个版本上。
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # site/README.md 是给维护者看的发布说明，不该变成线上一个可访问的页面
+      - name: Stage
+        run: |
+          rm -rf _site
+          cp -r site _site
+          rm -f _site/README.md
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy
+        id: deploy
+        uses: actions/deploy-pages@v4
