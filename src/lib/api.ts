@@ -154,6 +154,15 @@ export interface GraphQLError {
 export const REQUEST_TIMEOUT_MS = 25_000
 
 /**
+ * 规范上「不能有 body」的状态码。
+ *
+ * `new Response(body, { status })` 对这几个码会直接抛 TypeError，
+ * 所以 `watchBody` 必须绕开重建 —— 详见那里的注释（v1.8.1 点 star 报「连不上」的根因）。
+ * 101 是协议切换，浏览器不会把它交给 fetch，列在这里只是求全。
+ */
+const NULL_BODY_STATUS = new Set([101, 204, 205, 304])
+
+/**
  * 上传 / 下载类请求的超时。
  *
  * 附件上传、日志 zip 这种是按体积算的，几十兆在 3G 上本来就要几分钟，
@@ -298,8 +307,23 @@ export class GitHubClient {
    * 读它的调用方拿到 NetworkError。
    */
   private watchBody(res: Response, cleanup: () => void, asNetwork: (err: unknown) => unknown): Response {
-    // 204 / 304 没有 body，不必包一层
+    /*
+     * 204 / 205 / 304 一律不包，**不能只看 `res.body` 是否为 null**。
+     *
+     * 这是 v1.8.1 那轮加超时后冒出来的真故障：star 的 PUT、取消 star 的 DELETE
+     * 都回 204，本来「没有 body」该走上面那条捷径回去。但 `res.body` 并不总为 null ——
+     * 经代理 / Service Worker / 部分 WebView 时，204 会带回来一个空的 ReadableStream。
+     * 于是走到下面 `new Response(body, { status: 204 })`，规范禁止 null body status
+     * 带体，构造器直接抛 `TypeError: Response constructor: Invalid response status code 204`，
+     * 被 `asNetwork` 包成 NetworkError —— 界面显示「连不上 GitHub，检查网络或换加速站」。
+     * 症状极具误导性：浏览一切正常（GET 200 有体，走不到这条路），只有点 star 报错。
+     * 用户实测就是「点 star 会显示连不上 github」，且只在 v1.8.1 之后出现。
+     */
     if (!res.body) {
+      cleanup()
+      return res
+    }
+    if (NULL_BODY_STATUS.has(res.status)) {
       cleanup()
       return res
     }
@@ -359,11 +383,18 @@ export class GitHubClient {
    *
    * conditional=true 时会带上 If-None-Match，304 直接复用本地那份，
    * 用于通知这类「高频轮询但大部分时候没变化」的接口。
+   *
+   * retryable=true 显式允许**写操作**重试一次。默认只有 GET 重试：POST 重发会建出
+   * 重复资源（建仓库、发评论），所以不能一刀切。但 PUT / DELETE 是幂等的
+   * （重复执行结果相同），重试安全 —— 点 star 恰好是 PUT，手机切基站抖一下
+   * 就冒「连不上 GitHub」而浏览一切正常，就是这里不重试造成的。
+   * 之所以做成显式开关而不是「PUT/DELETE 一律重试」：DELETE 还有删仓库这类
+   * 一次性的活，重发可能撞上 404 反而误导，风险交给调用方自己判断。
    */
   async request<T>(
     path: string,
     init: RequestInit = {},
-    opts: { fresh?: boolean; conditional?: boolean } = {},
+    opts: { fresh?: boolean; conditional?: boolean; retryable?: boolean } = {},
   ): Promise<Page<T>> {
     const method = (init.method ?? 'GET').toUpperCase()
     // 条件请求必须真的打网络（304 很便宜），所以不读缓存；但拿到新数据仍要写回去
@@ -393,7 +424,7 @@ export class GitHubClient {
           ...(init.headers as Record<string, string> | undefined),
         },
       },
-      method === 'GET',
+      method === 'GET' || opts.retryable === true,
     )
 
     const rate = this.readRate(res.headers)
@@ -667,10 +698,30 @@ export class GitHubClient {
     }
   }
 
+  /**
+   * star / 取消 star。
+   *
+   * `retryable: true` 是这里唯一该开重试的写操作：PUT 与 DELETE 对同一仓库
+   * 重复执行结果相同，重发一次能救回手机上的瞬时断网。别的写操作（POST 建仓库、
+   * PATCH 改设置）重发会出副作用，保持默认的不重试。
+   *
+   * 取消 star 时 404 也算成功：GitHub 对「本来就没 star」的仓库回 404，
+   * 而用户要的结果就是「没 star」。重试恰好撞上这条时，不该把它报成
+   * 「仓库不存在，或令牌无权访问」—— 那句话会让用户以为仓库出了问题。
+   */
   async setStarred(owner: string, name: string, starred: boolean) {
-    return this.request<null>(`/user/starred/${owner}/${name}`, {
-      method: starred ? 'PUT' : 'DELETE',
-    })
+    try {
+      return await this.request<null>(
+        `/user/starred/${owner}/${name}`,
+        { method: starred ? 'PUT' : 'DELETE' },
+        { retryable: true },
+      )
+    } catch (err) {
+      if (!starred && err instanceof GitHubError && err.status === 404) {
+        return { data: null, rate: this.rate, scopes: this.scopes, link: parseLink(null) }
+      }
+      throw err
+    }
   }
 
   /**

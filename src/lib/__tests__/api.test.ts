@@ -428,6 +428,99 @@ describe('网络层失败', () => {
     expect(f).toHaveBeenCalledTimes(1)
   })
 
+  /*
+   * v1.8.1 用户报「点 star 会显示连不上 github」的根因。
+   *
+   * 204 本该没有 body，`watchBody` 的捷径是 `if (!res.body)`。但经代理 / Service Worker /
+   * 部分 WebView 时，204 会带回来一个空的 ReadableStream —— 于是走到
+   * `new Response(body, { status: 204 })`，规范禁止 null body status 带体，构造器抛
+   * TypeError，被包成 NetworkError，界面就是「连不上 GitHub」。浏览正常（GET 有体），
+   * 只有点 star（PUT 204）报错。
+   */
+  it('204 带空 stream 也必须当成功：不能拿它去重建 Response（v1.8.1 点 star 报连不上的根因）', async () => {
+    /*
+     * 不能直接 `new Response(stream, { status: 204 })` —— 构造器本身就抛（这正是 bug 的
+     * 由来），在 Node 里连「造出这个坏响应」都做不到。所以用一个鸭子类型的 Response：
+     * status 204 + 非 null 的 body，等同浏览器经代理或 WebView 拿到的那个形状。
+     * 修复前 watchBody 会把它塞进 Response 构造器 → TypeError → NetworkError；
+     * 修复后按 NULL_BODY_STATUS 直接放行。
+     */
+    const fakeRes = {
+      status: 204,
+      statusText: 'No Content',
+      headers: new Headers(),
+      body: new ReadableStream({ start: (c) => c.close() }),
+    } as unknown as Response
+    const f = vi.fn(async () => fakeRes) as unknown as typeof fetch
+    const client = new GitHubClient({ token: 't', fetchImpl: f, retryDelayMs: 0 })
+    const page = await client.setStarred('o', 'r', true)
+    expect(page.data).toBeNull()
+    expect(f).toHaveBeenCalledTimes(1)
+  })
+
+  it('star 的 PUT 抖一次就自愈：幂等写操作允许重试（v1.8.2 用户报「点 star 连不上」）', async () => {
+    let n = 0
+    const f = vi.fn(async () => {
+      n += 1
+      if (n === 1) throw new TypeError('Failed to fetch')
+      return new Response(null, { status: 204 })
+    }) as unknown as typeof fetch
+    const client = new GitHubClient({ token: 't', fetchImpl: f, retryDelayMs: 0 })
+    await expect(client.setStarred('o', 'r', true)).resolves.toBeTruthy()
+    expect(f).toHaveBeenCalledTimes(2)
+  })
+
+  it('取消 star 的 DELETE 同样重试', async () => {
+    let n = 0
+    const f = vi.fn(async () => {
+      n += 1
+      if (n === 1) throw new TypeError('Failed to fetch')
+      return new Response(null, { status: 204 })
+    }) as unknown as typeof fetch
+    const client = new GitHubClient({ token: 't', fetchImpl: f, retryDelayMs: 0 })
+    await expect(client.setStarred('o', 'r', false)).resolves.toBeTruthy()
+    expect(f).toHaveBeenCalledTimes(2)
+  })
+
+  it('star 两次都失败时只发两次，仍抛 NetworkError（不假装成功）', async () => {
+    const f = failFetch()
+    const client = new GitHubClient({ token: 't', fetchImpl: f, retryDelayMs: 0 })
+    await expect(client.setStarred('o', 'r', true)).rejects.toBeInstanceOf(NetworkError)
+    expect(f).toHaveBeenCalledTimes(2)
+  })
+
+  it('别的写操作保持不重试：PATCH 改设置重发会出副作用', async () => {
+    const f = failFetch()
+    const client = new GitHubClient({ token: 't', fetchImpl: f, retryDelayMs: 0 })
+    await expect(
+      client.request('/repos/o/r', { method: 'PATCH', body: '{}' }),
+    ).rejects.toBeInstanceOf(NetworkError)
+    expect(f).toHaveBeenCalledTimes(1)
+  })
+
+  it('取消 star 拿到 404 当作「本来就没 star」，不是报错', async () => {
+    const f = vi.fn(async () =>
+      new Response(JSON.stringify({ message: 'Not Found' }), {
+        status: 404,
+        headers: { 'content-type': 'application/json' },
+      }),
+    ) as unknown as typeof fetch
+    const client = new GitHubClient({ token: 't', fetchImpl: f, retryDelayMs: 0 })
+    const page = await client.setStarred('o', 'r', false)
+    expect(page.data).toBeNull()
+  })
+
+  it('star（PUT）拿到 404 不能被吞掉：那是仓库不存在 / 无权限', async () => {
+    const f = vi.fn(async () =>
+      new Response(JSON.stringify({ message: 'Not Found' }), {
+        status: 404,
+        headers: { 'content-type': 'application/json' },
+      }),
+    ) as unknown as typeof fetch
+    const client = new GitHubClient({ token: 't', fetchImpl: f, retryDelayMs: 0 })
+    await expect(client.setStarred('o', 'r', true)).rejects.toBeInstanceOf(GitHubError)
+  })
+
   it('AbortError 是主动取消，原样抛出且不重试', async () => {
     let n = 0
     const f = vi.fn(async () => {
