@@ -418,16 +418,17 @@ def main():
         pg.evaluate("document.querySelector('.page').scrollTo(0, 0)")
         pg.wait_for_timeout(400)
 
-        pg.click('.tabbar button:nth-child(2)')
+        # 按文本点，不按 nth-child：底栏第一个子元素是 TabMetaball，序号会整体错位
+        pg.click('.tabbar button:has-text("星标")')
         pg.wait_for_timeout(4000)
         pg.screenshot(path=f'{OUT}/03-stars.png')
 
-        pg.click('.tabbar button:nth-child(3)')
+        pg.click('.tabbar button:has-text("热门")')
         pg.wait_for_timeout(4000)
         pg.screenshot(path=f'{OUT}/04-hot.png')
 
         # 仓库详情（含简介原文 / 译文切换）
-        pg.click('.tabbar button:nth-child(1)')
+        pg.click('.tabbar button:has-text("仓库")')
         pg.wait_for_timeout(800)
         pg.click('.rows button.row')
         pg.wait_for_timeout(1500)

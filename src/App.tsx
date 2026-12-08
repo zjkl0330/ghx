@@ -3526,6 +3526,9 @@ export default function App() {
           onOpenRepo={(r) => openDetail(r)}
           onOpenShop={() => setSheet('apkstore')}
           onToast={showToast}
+          onOpenLink={(url) =>
+            void openExternal(url).catch((err: Error) => showToast(err.message || '没有可用的浏览器'))
+          }
         />
       )}
 

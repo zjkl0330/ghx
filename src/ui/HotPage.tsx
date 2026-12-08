@@ -35,6 +35,19 @@ import {
   type SearchSort,
 } from '../lib/search'
 import {
+  REMOTE_TREND_SOURCES,
+  TREND_SOURCES,
+  fetchTrend,
+  isRemoteTrendSource,
+  loadTrendEntry,
+  peekTrend,
+  saveTrendEntry,
+  trendKey,
+  trendPeriod,
+  type TrendItem,
+  type TrendSourceId,
+} from '../lib/trends'
+import {
   GUEST_LOG_ID,
   clearSearchLog,
   loadSearchLog,
@@ -58,6 +71,13 @@ interface Props {
   /** 打开 APK 商店清单（内容收进全屏弹层，不占榜单的屏） */
   onOpenShop: () => void
   onToast: (msg: string) => void
+  /**
+   * 用系统浏览器打开外链。
+   *
+   * 第三方榜单必须能点回出处 —— 数据不是 GitHub 官方的，
+   * 连「GitStock 是什么」都不给点，等于让用户对着一份来路不明的榜。
+   */
+  onOpenLink: (url: string) => void
   /**
    * 匿名浏览：没导入令牌也能看公开榜单，但 star 这类写操作要登录。
    * 匿名配额只有 10 次/分钟（搜索接口），所以连预取都要停掉。
@@ -121,13 +141,19 @@ function SkeletonRows({ count }: { count: number }) {
 /**
  * 热门 / 仓库搜索。
  *
- * 空关键词时走 trending 查询（最近创建 + 日均涨星排序）；
- * 输入关键词后切到 GitHub 全区搜索，可按相关度 / 星数 / 更新时间排序。
+ * 榜单有四个来源，顶上一排分段控件切换：
+ * - GitHub：空关键词时走 trending 查询（最近创建 + 日均涨星排序），
+ *   能按语言筛、能一直往下翻；输入关键词后切到全区搜索，可按相关度 / 星数 / 更新时间排序。
+ * - 原站 Trending：GitStock 存下来的 github.com/trending 快照，带这段时间的涨星数。
+ * - 精选：HelloGitHub 的中文人工推荐。
+ * 后两个是第三方数据（见 `lib/trends.ts`），界面上必须署名、能点回出处。
  * 「APK 商店」收在标题栏的入口按钮里：点开是全屏清单（komi-store 精选
  * 安卓应用目录），不占榜单的屏 —— 热门页的本职是看榜单。
  *
  * 两种模式都先吃缓存：热门按 (range, lang) 存快照，十分钟内连请求都不发；
  * 超过十分钟先把旧的贴上来再静默刷新，切组合时列表原地换掉，不用干等。
+ * 第三方那两份按 (来源, 周期) 另存一份，新鲜度由来源自己的更新频率决定
+ * （原站榜半小时、精选半天）。
  */
 export function HotPage(p: Props) {
   /** 现场缓存的命名空间：按账号分开，换号不会看到上一个号搜了什么 */
@@ -140,10 +166,17 @@ export function HotPage(p: Props) {
   )
   const firstRange = firstPref?.range ?? 'week'
   const firstLang = firstPref?.lang ?? null
+  /** 上次看的来源；老偏好里没有这个字段，按 GitHub 处理 */
+  const firstSource: TrendSourceId = isRemoteTrendSource(firstPref?.source)
+    ? firstPref.source
+    : 'github'
   const firstEntry = peekHot(p.tokenId, firstRange, firstLang)
+  /** 来源是第三方时首屏直接用它的缓存，别先把 GitHub 榜单贴上去再换掉 */
+  const firstTrend = firstSource === 'github' ? null : peekTrend(trendKey(firstSource, trendPeriod(firstRange)))
 
   const [range, setRange] = useState<TrendingRange>(firstRange)
   const [lang, setLang] = useState<string | null>(firstLang)
+  const [source, setSource] = useState<TrendSourceId>(firstSource)
   /*
    * 搜索词与排序留在会话缓存里。
    *
@@ -158,12 +191,36 @@ export function HotPage(p: Props) {
   const [sort, setSort] = useKeptState<SearchSort>(`${viewKey}:sort`, 'best')
   /** 带着搜索词进来时别先把榜单贴上去闪一下，直接进搜索态 */
   const searching = hasKeyword(query)
-  const [repos, setRepos] = useState<Repo[]>(searching ? [] : (firstEntry?.repos ?? []))
-  const [total, setTotal] = useState(searching ? 0 : (firstEntry?.repos.length ?? 0))
+  /** 当前来源是第三方（要联网另取数，不占 api.github.com 配额） */
+  const third = source !== 'github'
+  const meta = source === 'github' ? null : TREND_SOURCES[source]
+  const initialRepos: Repo[] = searching
+    ? []
+    : source === 'github'
+      ? (firstEntry?.repos ?? [])
+      : (firstTrend?.items ?? []).map((it) => it.repo)
+  const [repos, setRepos] = useState<Repo[]>(initialRepos)
+  const [total, setTotal] = useState(initialRepos.length)
   /** 这份数据是什么时候拿到/确认的，副标题用它显示「3 分钟前更新」 */
-  const [at, setAt] = useState<number | null>(searching ? null : (firstEntry?.at ?? null))
+  const [at, setAt] = useState<number | null>(
+    searching ? null : source === 'github' ? (firstEntry?.at ?? null) : (firstTrend?.at ?? null),
+  )
   /** 首屏还没有内容时的骨架 */
-  const [loading, setLoading] = useState(searching || firstEntry === null)
+  const [loading, setLoading] = useState(
+    searching || (source === 'github' ? firstEntry === null : firstTrend === null),
+  )
+  /**
+   * 第三方榜单每条的附加信息（名次 / 涨星 / 星数是否可信）。
+   * 按 full_name 索引：列表本身还是 Repo[]，翻页、去重、star 那套逻辑不用改。
+   */
+  const [extra, setExtra] = useState<Map<string, TrendItem>>(() => {
+    const map = new Map<string, TrendItem>()
+    for (const it of firstTrend?.items ?? []) map.set(it.repo.full_name, it)
+    return map
+  })
+  /** loadMore 里要把新一页的附加信息并进旧的，回调里读不到最新 state */
+  const extraRef = useRef(extra)
+  extraRef.current = extra
   /** 已经有内容、正在后台换新 */
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -211,8 +268,20 @@ export function HotPage(p: Props) {
 
   // 热门列表基本都是英文简介，逐行机翻后读起来快很多；只翻当前这一页可见的几十行
   // 加载更多之后新追加的那批也要翻，否则一半中文一半英文；批量接口一次 60 条
-  const descItems = useMemo(() => pickDescItems(repos, 60), [repos])
+  // 第三方榜单给的本来就是中文（原站榜用 description_lang=zh 取译文，精选是中文原文），
+  // 再送去机翻一遍既费配额又可能把中文译成怪话，所以那两份直接跳过。
+  const descItems = useMemo(() => (third ? [] : pickDescItems(repos, 60)), [repos, third])
   const descZh = useDescTranslation(descItems, p.descOpts)
+
+  /** 把一份第三方榜单落到列表上：Repo 给列表，TrendItem 给涨星/名次那些附加信息 */
+  const applyTrend = useCallback((items: TrendItem[], stamp: number | null) => {
+    const map = new Map<string, TrendItem>()
+    for (const it of items) map.set(it.repo.full_name, it)
+    setExtra(map)
+    setRepos(items.map((it) => it.repo))
+    setTotal(items.length)
+    setAt(stamp)
+  }, [])
 
   /** 换组合时先把那一份缓存贴上来：点下去就换，不等网络 */
   const applyCached = useCallback(
@@ -225,6 +294,22 @@ export function HotPage(p: Props) {
         setError(null)
         setLoading(true)
         setPage(1)
+        setMoreError(null)
+        return
+      }
+      /*
+       * 第三方来源只按周期分档（精选根本没有周期，恒用 weekly 那格）：
+       * 换周期等于换一份榜，直接贴那一格的缓存；没有就清空等请求，
+       * 不能留着上一档的列表 —— 那会让「今日」下面显示着本周的榜。
+       */
+      if (third) {
+        const key = trendKey(source, trendPeriod(nextRange))
+        const hit = peekTrend(key)
+        applyTrend(hit?.items ?? [], hit?.at ?? null)
+        setLoading(hit === null)
+        setPage(hit?.page ?? 1)
+        setHasMore(meta?.paged === true && hit?.hasMore === true)
+        setError(null)
         setMoreError(null)
         return
       }
@@ -246,7 +331,7 @@ export function HotPage(p: Props) {
       setHasMore(more ? more.hasMore : list.length === HOT_PAGE_SIZE)
       setMoreError(null)
     },
-    [p.tokenId, searchMode],
+    [applyTrend, meta?.paged, p.tokenId, searchMode, source, third],
   )
 
   const persistPref = useCallback(
@@ -263,9 +348,9 @@ export function HotPage(p: Props) {
       if (next === range) return
       applyCached(next, lang)
       setRange(next)
-      persistPref({ range: next, lang })
+      persistPref({ range: next, lang, source })
     },
-    [applyCached, lang, persistPref, range],
+    [applyCached, lang, persistPref, range, source],
   )
 
   const chooseLang = useCallback(
@@ -273,9 +358,36 @@ export function HotPage(p: Props) {
       if (next === lang) return
       applyCached(range, next)
       setLang(next)
-      persistPref({ range, lang: next })
+      persistPref({ range, lang: next, source })
     },
-    [applyCached, lang, persistPref, range],
+    [applyCached, lang, persistPref, range, source],
+  )
+
+  /**
+   * 换榜单来源。
+   *
+   * 先把目标来源的缓存贴上来，切过去立刻有内容（没有就露骨架）；
+   * GitHub 那边同样按当前周期/语言找它自己的快照。
+   */
+  const chooseSource = useCallback(
+    (next: TrendSourceId) => {
+      if (next === source) return
+      setError(null)
+      if (next === 'github') {
+        applyCached(range, lang)
+      } else {
+        const hit = peekTrend(trendKey(next, trendPeriod(range)))
+        applyTrend(hit?.items ?? [], hit?.at ?? null)
+        setLoading(hit === null)
+        setPage(hit?.page ?? 1)
+        setHasMore(TREND_SOURCES[next].paged && hit?.hasMore === true)
+        setMoreError(null)
+      }
+      setRefreshing(false)
+      setSource(next)
+      persistPref({ range, lang, source: next })
+    },
+    [applyCached, applyTrend, lang, persistPref, range, source],
   )
 
   /**
@@ -337,13 +449,44 @@ export function HotPage(p: Props) {
         if (changed) {
           setRange('week')
           setLang(null)
+          setSource('github')
+        }
+        return
+      }
+      setRange(pref.range)
+      setLang(pref.lang)
+      /*
+       * 来源也要跟着账号走。
+       *
+       * 第三方那两份是公开数据，本来不介意换号，但「我在看哪一榜」属于浏览现场：
+       * A 在 HelloGitHub 上，切到 B 却变成 GitHub 榜，看着像自己点错了。
+       */
+      const nextSource: TrendSourceId = isRemoteTrendSource(pref.source) ? pref.source : 'github'
+      setSource(nextSource)
+      if (nextSource !== 'github') {
+        /*
+         * 第三方的缓存不按账号分，直接贴；没有再交给下面的加载流程。
+         *
+         * 读设备存储要跨过一次异步，期間 dispatcher 那个 effect 可能已经开了一轮网络请求：
+         * 那份更新，落地后会把 seq 推走 —— 这里比一下 seq，别拿旧快照盖掉刚回来的新榜。
+         */
+        const mine = seq.current
+        const hit = await loadTrendEntry(
+          p.kv,
+          trendKey(nextSource, trendPeriod(pref.range)),
+          TREND_SOURCES[nextSource].maxAge,
+        )
+        if (!alive || seq.current !== mine) return
+        if (hit) {
+          applyTrend(hit.items, hit.at)
+          setPage(hit.page)
+          setHasMore(TREND_SOURCES[nextSource].paged && hit.hasMore)
+          setLoading(false)
         }
         return
       }
       const entry = await loadHotEntry(p.kv, id, pref.range, pref.lang)
       if (!alive) return
-      setRange(pref.range)
-      setLang(pref.lang)
       if (entry) {
         setRepos(entry.repos)
         setTotal(entry.repos.length)
@@ -354,6 +497,8 @@ export function HotPage(p: Props) {
     return () => {
       alive = false
     }
+    // applyTrend 是稳定引用；带上它只为满足 lint，不参与重跑
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.kv, p.tokenId])
 
   const load = useCallback(
@@ -468,6 +613,69 @@ export function HotPage(p: Props) {
   )
 
   /**
+   * 第三方榜单的取数。和上面 `load` 是两条路：
+   * 那边是 api.github.com + 令牌 + 匿名降级，这边是一个公开 HTTP 接口，
+   * 混在一个函数里会让「令牌读不了 search 就拿匿名额度再试」那段逻辑长出四个分支，
+   * 所以直接分开写，各自干净。
+   *
+   * 先贴缓存再静默刷新：切周期、切来源都要立刻有东西看，不能干等一次往返。
+   * 拿不到时保留旧数据 —— 副标题的「N 小时前更新」已经说明了它有多旧，
+   * 比清空成一片白好；只有从来没拿到过才露空态。
+   */
+  const loadThird = useCallback(
+    async (opts: { fresh?: boolean } = {}) => {
+      if (source === 'github') return
+      const src = source
+      const info = TREND_SOURCES[src]
+      const key = trendKey(src, trendPeriod(range))
+      const mine = seq.current + 1
+      seq.current = mine
+      setError(null)
+
+      const cached = peekTrend(key)
+      const fresh = opts.fresh === true
+      if (cached && !fresh) {
+        applyTrend(cached.items, cached.at)
+        setPage(cached.page)
+        setHasMore(info.paged && cached.hasMore)
+        setMoreError(null)
+        setLoading(false)
+        // 够新就到此为止：原站榜半小时、精选半天，追得更紧只是白耗流量
+        if (Date.now() - cached.at < info.fresh) {
+          setRefreshing(false)
+          return
+        }
+        setRefreshing(true)
+      } else {
+        setLoading(true)
+        setRefreshing(false)
+      }
+
+      try {
+        const res = await fetchTrend(src, { period: trendPeriod(range), page: 1 })
+        if (seq.current !== mine) return
+        const stamp = Date.now()
+        applyTrend(res.items, stamp)
+        setPage(1)
+        const more = info.paged && res.hasMore
+        setHasMore(more)
+        setMoreError(null)
+        void saveTrendEntry(p.kv, key, { at: stamp, items: res.items, page: 1, hasMore: more })
+      } catch (err) {
+        if (seq.current !== mine) return
+        setError((err as Error).message)
+        if (!cached) applyTrend([], null)
+      } finally {
+        if (seq.current === mine) {
+          setLoading(false)
+          setRefreshing(false)
+        }
+      }
+    },
+    [applyTrend, p.kv, range, source],
+  )
+
+  /**
    * 追加下一页。热门与搜索都按 30 条一页翻。
    *
    * 第二页之后的条目不在整表里重排：已看过的位置每点一次就跳一次，
@@ -475,12 +683,37 @@ export function HotPage(p: Props) {
    */
   const loadMore = useCallback(async () => {
     const client = p.client
-    if (!client || moreLoading || !hasMore) return
+    if (moreLoading || !hasMore) return
     const mine = seq.current
     const next = page + 1
     setMoreLoading(true)
     setMoreError(null)
     try {
+      // 第三方只有 HelloGitHub 会翻页；原站榜一次给全，`hasMore` 恒 false 走不到这里
+      if (source !== 'github') {
+        const res = await fetchTrend(source, { period: trendPeriod(range), page: next })
+        if (seq.current !== mine) return
+        const merged = [...reposRef.current]
+        const seen = new Set(merged.map((r) => r.id))
+        const addExtra = new Map(extraRef.current)
+        for (const it of res.items) {
+          if (seen.has(it.repo.id)) continue
+          seen.add(it.repo.id)
+          merged.push(it.repo)
+          addExtra.set(it.repo.full_name, { ...it, rank: merged.length })
+        }
+        setRepos(merged)
+        setTotal(merged.length)
+        setExtra(addExtra)
+        setHasMore(res.hasMore)
+        setPage(next)
+        /*
+         * 翻出来的页只留在内存：榜单快照存第一页就够，
+         * 后面几页是「刚才翻到哪」的浏览现场，冷启动就该回第一页。
+         */
+        return
+      }
+      if (!client) return
       if (!searchMode) {
         const { data } = await client.searchRepos(trendingQuery(range, lang), {
           perPage: HOT_PAGE_SIZE,
@@ -519,7 +752,7 @@ export function HotPage(p: Props) {
       // 无条件复位：中途换号 / 换词时 seq 已经变了，但按钮不能一直转
       setMoreLoading(false)
     }
-  }, [p.client, moreLoading, hasMore, page, searchMode, range, lang, query, sort])
+  }, [extraRef, moreLoading, hasMore, page, source, range, searchMode, p.client, p.tokenId, lang, query, sort])
 
   /**
    * 记一条搜索记录。只在「按键回车」和「从结果里点开仓库」时调用 ——
@@ -546,9 +779,22 @@ export function HotPage(p: Props) {
   // 搜索框边打边搜，别的条件变化立即重查
   useEffect(() => {
     const delay = searchMode ? 400 : 0
-    const timer = window.setTimeout(() => void load(), delay)
+    const timer = window.setTimeout(() => {
+      if (third) void loadThird()
+      else void load()
+    }, delay)
     return () => window.clearTimeout(timer)
-  }, [load, searchMode])
+  }, [load, loadThird, searchMode, third])
+
+  /**
+   * 一开口搜仓库，来源必须回到 GitHub。
+   *
+   * 另外两份榜不支持关键词，留在那儿只会看到一张空列表 ——
+   * 用户明明打了字却什么都没变，会以为搜索坏了。
+   */
+  useEffect(() => {
+    if (searching && source !== 'github') setSource('github')
+  }, [searching, source])
 
   /**
    * 空闲时把另外两个时间段也拉一遍。
@@ -559,7 +805,9 @@ export function HotPage(p: Props) {
   useEffect(() => {
     const client = p.client
     const tokenId = p.tokenId
-    if (!client || !tokenId || p.readOnly || searchMode) return
+    // 第三方来源不烧 api.github.com 的配额，也就没有「预取另外两档」这回事：
+    // 原站榜一次只有十几条，点过去现取也就一两百毫秒，预取反而把三份都拉一遍
+    if (!client || !tokenId || p.readOnly || searchMode || third) return
 
     const timer = window.setTimeout(() => {
       for (const r of TRENDING_RANGES) {
@@ -575,7 +823,7 @@ export function HotPage(p: Props) {
       }
     }, 1500)
     return () => window.clearTimeout(timer)
-  }, [p.client, p.kv, p.tokenId, p.readOnly, range, lang, searchMode])
+  }, [p.client, p.kv, p.tokenId, p.readOnly, range, lang, searchMode, third])
 
   async function toggleStar(repo: Repo) {
     if (p.readOnly) {
@@ -607,9 +855,13 @@ export function HotPage(p: Props) {
       : `找到 ${total} 个仓库${total > repos.length ? ` · 已加载 ${repos.length} 个` : ''}`
     : refreshing
       ? '正在更新…'
-      : at
-        ? `${repos.length} 个 · ${snapshotAge(at)}更新`
-        : '最近创建 · 按日均涨星排序'
+      : third && meta
+        ? at
+          ? `${repos.length} 个 · ${snapshotAge(at)}更新 · ${meta.name}`
+          : meta.note
+        : at
+          ? `${repos.length} 个 · ${snapshotAge(at)}更新`
+          : '最近创建 · 按日均涨星排序'
 
   return (
     <>
@@ -625,7 +877,11 @@ export function HotPage(p: Props) {
             <Icon name="package" size={17} />
           </button>
         )}
-        <button className="icon-btn" onClick={() => void load({ fresh: true })} aria-label="刷新">
+        <button
+          className="icon-btn"
+          onClick={() => void (third ? loadThird({ fresh: true }) : load({ fresh: true }))}
+          aria-label="刷新"
+        >
           <Icon name="refresh" size={17} />
         </button>
       </div>
@@ -703,31 +959,61 @@ export function HotPage(p: Props) {
           ))}
         </div>
       ) : (
-        <div className="seg" style={{ margin: '10px 16px 0' }}>
-          {TRENDING_RANGES.map((r) => (
-            <button key={r} className={range === r ? 'on' : ''} onClick={() => chooseRange(r)}>
-              {RANGE_LABEL[r]}
+        <>
+          {/*
+           * 来源放在最上面：它是「这是哪一份榜」的开关，
+           * 比周期和语言都靠前 —— 后两个只在 GitHub 那份榜里才有意义。
+           */}
+          <div className="seg" style={{ margin: '10px 16px 0' }}>
+            <button
+              className={source === 'github' ? 'on' : ''}
+              onClick={() => chooseSource('github')}
+            >
+              GitHub
+            </button>
+            {REMOTE_TREND_SOURCES.map((id) => (
+              <button
+                key={id}
+                className={source === id ? 'on' : ''}
+                onClick={() => chooseSource(id)}
+              >
+                {TREND_SOURCES[id].label}
+              </button>
+            ))}
+          </div>
+          {/* 精选是月刊，没有「今日/本周」之分；原站榜跟着这三档走 */}
+          {(!third || meta?.period === true) && (
+            <div className="seg" style={{ margin: '8px 16px 0' }}>
+              {TRENDING_RANGES.map((r) => (
+                <button key={r} className={range === r ? 'on' : ''} onClick={() => chooseRange(r)}>
+                  {RANGE_LABEL[r]}
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* 语言筛选只有 GitHub 那份榜支持：原站榜只提供全语言，精选按编辑口味排 */}
+      {!third && (
+        <div className="chips" style={{ paddingTop: 11 }}>
+          <button className={`chip${lang === null ? ' on' : ''}`} onClick={() => chooseLang(null)}>
+            全部语言
+          </button>
+          {COMMON_LANGUAGES.map((l) => (
+            <button
+              key={l}
+              className={`chip${lang === l ? ' on' : ''}`}
+              onClick={() => chooseLang(lang === l ? null : l)}
+            >
+              {l}
             </button>
           ))}
         </div>
       )}
 
-      <div className="chips" style={{ paddingTop: 11 }}>
-        <button className={`chip${lang === null ? ' on' : ''}`} onClick={() => chooseLang(null)}>
-          全部语言
-        </button>
-        {COMMON_LANGUAGES.map((l) => (
-          <button
-            key={l}
-            className={`chip${lang === l ? ' on' : ''}`}
-            onClick={() => chooseLang(lang === l ? null : l)}
-          >
-            {l}
-          </button>
-        ))}
-      </div>
-
-      <div className="page" style={{ marginTop: 0 }}>
+      {/* 第三方来源没有语言那排 chips，顶部要自己补一点留白，不然第一行贴着开关 */}
+      <div className="page" style={{ marginTop: third ? 12 : 0 }}>
         {refreshing && <div className="refresh-bar" />}
 
         {p.readOnly && (
@@ -736,7 +1022,7 @@ export function HotPage(p: Props) {
           </div>
         )}
 
-        {degraded && !error && (
+        {degraded && !error && !third && (
           <div className="page-sub" style={{ padding: '8px 16px 0' }}>
             当前账号的令牌读不了搜索，这份榜单走的是匿名额度（不影响浏览）。
           </div>
@@ -752,16 +1038,22 @@ export function HotPage(p: Props) {
         {loading && repos.length === 0 && (
         <>
           <SkeletonRows count={10} />
-          <div className="hot-loading-tip">正在拉取 {HOT_PAGE_SIZE} 个仓库…</div>
+          <div className="hot-loading-tip">
+            {third ? '正在取这一榜…' : `正在拉取 ${HOT_PAGE_SIZE} 个仓库…`}
+          </div>
         </>
       )}
 
         {!loading && !error && repos.length === 0 && (
           <div className="empty">
-            <b>{searchMode ? '没有找到仓库' : '这个范围内没有结果'}</b>
+            <b>
+              {searchMode ? '没有找到仓库' : third ? '这一榜暂时没有内容' : '这个范围内没有结果'}
+            </b>
             {searchMode
               ? emptySearchHint(query, lang)
-              : '换个时间范围或语言试试。筛选条件是最近创建且 star 不少于 10。'}
+              : third && meta
+                ? meta.note
+                : '换个时间范围或语言试试。筛选条件是最近创建且 star 不少于 10。'}
           </div>
         )}
 
@@ -769,7 +1061,11 @@ export function HotPage(p: Props) {
           <div className="rows">
             {repos.map((r, i) => {
               const on = starred.has(r.full_name)
-              const perDay = Math.round(dailyStars(r))
+              const perDay = third ? 0 : Math.round(dailyStars(r))
+              const it = third ? extra.get(r.full_name) : undefined
+              // 第三方榜单不一定给星数（HelloGitHub 就没有），null 表示「不知道」，
+              // 这时候宁可不显示，也不能写成 ★ 0
+              const stars = it ? it.stars : r.stargazers_count
               const zh = descText(descZh, r.full_name)
               return (
                 <div className="row hot-row" key={r.id}>
@@ -778,7 +1074,9 @@ export function HotPage(p: Props) {
                       <Icon name="repo" size={15} />
                     </span>
                   ) : (
-                    <span className={`hot-rank${i < 3 ? ' top' : ''}`}>{i + 1}</span>
+                    <span className={`hot-rank${i < 3 ? ' top' : ''}`}>
+                      {it ? it.rank : i + 1}
+                    </span>
                   )}
                   <button
                     className="row-hit"
@@ -800,8 +1098,13 @@ export function HotPage(p: Props) {
                     )}
                     <span className="row-meta">
                       {r.language && <span>{r.language}</span>}
-                      <span>★ {r.stargazers_count}</span>
-                      {searchMode ? (
+                      {stars !== null && <span>★ {stars}</span>}
+                      {third ? (
+                        <>
+                          {it?.delta && <span className="hot-rate">{it.delta}</span>}
+                          {it?.meta && <span>{it.meta}</span>}
+                        </>
+                      ) : searchMode ? (
                         <span>{relTime(r.pushed_at)}更新</span>
                       ) : (
                         <>
@@ -849,6 +1152,21 @@ export function HotPage(p: Props) {
         {repos.length > 0 && !hasMore && repos.length > HOT_PAGE_SIZE && (
           <div className="hint" style={{ textAlign: 'center', margin: '12px 0 0' }}>
             {searchMode ? `已是全部 ${repos.length} 个` : `已经到底，共 ${repos.length} 个`}
+          </div>
+        )}
+
+        {/*
+         * 署名。这两份数据都不是 GitHub 官方的，不写清楚来源、
+         * 不给个能点过去的地址，用户有理由把它当成官方榜单 ——
+         * 一旦哪天榜单算错，第一个被骂的是这个 App。
+         */}
+        {third && meta && repos.length > 0 && (
+          <div className="hint trend-credit">
+            数据来自{' '}
+            <button className="linkbtn" onClick={() => p.onOpenLink(meta.home)}>
+              {meta.provider}
+            </button>
+            （{meta.providerHost}）· 非 GitHub 官方榜单
           </div>
         )}
 

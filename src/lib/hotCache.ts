@@ -48,6 +48,12 @@ export interface HotEntry {
 export interface HotPref {
   range: TrendingRange
   lang: string | null
+  /**
+   * 上次看的榜单来源。第三方的两份（原站 Trending / HelloGitHub）由 `trends.ts` 取数，
+   * 这里只记「看的是哪一份」—— 偏好里存名字，校验留给用到它的地方，
+   * 免得缓存模块反过来依赖榜单模块。
+   */
+  source?: string
 }
 
 /** 组合键：`week|*` 这种形式，只用于内存索引与日志，不做解析 */
@@ -160,7 +166,11 @@ export function parseHotPref(raw: string | null): HotPref | null {
     // 老版本可能只存了 range，lang 缺失按「全部语言」处理
     const lang = parsed.lang ?? null
     if (lang !== null && (typeof lang !== 'string' || lang.length > 32)) return null
-    return { range: parsed.range, lang }
+    // source 是后加的字段：老偏好里没有，交给调用方按默认来源处理
+    const source = typeof parsed.source === 'string' && parsed.source.length <= 24
+      ? parsed.source
+      : undefined
+    return source ? { range: parsed.range, lang, source } : { range: parsed.range, lang }
   } catch {
     return null
   }

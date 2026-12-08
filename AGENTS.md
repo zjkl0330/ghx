@@ -89,7 +89,7 @@ Capacitor 7 + React 19 + TypeScript + Vite。没有 router、没有 markdown 库
 | `translate.ts` | 多通道机翻：Edge / Azure / MyMemory / Google，切段、降级、缓存键，`translateBlocks` 支持 guard 钩子（翻译前改写/还原）；`isNameLike` / `looksLikePinyin` 把拼音与代号型简介挡在翻译之外 |
 | `linkguard.ts` | 机翻保行内格式：**不再用 ⟦⟧ 占位符**（v1.1.1 起）。`planInline` 把 spans 拆成可翻片段（纯地址、emoji/符号、已是中文的片段不送翻），`applyInline` 按同顺序把译文填回本地结构 —— 链接 href/顺序/数量全程不经过翻译通道，通道怎么写坏都顶不掉链接。译文缺片段、出现 ◆/�、或原文的 emoji 变少 → 返回 null，调用方保留原块。`inlineGuard()` 供 README 与文档翻译共用。缓存命名空间 `.g4` + 片段哈希 |
 | `useDocTranslation.ts` | 一段 Markdown（发行说明等）的整块机翻 hook：guard 保链接/粗体、边翻边显示、失败如实报数、换文档先 cancel 防串台 |
-| `search.ts` `trending.ts` `hotCache.ts` `tabs.ts` `theme.ts` `backnav.ts` `audit.ts` `types.ts` | 搜索语法、热门查询、热门榜单缓存（内存 + 本机快照 + 淘汰）、底栏配置、主题、返回键决策（软键盘视口启发式 `softKeyboardOpen`）、审计、领域类型 |
+| `search.ts` `trending.ts` `trends.ts` `hotCache.ts` `tabs.ts` `theme.ts` `backnav.ts` `audit.ts` `types.ts` | 搜索语法、热门查询、第三方榜单（GitStock / HelloGitHub 两条来源的解析与缓存）、热门榜单缓存（内存 + 本机快照 + 淘汰）、底栏配置、主题、返回键决策（软键盘视口启发式 `softKeyboardOpen`）、审计、领域类型 |
 | `apkstore.ts` | 热门页「APK 商店」入口 + 清单弹层：komi-store 三源合并目录（feed 轮换精选 + most-popular + new-releases，去重 ~174+，静态 JSON 非 GitHub API），多线路候选（用户自填站队首/官方 raw；v1.1.3 起不预置任何代理）、rotation 缓存 6h（缓存键 v2）、`avatarSources` 头像多线路回退（原图 → 自建站头像域名 → url 风格代理改写 → 首字母）、新旧 schema 双认（stargazersCount/stars、owner.avatarUrl/顶层 avatarUrl）、`apkPlatforms` 平台归属、`apkAppToRepo` 复用仓库详情链路 |
 | `routes.ts` | **可序列化路由栈**：`Route` 判别联合 + `pushRoute`/`popRoute`/`replaceTop`/`routeKey`/`repoOf`/`routeLabel` |
 | `paging.ts` | `Link` 头解析（大小写与空白不敏感，畸形片段跳过）、`nextPage` 无 Link 时按满页兜底 |
@@ -257,6 +257,31 @@ const scrollRef = useKeptScroll<HTMLDivElement>('shop:scroll')
   到顶就 `hasMore=false`，别去撞 422。
 - **搜索记录只记有效的那一下**：回车、或从结果里点开仓库。边打边搜会把
   `l` / `lo` / `loc` 全记一遍。按 `tokenId` 分开存（`src/lib/searchlog.ts`），多账号不共享。
+
+### 第三方榜单：能力不一样就别共用一套控件
+
+热门页顶上的「来源」有三档：GitHub（原有，`search` 近似 + 语言筛选 + 无限翻页）、
+Trending（GitStock 存的 `github.com/trending` 快照，带当日涨星）、精选（HelloGitHub 中文人工推荐）。
+后两份在 `src/lib/trends.ts`，**能力不同**，界面必须按来源关掉不支持的控件，否则就是一堆假按钮：
+
+| 来源 | 时间档 | 语言筛选 | 星数 | 翻页 | 数据形态 |
+|---|---|---|---|---|---|
+| GitHub | 有 | 有 | 有 | 有（1000 条上限） | `search` 现算，按日均涨星重排 |
+| Trending | 有 | **无**（上游只有全语言榜） | 有 | 无（一次 14–18 条） | 逐小时快照，带 `stars_gained` |
+| 精选 | **无**（月刊） | 无 | **无** | 有（20 条/页） | 编辑推荐，中文标题与简介 |
+
+- **星数未知就写 null，不要写 0**：HelloGitHub 不给 star，`Repo.stargazers_count` 只能是 0 占位，
+  界面靠 `TrendItem.stars === null` 把「★ 0」藏掉 —— 榜单里出现一排 0 星是硬伤。
+- **不要拿第三方条目去机翻**：原站榜用 `description_lang=zh` 要的中文译文，精选本来就是中文，
+  再过一遍机翻只会把中文译成怪话，还白烧配额（`descItems` 对第三方来源恒为空）。
+- **署名要摆出来、点得开**：`数据来自 GitStock（gitstock.org）· 非 GitHub 官方榜单`。
+  这两份都不是官方数据，用户有权知道自己在看谁排的榜。
+- **网页端读不到精选**：`api.hellogithub.com` 只对 `hellogithub.com` 自己回 `ACAO`，WebView 里
+  fetch 必被拦；原生端走 `CapacitorHttp` 才行。所以 `TrendNetError` 要分「断网」和「跨域」两种说法，
+  对精选说「用 App 打开」，别让用户一路换网络重试。
+- **缓存按 (来源, 周期) 分、不按账号分**：两份都是公开数据，换号看到的一模一样；
+  新鲜度跟上游走（原站榜 30 分钟、精选 12 小时），过期先贴旧的再静默刷新。
+- 「来源偏好」存在 `HotPref.source` 里（老偏好没有这个字段，读出来按 GitHub 处理）。
 
 ### 机翻覆盖：新增列表页必须接 `useDescTranslation`
 
@@ -872,6 +897,18 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - 三条纪律见「样式」一节；`calm` 模式补了 `animation-delay: 0s`（只压时长会逐项闪现）。
   - 踩坑：动画进行中用 Playwright 截图会拍到「双帧叠影」（前一帧背景 + 当前帧弹层），看着像弹层半透明 —— 实际渲染没这回事，所以 `verify-motion.py` 的截图挪到落定后，动效由 `getAnimations()` / `animation-delay` 数值断言证明。
   - 验收：`verify-motion.py` 17 条，反向验证（抽掉 `.page` / `.sheet` 动画与整块 delay）挂 5 条。
+
+- **v1.8.3（未发版）**：热门页接了第三方榜单，榜单来源从「一种」变成「三种」。
+  - **问题不在「榜太少」，在「榜太偏」**：原来那份榜是 `search` 近似 —— `created:>=… stars:>=10` 再按日均涨星重排，回答的是「最近新冒头的小仓库」。大仓库天天涨的星比它多，却永远进不了这张表；原站 `github.com/trending` 那份「过去 24 小时涨得最多」在 App 里根本看不到。
+  - **选源就地验证过（2026-12-08）**：OSS Insight 的 API 12 月 4 日已关停（410，附关停公告）；`api.gitterapp.com` / `gh-trending-api.*` / `gh-stars.com` / `gitstar-ranking.com` 要么域名不通、要么 404；HackerTab 的数据接口对任何版本号都回「Outdated version」。活下来且能用的只有两家：**GitStock**（`gitstock.org/api/v1/github/trending`，逐小时抓原站存快照，回 `ACAO: *`，带 `stars_gained`，还支持 `description_lang=zh` 直接要中文简介）与 **HelloGitHub**（`api.hellogithub.com/v1/?sort_by=featured&page=N`，中文人工精选，20 条/页带 `has_more`，但**没有 star 字段**）。
+  - **两份榜的能力不一样，界面就得分开**（见「第三方榜单」一节）：Trending 没有语言筛选（上游只存全语言榜）、精选没有时间档也没有星数。共用一套控件的结果是一排假按钮和满屏「★ 0」。
+  - **星数缺失写 null 不写 0**：`TrendItem.stars` 与 `Repo.stargazers_count` 分开表达，界面靠前者决定要不要显示星数；`delta` 同理（上游没给涨星就不摆「+0」）。
+  - **不要二次机翻**：第三方给的本来就是中文，`descItems` 对第三方来源恒为空，省掉一轮批量翻译（一次 60 条）。
+  - **署名与出处**：列表底部固定一行 `数据来自 GitStock（gitstock.org）· 非 GitHub 官方榜单`，来源名可点（`onOpenLink` → `openExternal`）。第二行没有出现「来自 xxx」就说明用户不知道自己在看谁排的榜。
+  - **网页端读不到精选**：`api.hellogithub.com` 只对 `hellogithub.com` 自己回 `ACAO`（`Origin: http://localhost:5173` / `null` 都没有），所以 `fetch` 必被拦；原生端走 `CapacitorHttp` 才读得到。为此把「连不上」抽成 `TrendNetError`，精选在网页端要把话说明白（「用 App 打开这一榜」），不能甩一句「换个网络再试」。
+  - **换来源要清现场**：`HotPref` 加 `source`（老偏好没有就按 GitHub 读）；第三方缓存按 (来源, 周期) 存，不按账号分 —— 公开数据换号看到的是一样的；切来源先贴目标来源的缓存再请求，找不到才露骨架。
+  - 验收：单测 2060 → 2085（解析 19 条：脏条目丢号重排 / 涨星 0 / 星数缺失 / 无时区时间按 UTC / 重复去重；取数 5 条；缓存 6 条；来源表 5 条）；`scripts/verify-trends.py` 六段（默认 GitHub 有语言筛选 → 切 Trending 后语言筛选消失但涨星与署名都在 → 切精选没有时间档也不出现「★ 0」→ 接口 502 时红条说实话 → 切回 GitHub 控件复原 → 全程无 pageerror）。反向验证：把星数兜底改成 `stars ?? 0`，[C] 立刻报 `★ 0`。
+  - 顺带补了两条约束进脚本：手表 280px 下两排分段控件 + 三行榜单仍放得下（截图 `docs/screenshots/trends-trending.png` / `trends-hellogithub.png`）。
 
 - **v1.8.2**：点 star 报「连不上 GitHub」的回归修复，外加把「列表接口回 200 但不是数组」这一类收干净。
   - **star 的根因不在网络**。v1.8.1 加超时的时候引入了 `watchBody`：为了把超时生命线延长到「body 读完」，它用 `new Response(body, { status })` 重造响应。规范禁止 204/205/304 带体，构造器直接抛 `TypeError: Invalid response status code 204`，被包成 `NetworkError` → 界面「连不上 GitHub，检查网络或换加速站」。原代码以为 `if (!res.body)` 能挡住 204，但经代理 / Service Worker / 部分 WebView 时 204 会带回一个空的 ReadableStream，`res.body` 不是 null，于是照样走到重建那步炸掉。GET 200 有体永远走不到，所以症状是「能看不能点」。修法是新增 `NULL_BODY_STATUS`（101/204/205/304）按状态码显式绕开，不再只信 `res.body`。
