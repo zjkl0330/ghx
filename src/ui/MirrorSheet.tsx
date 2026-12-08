@@ -45,6 +45,8 @@ interface Props {
   onStore: (next: MirrorStore) => void
   /** 只切换当前站点、不关闭面板（改地址后跟随用） */
   onSwitch: (base: string) => void
+  /** 用浏览器打开站点（需授权的站要先去输一次密钥） */
+  onOpenSite: (base: string) => void
   onClose: () => void
 }
 
@@ -74,12 +76,16 @@ export function MirrorSheet(p: Props) {
   const byBase = new Map(p.probe.results.map((r) => [normalizeBase(r.base).toLowerCase(), r]))
   const best = pickFastest(p.probe.results)
 
-  function statOf(base: string, index: number): { text: string; tone: 'ok' | 'dim' | 'bad' } {
+  function statOf(base: string, index: number): { text: string; tone: 'ok' | 'dim' | 'bad' | 'warn' } {
     const hit = byBase.get(base.toLowerCase())
     if (hit) {
-      return hit.status === 'ok'
-        ? { text: formatSpeed(hit.kbps), tone: 'ok' }
-        : { text: hit.error ?? '不可用', tone: 'bad' }
+      if (hit.status === 'ok') return { text: formatSpeed(hit.kbps), tone: 'ok' }
+      /*
+       * auth 不能显示成红色的「不可用」—— 站是活的，差一次授权。
+       * 用「需授权」三个字，用户才知道该去浏览器输密钥，而不是以为站废了。
+       */
+      if (hit.status === 'auth') return { text: '需授权', tone: 'warn' }
+      return { text: hit.error ?? '不可用', tone: 'bad' }
     }
     if (p.probe.running) return { text: index === p.probe.done ? '测速中' : '排队', tone: 'dim' }
     return { text: '未测速', tone: 'dim' }
@@ -225,7 +231,9 @@ export function MirrorSheet(p: Props) {
                         {r.note ? ` · ${r.note}` : ''}
                       </i>
                     </span>
-                    <span className={`mrow-stat${st.tone === 'ok' ? ' ok' : st.tone === 'bad' ? ' bad' : ''}`}>
+                    <span
+                      className={`mrow-stat${st.tone === 'ok' ? ' ok' : st.tone === 'bad' ? ' bad' : st.tone === 'warn' ? ' warn' : ''}`}
+                    >
                       {st.text}
                       {on ? <Icon name="check" size={13} /> : null}
                     </span>
@@ -238,6 +246,17 @@ export function MirrorSheet(p: Props) {
                     <Icon name={editing ? 'close' : 'edit'} size={14} />
                   </button>
                 </div>
+
+                {!editing && byBase.get(r.base.toLowerCase())?.status === 'auth' && (
+                  <div className="mhint">
+                    <span>
+                      这个站要用浏览器输一次访问密钥；App 内的测速读不到那份授权，所以只标「需授权」，不算不可用。
+                    </span>
+                    <button className="linkbtn" onClick={() => p.onOpenSite(r.base)}>
+                      去授权
+                    </button>
+                  </div>
+                )}
 
                 {editing && (
                   <div className="medit">

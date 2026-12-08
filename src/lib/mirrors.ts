@@ -673,7 +673,14 @@ export interface ProbeResult {
   base: string
   label: string
   style: MirrorStyle
-  status: 'ok' | 'fail'
+  /**
+   * auth 表示「站是活的，但要先授权」。
+   *
+   * v1.8.3 之前只有 ok / fail，401 被当成失败 —— 自建加速站加了访问密钥之后，
+   * 探活永远拿不到 200，用户每次测速都会被判成「没流量」并自动换到别人的站。
+   * 这类站要看的是「有没有授权」，不是「通不通」。
+   */
+  status: 'ok' | 'auth' | 'fail'
   ms: number
   bytes: number
   /** KB/s，失败为 0 */
@@ -763,12 +770,34 @@ export async function probeMirror(base: string, url: string, opts: ProbeOptions 
     error,
   })
 
+  /*
+   * 401 是「要授权」，不是「不通」。
+   *
+   * 浏览器里输过一次密钥后，站点靠 Cookie 放行；而探活走的是原生 HTTP，
+   * 拿不到那份 Cookie，所以这个 401 会一直存在 —— 把它当失败，等于每次
+   * 测速都替用户把自建站换掉。单独成 auth，界面上说清楚，选线时也不抢。
+   *
+   * 403 不并进来：它更常见的含义是「这个站不给代理这类资源」或区域封锁，
+   * 仍按失败处理。
+   */
+  const auth = (ms: number): ProbeResult => ({
+    base: def.base,
+    label: def.label,
+    style: def.style,
+    status: 'auth',
+    ms,
+    bytes: 0,
+    kbps: 0,
+    error: '需要访问密钥（401）',
+  })
+
   if (!def.base) return fail('地址为空', 0)
 
   const started = now()
   try {
     const res = await http(url, timeoutMs)
     const ms = Math.max(1, now() - started)
+    if (res.status === 401) return auth(ms)
     if (res.status !== 200 && res.status !== 206) return fail(`HTTP ${res.status}`, ms)
     if (res.bytes < 512) return fail('返回内容异常', ms)
     return {
@@ -817,16 +846,51 @@ export async function probeAll(
   return out
 }
 
-/** 成功的按速度降序，失败的沉底（保留原有顺序，方便界面稳定） */
+/** 成功的按速度降序，需授权的次之，失败的沉底（同档保留原有顺序，方便界面稳定） */
 export function rankProbes(list: ProbeResult[]): ProbeResult[] {
   const ok = list.filter((r) => r.status === 'ok').sort((a, b) => b.kbps - a.kbps || a.ms - b.ms)
-  const bad = list.filter((r) => r.status !== 'ok')
-  return [...ok, ...bad]
+  const auth = list.filter((r) => r.status === 'auth')
+  const bad = list.filter((r) => r.status === 'fail')
+  return [...ok, ...auth, ...bad]
 }
 
 export function pickFastest(list: ProbeResult[]): ProbeResult | null {
   const [first] = rankProbes(list)
   return first?.status === 'ok' ? first : null
+}
+
+/**
+ * 测速结束后要不要换当前站。
+ *
+ * 旧逻辑是「有最快的就换」，手动点一次测速也会把用户亲手选的站换掉 ——
+ * 自建站只要加了访问密钥（探活恒 401），点一次测速就被换到别人的站，
+ * 用户看到的就是「一没流量就切走」。
+ *
+ * 现在的规则：
+ * - 自动模式：有 ok 就换，语义不变；
+ * - 手动测速：当前站 ok 或 auth 都不动 —— 前者已经能用，后者只是要授权，
+ *   换掉它等于把用户的配置改坏；当前站确实挂了（fail / 没参与测速）才切。
+ *
+ * 返回 null 表示保持不动。
+ */
+export function nextMirrorAfterProbe(args: {
+  current: string
+  results: ProbeResult[]
+  auto: boolean
+}): ProbeResult | null {
+  const best = pickFastest(args.results)
+  if (!best) return null
+  const cur = normalizeBase(args.current).toLowerCase()
+  if (normalizeBase(best.base).toLowerCase() === cur) return null
+  if (args.auto) return best
+  const curRes = args.results.find((r) => normalizeBase(r.base).toLowerCase() === cur)
+  if (curRes && curRes.status !== 'fail') return null
+  return best
+}
+
+/** 本轮结果里有没有「只差一次授权」的站 —— 界面据此换提示语 */
+export function hasOnlyLocked(results: ProbeResult[]): boolean {
+  return results.length > 0 && results.every((r) => r.status === 'auth')
 }
 
 /* ---------------- 结果快照 ---------------- */

@@ -561,7 +561,8 @@ export const SPEED_BOARD_KEY = 'ghx.speed.board'
 export interface SpeedSample {
   kbps: number
   ms: number
-  status: 'ok' | 'fail'
+  /** auth：站活着但要访问密钥（自建加速站开了鉴权），选路时不当作可用 */
+  status: 'ok' | 'auth' | 'fail'
   error?: string
 }
 
@@ -605,7 +606,7 @@ export function parseSpeedBoard(raw: string | null | undefined): SpeedBoard | nu
       samples[k.toLowerCase()] = {
         kbps: s.kbps,
         ms: s.ms,
-        status: s.status === 'ok' ? 'ok' : 'fail',
+        status: s.status === 'ok' ? 'ok' : s.status === 'auth' ? 'auth' : 'fail',
         ...(typeof s.error === 'string' && s.error ? { error: s.error } : {}),
       }
     }

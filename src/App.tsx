@@ -45,9 +45,11 @@ import {
   effectiveMirrors,
   mirrorCandidates,
   mirrorDefFor,
+  hasOnlyLocked,
   mirrorKnown,
   mirrorLabel,
   migrateLegacyMirrorStore,
+  nextMirrorAfterProbe,
   normalizeBase,
   parseMirrorStore,
   parseSnapshot,
@@ -2858,17 +2860,32 @@ export default function App() {
         done: bases.length,
         total: bases.length,
         results,
-        error: best ? null : '所有加速站都测不通，换个网络再试',
+        error: best
+          ? null
+          : hasOnlyLocked(results)
+            ? '这些站都要访问密钥：先在浏览器打开一次、输入密钥，再回来用'
+            : '所有加速站都测不通，换个网络再试',
         at: snap.at,
         light,
       })
       const kv = kvRef.current
       if (kv) await kv.set(MIRROR_SPEED_KEY, JSON.stringify(snap))
 
-      if (best && (opts.silent ? mirrorAutoRef.current : true)) {
-        setMirror(best.base)
-        if (kv) await kv.set(MIRROR_KEY, best.base)
-        if (!opts.silent) showToast(`已选用最快的 ${best.label}`)
+      /*
+       * 换站规则收进 nextMirrorAfterProbe：
+       * 「自动选最快」开着才无条件换；手动测速时，当前站只要还能用（ok）
+       * 或只是要授权（auth）就不动 —— 否则自建站加一次密钥，点一次测速
+       * 就被换到别人的站，看着像「一没流量就切走」。
+       */
+      const pick = nextMirrorAfterProbe({
+        current: mirror,
+        results,
+        auto: mirrorAutoRef.current,
+      })
+      if (pick) {
+        setMirror(pick.base)
+        if (kv) await kv.set(MIRROR_KEY, pick.base)
+        if (!opts.silent) showToast(`已选用最快的 ${pick.label}`)
       }
     },
     [mirror, showToast],
@@ -4692,6 +4709,10 @@ export default function App() {
           onAuto={setAutoMirror}
           onStore={saveMirrorStore}
           onSwitch={applyMirror}
+          onOpenSite={(base) => {
+            // 需授权的站：打开站点本身（不是某个文件），让用户在那里输一次密钥
+            void openExternal(base).catch((err: Error) => showToast(err.message || '没有可用的浏览器'))
+          }}
           onClose={() => closeSheetTo(mirrorReturn)}
         />
       )}

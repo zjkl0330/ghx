@@ -3973,6 +3973,36 @@ h1.title {
   overflow-wrap: anywhere;
 }
 
+/* 站活着、只差一次授权：琥珀色，与「不可用」的红区分开 */
+.mrow-stat.warn {
+  color: var(--amber);
+  max-width: 62px;
+  font-size: 10px;
+  text-align: right;
+  line-height: 1.35;
+}
+
+.mhint {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0 16px 10px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.mhint .linkbtn {
+  flex: none;
+  margin-left: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.mhint .linkbtn:hover {
+  color: var(--blue);
+}
+
 /* 更新页里可以点的镜像行 */
 .mirrorline.asbtn {
   width: 100%;

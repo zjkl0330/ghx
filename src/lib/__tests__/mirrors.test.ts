@@ -31,6 +31,8 @@ import {
   validateMirrorBase,
   parseSnapshot,
   pickFastest,
+  nextMirrorAfterProbe,
+  hasOnlyLocked,
   probeAll,
   probeMirror,
   rankProbes,
@@ -885,5 +887,83 @@ describe('v1.1.12 升级无损：旧版本用过的加速站接回本机', () =>
     } finally {
       resetMirrorRegistry()
     }
+  })
+})
+
+
+/* 需要访问密钥的站：站活着，只差一次授权 */
+function locked(base: string, ms = 300): ProbeResult {
+  return { base, label: base, style: 'path', status: 'auth', ms, bytes: 0, kbps: 0, error: '需要访问密钥（401）' }
+}
+
+describe('401 不是「不通」', () => {
+  const url = 'https://gh.example.com/o/r/releases/download/v1/a.apk'
+
+  it('回 401 判为需授权，不算失败', async () => {
+    const r = await probeMirror('https://gh.example.com', url, {
+      http: async () => ({ status: 401, headers: {}, bytes: 61 }),
+    })
+    expect(r.status).toBe('auth')
+    expect(r.error).toContain('访问密钥')
+    expect(r.kbps).toBe(0)
+  })
+
+  it('403 仍按失败处理（站不代理这类资源，不是缺密钥）', async () => {
+    const r = await probeMirror('https://gh.example.com', url, {
+      http: async () => ({ status: 403, headers: {}, bytes: 61 }),
+    })
+    expect(r.status).toBe('fail')
+  })
+
+  it('排序：可用的按速度在前，需授权的居中，失败的沉底', () => {
+    const ranked = rankProbes([bad('dead'), locked('lock'), ok('fast', 900), ok('slow', 100)])
+    expect(ranked.map((r) => r.base)).toEqual(['fast', 'slow', 'lock', 'dead'])
+  })
+
+  it('只有需授权的站时，不推出「最快」', () => {
+    expect(pickFastest([locked('a'), locked('b')])).toBeNull()
+  })
+
+  it('hasOnlyLocked 只在「全都是 401」时为真', () => {
+    expect(hasOnlyLocked([locked('a'), locked('b')])).toBe(true)
+    expect(hasOnlyLocked([locked('a'), ok('b', 100)])).toBe(false)
+    expect(hasOnlyLocked([locked('a'), bad('b')])).toBe(false)
+    expect(hasOnlyLocked([])).toBe(false)
+  })
+})
+
+describe('测速后的换站规则', () => {
+  const results = [ok('https://ok.example', 900), locked('https://lock.example'), bad('https://dead.example')]
+
+  it('自动模式：有可用的就换过去', () => {
+    const pick = nextMirrorAfterProbe({ current: 'https://lock.example', results, auto: true })
+    expect(pick?.base).toBe('https://ok.example')
+  })
+
+  it('手动测速：当前站只需授权时不换（这是本次要修的那条）', () => {
+    const pick = nextMirrorAfterProbe({ current: 'https://lock.example', results, auto: false })
+    expect(pick).toBeNull()
+  })
+
+  it('手动测速：当前站能用（只是慢）也不换', () => {
+    const slow = [ok('https://slow.example', 100), ok('https://fast.example', 900)]
+    const pick = nextMirrorAfterProbe({ current: 'https://slow.example', results: slow, auto: false })
+    expect(pick).toBeNull()
+  })
+
+  it('手动测速：当前站确实挂了才换', () => {
+    const pick = nextMirrorAfterProbe({ current: 'https://dead.example', results, auto: false })
+    expect(pick?.base).toBe('https://ok.example')
+  })
+
+  it('当前站没参与这轮测速（例如官方直连）也当作挂了，可以换', () => {
+    const pick = nextMirrorAfterProbe({ current: DEFAULT_MIRROR, results, auto: false })
+    expect(pick?.base).toBe('https://ok.example')
+  })
+
+  it('没有可用站时保持不动', () => {
+    expect(
+      nextMirrorAfterProbe({ current: 'https://lock.example', results: [locked('a'), bad('b')], auto: true }),
+    ).toBeNull()
   })
 })
