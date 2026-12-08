@@ -873,6 +873,17 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - 踩坑：动画进行中用 Playwright 截图会拍到「双帧叠影」（前一帧背景 + 当前帧弹层），看着像弹层半透明 —— 实际渲染没这回事，所以 `verify-motion.py` 的截图挪到落定后，动效由 `getAnimations()` / `animation-delay` 数值断言证明。
   - 验收：`verify-motion.py` 17 条，反向验证（抽掉 `.page` / `.sheet` 动画与整块 delay）挂 5 条。
 
+- **v1.8.2**：点 star 报「连不上 GitHub」的回归修复，外加把「列表接口回 200 但不是数组」这一类收干净。
+  - **star 的根因不在网络**。v1.8.1 加超时的时候引入了 `watchBody`：为了把超时生命线延长到「body 读完」，它用 `new Response(body, { status })` 重造响应。规范禁止 204/205/304 带体，构造器直接抛 `TypeError: Invalid response status code 204`，被包成 `NetworkError` → 界面「连不上 GitHub，检查网络或换加速站」。原代码以为 `if (!res.body)` 能挡住 204，但经代理 / Service Worker / 部分 WebView 时 204 会带回一个空的 ReadableStream，`res.body` 不是 null，于是照样走到重建那步炸掉。GET 200 有体永远走不到，所以症状是「能看不能点」。修法是新增 `NULL_BODY_STATUS`（101/204/205/304）按状态码显式绕开，不再只信 `res.body`。
+  - 顺带给 star 的 PUT/DELETE 开重试：`request()` 新增 `retryable` 选项，仅调用方显式传入时生效；POST/PATCH 保持不重试（重发会有副作用）。取消 star 的 404 当成功（GitHub 对「本来就没 star」回 404，用户要的结果已达成），star 的 404 照旧抛错。
+  - `lib/as-array.ts` 新增 `requireArray`：数组就用、null/undefined 给空列表、其余抛 `NotAListError`。用在首页 repos、星标、复刻、发行版、star 名单五处 —— 这五处「0 条」会被用户读成「我的账号没有仓库」，所以不能像分支页那样静默给空列表，要明确说「服务端返回的不是列表，该换线路」。`RepoList` 的「刷新失败：x。」会叠双句号，拼接前剥掉末尾句号。
+  - 表情回应的「拉过了」从布尔改成记「从哪拉来的」（target + login）：Issue 详情从 A 的 #5 换到 B 的 #5 时组件实例被复用，布尔仍是 true，会显示 A 的计数。抽成 `shouldFetchReactions` 纯逻辑，顺手加 in-flight 闸与「回来时宿主已变就丢弃」。
+  - 令牌页补「去 GitHub 创建」直达（经典 PAT 预填五个 scope 与描述；细粒度只送到创建页），手表上改为复制地址 —— 227px 里过不了登录与 2FA。
+  - 发行版附件长按 480ms 复制 **github.com 官方直链**（不是自建镜像，发出去的人才打得开）；通知页在未读/全部下加原因筛选（`mention` 与 `team_mention` 要一起算）；令牌过期时间改读 `github-authentication-token-expiration` 响应头，以服务端为准、手填兜底。
+  - 测试侧修一条自己坑自己的用例：`ChunkTest` 把静态 `STALL_MS` 改成 800，复原语句写在 `fetch` 之后，前面任何一步抛异常就跳过复原，后续用例全在 800ms 窗口里跑、报错文案却写着「12 秒」。改成本地 try/finally，并加一条断言盯 `STALL_MS` 是否回到 12000。
+  - 验收：单测 2005 → 2049；`verify-starretry.py` 四段（204 直通 / 抖动自愈 / DELETE 同理 / 真断网仍报错），去掉 204 保护重跑时第一段就复现用户症状；`verify-repolist-asarray.py` 三段（含真数组对照防假阳性）。反向验证都做过：去掉 `NULL_BODY_STATUS` → 根因用例变红；去掉 `retryable` → 3 条重试用例变红。
+  - 注：v1.6–v1.8.1 的逐版细节见各 tag 注解（`git tag -l --format='%(contents)' vX.Y.Z`），本清单不再补录。
+
 - **v1.5.6**：仓库里能建文件、能传文件了，顺带把重复请求砍掉一半。
   - **目录视图多了「新建文件」「上传文件」**。之前只有仓库整页的代码页签根目录有「新建」，进任何子目录之后就没有入口 —— 用户的原话是「在文件夹里面新建文件」。
   - 新建走 `route.isNew` 显式标记，不再靠 `path` 是否为空推断：从 `docs` 点新建会带 `path=docs`，非空就会被误判成「编辑已有文件」，先 GET 一次拿到 404 再报错。顺带修了同源的 README 新建问题（`onEditReadme` 没有 sha 时也只传了 `path='README.md'`）。路径框预填 `docs/`，用户接着敲文件名。
