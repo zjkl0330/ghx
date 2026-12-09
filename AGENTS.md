@@ -899,7 +899,7 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - 踩坑：动画进行中用 Playwright 截图会拍到「双帧叠影」（前一帧背景 + 当前帧弹层），看着像弹层半透明 —— 实际渲染没这回事，所以 `verify-motion.py` 的截图挪到落定后，动效由 `getAnimations()` / `animation-delay` 数值断言证明。
   - 验收：`verify-motion.py` 17 条，反向验证（抽掉 `.page` / `.sheet` 动画与整块 delay）挂 5 条。
 
-- **v1.8.3（未发版）**：热门页接了第三方榜单（一种→三种），设置里加了「关于」页，官网挂上 GitHub Pages。
+- **v1.9.0**：热门页接了第三方榜单（一种→三种），设置里加了「关于」页，官网改挂在本仓库的 GitHub Pages 上。
   - **问题不在「榜太少」，在「榜太偏」**：原来那份榜是 `search` 近似 —— `created:>=… stars:>=10` 再按日均涨星重排，回答的是「最近新冒头的小仓库」。大仓库天天涨的星比它多，却永远进不了这张表；原站 `github.com/trending` 那份「过去 24 小时涨得最多」在 App 里根本看不到。
   - **选源就地验证过（2026-12-08）**：OSS Insight 的 API 12 月 4 日已关停（410，附关停公告）；`api.gitterapp.com` / `gh-trending-api.*` / `gh-stars.com` / `gitstar-ranking.com` 要么域名不通、要么 404；HackerTab 的数据接口对任何版本号都回「Outdated version」。活下来且能用的只有两家：**GitStock**（`gitstock.org/api/v1/github/trending`，逐小时抓原站存快照，回 `ACAO: *`，带 `stars_gained`，还支持 `description_lang=zh` 直接要中文简介）与 **HelloGitHub**（`api.hellogithub.com/v1/?sort_by=featured&page=N`，中文人工精选，20 条/页带 `has_more`，但**没有 star 字段**）。
   - **两份榜的能力不一样，界面就得分开**（见「第三方榜单」一节）：Trending 没有语言筛选（上游只存全语言榜）、精选没有时间档也没有星数。共用一套控件的结果是一排假按钮和满屏「★ 0」。

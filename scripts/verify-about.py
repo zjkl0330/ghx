@@ -24,6 +24,10 @@ BASE = 'http://127.0.0.1:4173/'
 OUT = 'docs/screenshots'
 SITE = 'https://zjkl0330.github.io/ghx/'
 
+# 版本号从 package.json 读，不写死：这个脚本每次发版都要跑，写死就得每次都改，
+# 忘了改就会拿旧版本号去断言新包（而且它报的是「入口副标题不对」，看着像 UI 坏了）。
+VERSION = 'v' + json.load(open('package.json', encoding='utf-8'))['version']
+
 FAIL = []
 
 
@@ -121,12 +125,12 @@ def main():
         row = pg.locator('button.linkrow', has_text='关于 ghx').first
         check('入口存在', row.count() == 1)
         entry = row.inner_text().replace('\n', ' · ')
-        check('入口副标题写明版本与内容', 'v1.8.2' in entry and '官方网站' in entry, entry)
+        check('入口副标题写明版本与内容', VERSION in entry and '官方网站' in entry, entry)
         open_about(pg)
         title = pg.locator('.page-title').first.inner_text()
         check('页面标题是「关于」', title == '关于', title)
         sub = pg.locator('.page-sub').first.inner_text()
-        check('副标题带版本与「无遥测」', 'v1.8.2' in sub and '无遥测' in sub, sub)
+        check('副标题带版本与「无遥测」', VERSION in sub and '无遥测' in sub, sub)
 
         print('[B] 两个作者，头像真加载')
         names = pg.locator('.about-author .about-a-top b').all_inner_texts()
