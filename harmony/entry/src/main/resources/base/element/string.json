@@ -1,0 +1,9 @@
+{
+  "string": [
+    { "name": "app_name", "value": "ghx" },
+    { "name": "module_desc", "value": "GitHub 本地控制台" },
+    { "name": "EntryAbility_desc", "value": "GitHub 本地控制台" },
+    { "name": "EntryAbility_label", "value": "ghx" },
+    { "name": "reason_internet", "value": "访问 GitHub 接口与仓库内容" }
+  ]
+}

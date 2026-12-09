@@ -30,3 +30,6 @@ keystore/
 # Python 工具脚本的缓存（图标生成、截图）
 __pycache__/
 *.pyc
+# 鸿蒙：Web 资源由 scripts/sync-harmony.mjs 从 dist/ 生成，不进仓库
+harmony/entry/src/main/resources/rawfile/www/*
+!harmony/entry/src/main/resources/rawfile/www/.gitkeep

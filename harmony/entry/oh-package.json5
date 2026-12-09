@@ -1,0 +1,9 @@
+{
+  "name": "entry",
+  "version": "1.9.1",
+  "description": "ghx 主模块：一个 Web 组件装下整个 dist/",
+  "main": "",
+  "author": "zjkl0330",
+  "license": "",
+  "dependencies": {}
+}

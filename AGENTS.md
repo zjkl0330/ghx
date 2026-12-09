@@ -471,6 +471,15 @@ user / notifications / search / profile / settings / tokens / audit
 | 用 `StatusBar.hide()` 做沉浸式 | 只藏状态栏、不设 behavior；改用 `ImmersivePlugin`（`WindowInsetsControllerCompat`） |
 | 直接用 `env(safe-area-inset-*)` 让位 | Android WebView 多数恒为 0，必须原生注入 `--inset-*` 再 `max()` |
 | 把 `adjustMarginsForEdgeToEdge` 设成 auto | 会给 WebView 加四边 margin，全屏失效；保持 `disable` |
+| 以为 Capacitor 能顺移到鸿蒙 | ArkWeb 没有 `androidBridge` 也没有 `messageHandlers.bridge`，自造桥等于复制一份无人维护的私有协议；走 ArkWeb 套壳（`docs/harmony.md`） |
+| 平台判定把鸿蒙放最后 | ArkWeb 里 `Capacitor.getPlatform()` 返回 `web`，鸿蒙必须排第一，否则永远判不出来 |
+| ArkWeb 里用 `navigator.clipboard` | 加载的是 `resource://rawfile`，非安全上下文，通常是 `undefined`；走 `clipboard.write` 桥 |
+| 同步 `rawfile/www` 用增量拷贝 | 会留下旧 chunk 名，白屏时极难查；整份替换 |
+| 回车上只读 `e.isComposing` | React 合成事件把它裹在 `nativeEvent` 上；三取并集（`isComposing` / `nativeEvent.isComposing` / `keyCode === 229`） |
+| 组词时只挡防抖不补发 | `compositionend` 要用 tick 补发一次，否则用户选完词界面停在旧结果上 |
+| 用 `scrollbar-width: thin` 收窄桌面滚动条 | 仍然占位（Windows 常驻 15px），只是窄一点；要 `::-webkit-scrollbar` + `border: transparent` + `background-clip` 做成浮层 |
+| Electron 只在 `close` 存 `getBounds()` | 最大化窗口存的是全屏尺寸，重开成「全屏的普通窗口」，按还原反而缩小；要一并存 `maximized` |
+| 以为 Electron 会自动弹右键菜单 | 不会，默认 `context-menu` 什么都不做，得自己 `Menu.buildFromTemplate().popup()` |
 
 ## 版本与发布
 
@@ -1055,6 +1064,88 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - 验收：`verify-smallwin.py` 61 条，反向验证（阈值改 100px）挂 23 条。真机自由窗口 / 分屏未测。
 
 - 已知边界：发行版附件上传在 WebView 路线走不通（预检不放行 `Content-Type`），要传只能自写原生流式上传，本版未做；通知与 Watch 仅 classic 令牌；无密钥时 MyMemory 额度有限。
+
+## 鸿蒙（HarmonyOS NEXT，ArkWeb 套壳，ArkTS 未编译）
+
+**结论先说**：走的是**一个 `Web` 组件装 `dist/`，只桥 4 个原生能力的套壳路线**，不是 Capacitor 移植。
+细节在 `docs/harmony.md`。**ArkTS 那半没有编译过** —— 沙箱里没有 HarmonyOS SDK / DevEco，
+`hvigor` 跑不起来，所有 `.ets` 都是照 API 12 签名手写的，第一次在 DevEco 打开可能要微调。
+
+### 为什么不能复用 Capacitor
+
+Capacitor 7 的桥只建在两个宿主对象上：Android 的 `window.androidBridge`、iOS 的
+`window.webkit.messageHandlers.bridge`。**ArkWeb 两个都没有**，官方也没有鸿蒙平台实现。
+自己照抄那套 `callbackId + fromNative` 协议，等于把一个没公开文档、版本间改过的协议复制到
+新平台，每次 Cap 升级都要跟一遍 —— 不划算。这个应用本来就是「一张网页 + 几个原生能力」，
+Android 侧原生代码只有状态栏、下载、返回键几块，鸿蒙补的正好也是这几块。
+
+### 平台判定：鸿蒙必须排第一
+
+`src/lib/shell.ts` 是**唯一出处**（以前 `App.tsx`、`inapp-browser.ts`、`trends.ts` 各有一份，
+多一个平台要改三遍，漏一处就是「某个按钮在鸿蒙上没反应」）。
+
+| 顺序 | 判据 | 为什么必须在这个位置 |
+|---|---|---|
+| 1 | `window.__ghxHarmony` | ArkWeb 里 `Capacitor.getPlatform()` 返回 `web`（没有 androidBridge），放后面永远判不出来 |
+| 2 | `window.ghxDesktop` | 桌面壳标记 |
+| 3 | `Capacitor.getPlatform()` | Android / iOS |
+
+`apkNative = isNativeShell() && !isHarmony()` —— 鸿蒙是真原生，但装的是 hap，
+「检查更新 / 下载目录 / 安装包管理」这三处它用不上（下了也装不上），`native` 也不往
+`ProfilePage` 传，改的时候别顺手加。
+
+### 桥协议只有两条
+
+```
+JS → 原生   window.__ghxNative.call(id, plugin, method, argsJson)
+原生 → JS   window.__ghxHarmonyResult(id, ok, payloadJson)
+系统返回    window.__ghxHarmonyBack()
+```
+
+`id` 自增，前端 `Map<id, {resolve, reject, timer}>` 对上号；**8 秒超时 reject**（ArkWeb 的
+`runJavaScript` 偶尔丢回调，不能让 Promise 永挂）；迟到结果按 `id` 丢弃，不串到下次调用。
+前端 `src/lib/harmony.ts`（10 条单测：成功 / 失败 / 超时 / 并发 / 迟到 / 同步抛错 / 返回键）。
+
+**剪贴板必须走桥**：ArkWeb 加载的是 `resource://rawfile`，不是安全上下文，
+`navigator.clipboard` 在那里通常是 `undefined`，浏览器那两条兜底通道都不通。
+
+### 同步脚本别偷懒做增量
+
+`node scripts/sync-harmony.mjs` 是**整份替换** `rawfile/www`。增量拷贝会留下旧 chunk 名，
+白屏时极难查。脚本另做四道校验 + 写 `build.json`（版本 / 提交 / 时间 —— 装到设备之后只能靠它认版本）。
+`rawfile/www/*` 在 `.gitignore` 里，只留 `.gitkeep`。
+
+## Windows 桌面版的三个界面缺陷（v1.9.1 修）
+
+真壳脚本 `scripts/verify-desktop.py` 要 Electron 二进制；本轮二进制下载 TLS 失败，
+**这个脚本没跑**，改用 `scripts/verify-desktop-ui.py`（Playwright 打 dist + 桌面标记）和
+`scripts/test-shell.mjs`（15 项纯函数测试）覆盖。三处都是「在 Windows 上才显形」的：
+
+| 缺陷 | 根因 | 修法 |
+|---|---|---|
+| 右键**没有菜单** | Electron 默认不弹 `context-menu` | `electron/shell.cjs` 出模板（可编辑→剪切/复制/粘贴/全选；只读有选中→复制；链接→在浏览器打开，**只认 http(s)**；空白→`[]` 直接不弹），`main.cjs` 里 `Menu.buildFromTemplate(...).popup()` |
+| **最大化状态不记忆** | `close` 只存了 `getBounds()`；最大化窗口的 bounds 是全屏尺寸，重开是全屏普通窗口，按「还原」反而缩小 | `close` 存 `{ ...getBounds(), maximized: isMaximized() }`，`ready-to-show` 里补 `if (prev.maximized === true) w.maximize()` |
+| Windows 常驻 **15px 滚动条**占布局 | 内容列按视口百分比算，左右被挤偏 | `html[data-desktop='1'] ::-webkit-scrollbar` 压到 10px 浮层（`border: 2px solid transparent` + `background-clip: content-box`）。**别改用 `scrollbar-width: thin`** —— 那个仍然占位，只是窄一点 |
+
+另补 Ctrl+W 关窗。`restoreBounds(prev, workAreas)` 是纯函数：`MIN_W=400 / MIN_H=520`，
+可见判定用闭区间 + 跨屏 `some`，损坏数据返回 `null` 交给 Electron 默认摆放。
+
+## 输入法（IME）：所有「回车提交」的共同前提
+
+真缺陷，CDP `imeSetComposition` 复现的：搜索页组词中按回车**直接发起搜索**，热门页边打边搜
+把拼音前缀（`q=nihao`）也发出去。
+
+判据在 `src/lib/ime.ts`，**三取并集**，少一条就会在某个 WebView 上漏：
+
+```ts
+e.isComposing === true                 // 标准
+|| e.nativeEvent?.isComposing === true // React 合成事件把属性裹在 nativeEvent 上，直接读 e.isComposing 拿不到
+|| e.keyCode === 229                   // 老 WebView 只有这个
+```
+
+五处回车全改成 `isCommitEnter(e)`：`UnlockScreen` / `SecretSheet` / `ReviewerSheet` /
+`StarFolderSheet` / `SearchPage`。边打边搜的 `HotPage` 另加 `composing` ref 挡防抖，
+`compositionend` 用 `composeTick` 补发一次 —— **只挡不补**会导致上屏后不发请求。
 
 ## AI（方案已定，未开工）
 

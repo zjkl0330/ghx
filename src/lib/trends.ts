@@ -23,6 +23,7 @@ import { compactNumber } from './format'
 import type { KV } from './storage'
 import type { TrendingRange } from './trending'
 import type { Repo } from './types'
+import { isNativeShell } from './shell'
 
 /** 榜单来源。'github' 是热门页原有的 search 近似，走 App 自己的链路，不在这里取数 */
 export type TrendSourceId = 'github' | 'trending' | 'hellogithub'
@@ -328,11 +329,6 @@ export class TrendNetError extends Error {
 
 const TRENDING_URL = 'https://gitstock.org/api/v1/github/trending'
 const HELLOGITHUB_URL = 'https://api.hellogithub.com/v1/'
-
-function isNativeShell(): boolean {
-  const cap = (globalThis as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor
-  return typeof cap?.isNativePlatform === 'function' && cap.isNativePlatform()
-}
 
 /** 从 URL 里取主机名，用在「连不上 xxx」这类提示里 */
 function hostOf(url: string): string {

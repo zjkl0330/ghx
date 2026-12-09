@@ -107,6 +107,8 @@ import {
 } from './lib/notifications'
 import { loadSnapshot, saveSnapshot, type Snapshot } from './lib/snapshot'
 import { GUEST_ID, clearHotCache, warmHotCache } from './lib/hotCache'
+import { callHarmony, onHarmonyBack } from './lib/harmony'
+import { isHarmony, isNativeShell } from './lib/shell'
 import { shouldPoll } from './lib/pollgate'
 import { clearStarsSnapshot, forgetStarsSnapshot, primeStarsSnapshot } from './lib/starsCache'
 import { clearDashSnapshot, forgetDashSnapshot, primeDashSnapshot } from './lib/dashCache'
@@ -433,6 +435,14 @@ export default function App() {
    * 单独建实例而不是复用 client，是为了缓存与配额互不污染。
    */
   const guestClient = useMemo(() => new GitHubClient({ token: '' }), [])
+  /*
+   * 「像 Android 那样的原生壳」：有 APK 更新、有系统下载目录。
+   *
+   * 鸿蒙是原生壳，但不是这一套 —— 它装的是 hap，没有「下载 APK 再覆盖安装」
+   * 这条路。所以更新入口、下载目录、安装包管理这三处都按 Android 判，
+   * 鸿蒙上不显示；否则点「检查更新」会去下一个装不上的包。
+   */
+  const apkNative = isNativeShell() && !isHarmony()
   /*
    * 应用在不在前台。
    *
@@ -1217,14 +1227,16 @@ export default function App() {
 
   const requestExit = useCallback(async () => {
     // 网页里没有「退出 App」这回事，只提示，避免按下去毫无反应
-    if (Capacitor.getPlatform() === 'web') {
+    if (Capacitor.getPlatform() === 'web' && !isHarmony()) {
       showToast('已经在首页')
       return
     }
     const now = Date.now()
     if (exitDecision(exitAtRef.current, now) === 'exit') {
       exitAtRef.current = 0
-      await CapacitorApp.exitApp()
+      // 鸿蒙没有 CapacitorApp 插件，退出走自己的桥
+      if (isHarmony()) await callHarmony('app', 'exit')
+      else await CapacitorApp.exitApp()
       return
     }
     exitAtRef.current = now
@@ -1422,6 +1434,13 @@ export default function App() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [applyBack])
+
+  /*
+   * 鸿蒙的系统返回由 ArkTS 的 onBackPress 接住（固定返回 true），再回调这里。
+   * 和上面那条 Esc 是同一套逻辑：applyBack 自己在根层会走 requestExit 的
+   * 「再按一次退出」，鸿蒙那边最终落到 app.exit。
+   */
+  useEffect(() => onHarmonyBack(() => applyBack()), [applyBack])
 
 
   /**
@@ -2918,8 +2937,12 @@ export default function App() {
       setDlSaveDir(v)
       if (kvRef.current) void kvRef.current.set(DL_SAVE_DIR_KEY, serializeDlSaveDir(v))
       // 网页端这一项不生效：下载由浏览器接管，存哪儿轮不到本应用决定
-      if (!Capacitor.isNativePlatform()) {
-        showToast('网页版由浏览器决定存哪儿，装进手机后才生效')
+      if (!apkNative) {
+        showToast(
+          isHarmony()
+            ? '鸿蒙版暂时只走系统下载目录，这一项还没接'
+            : '网页版由浏览器决定存哪儿，装进手机后才生效',
+        )
         return
       }
       showToast(
@@ -3879,7 +3902,7 @@ export default function App() {
           onFont={changeFont}
           appearance={appearance}
           onAppearance={changeAppearance}
-          native={Capacitor.isNativePlatform()}
+          native={apkNative}
           fullscreen={fullscreen}
           onFullscreen={changeFullscreen}
           downloadMode={downloadMode}
@@ -4597,7 +4620,7 @@ export default function App() {
           login={records.find((r) => r.id === activeId)?.login ?? null}
           accountName={records.find((r) => r.id === activeId)?.name ?? null}
           accountCount={records.length}
-          native={Capacitor.isNativePlatform()}
+          native={apkNative}
           onClose={() => closeSheetTo('none')}
           onToast={showToast}
           onExport={buildBackupText}
@@ -4966,7 +4989,7 @@ export default function App() {
           mirror={mirror}
           mirrorSpeed={currentSpeed}
           mode={downloadMode}
-          native={Capacitor.isNativePlatform()}
+          native={apkNative}
           onOpenMirrors={() => openMirrors('update')}
           onRecheck={() => void runCheck(true)}
           onDownload={() => {

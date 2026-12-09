@@ -6124,6 +6124,45 @@ button.ustat:active {
   }
 }
 
+/*
+ * 桌面壳的滚动条。
+ *
+ * 手机与 macOS 的滚动条是浮在内容上的细条，几秒不碰就淡掉；Windows 上则是
+ * 一条常驻的 15px 灰条，深色主题下像贴在右边的一道白边，而且**占布局**：
+ * 内容列按 860px 居中，滚动条一挤，实际可视宽度只剩 845，整列跟着左偏 7.5px。
+ * 窗口拉大到出现/不出现滚动条时，这一下偏移肉眼能看出来。
+ *
+ * 只在 data-desktop 下改：移动端维持系统行为（Android WebView 的滚动条本来就细，
+ * 硬盖成自定义样式反而会和系统手势条打架）。
+ *
+ * 用 `::-webkit-scrollbar` 而不是 `scrollbar-width: thin`：后者在 Chromium 121+
+ * 会接管滚动条并忽略伪元素，宽度不可控（Windows 上是 11px，仍会占位）。
+ */
+html[data-desktop='1'] ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+html[data-desktop='1'] ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+html[data-desktop='1'] ::-webkit-scrollbar-thumb {
+  /* 边框留白 + content-box：滑块比轨道窄一圈，看起来像浮在上面 */
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background-color: color-mix(in srgb, var(--text-dim) 32%, transparent);
+  background-clip: content-box;
+}
+
+html[data-desktop='1'] ::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--text-dim) 52%, transparent);
+}
+
+html[data-desktop='1'] ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
 @media (orientation: landscape) and (max-height: 620px) {
   /* 高度 / 圆角 / 离屏距离都走变量：压暗层读的是同一组数，改一处两边跟着变 */
   :root {

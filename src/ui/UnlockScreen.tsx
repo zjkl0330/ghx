@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Icon } from './icons'
+import { isCommitEnter } from '../lib/ime'
 
 interface Props {
   busy: boolean
@@ -41,7 +42,7 @@ export function UnlockScreen({ busy, error, canMigrate, onSubmit, onMigrate }: P
               spellCheck={false}
               onChange={(e) => setPass(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && canSubmit) onSubmit(pass)
+                if (isCommitEnter(e) && canSubmit) onSubmit(pass)
               }}
               placeholder="输入口令"
             />

@@ -19,6 +19,7 @@ import { compactNumber } from '../lib/format'
 import { PageState } from './PageHeader'
 import { PageHeader } from './PageHeader'
 import { Icon } from './icons'
+import { isCommitEnter } from '../lib/ime'
 
 type Row =
   | { kind: 'repo'; full: string; title: string; sub: string; stars?: number }
@@ -209,7 +210,7 @@ export function SearchPage(p: {
             value={term}
             onChange={(e) => setTerm(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') void run()
+              if (isCommitEnter(e)) void run()
             }}
             placeholder={p.scope ? '在这个仓库里找代码、Issue、提交' : '关键词，回车搜索'}
             autoFocus

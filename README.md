@@ -389,6 +389,18 @@ GitHub 给令牌的配额是每小时 5000 次，给匿名请求的是**另一�
 
 macOS / Linux 也能本地跑：`pnpm build && pnpm desktop`（Linux 需要系统里有 GTK 与 NSS）。
 
+桌面版的几个细节与手机版不同：**右键有菜单**（可编辑区域给剪切 / 复制 / 粘贴 / 全选，选中文字给复制，链接给「在浏览器中打开」）；窗口大小与**最大化状态**都会记住，缩放有 400×520 的下限；滚动条是 10px 浮层，不挤占内容列。Ctrl+W 关窗。
+
+### 鸿蒙（HarmonyOS NEXT）
+
+**还在适配中，没有可安装的包。** 走的是 ArkWeb 套壳：一个 `Web` 组件装同一份 `dist/`，只把
+「打开外链 / 复制 / 退出 / 系统返回」四个能力桥给原生，外加前端已接好、有单测。
+`harmony/` 下的 ArkTS 工程**没有编译过**（沙箱里没有 HarmonyOS SDK），要在 DevEco Studio 里
+打开、配置签名、`pnpm build && pnpm harmony:sync` 之后才能 `Run 'entry'`。
+
+为什么不直接复用 Capacitor：ArkWeb 里既没有 `androidBridge` 也没有 `messageHandlers.bridge`，
+Capacitor 也没有鸿蒙平台实现。完整路线对比、桥协议、待验清单见 [docs/harmony.md](docs/harmony.md)。
+
 ## 检查更新怎么走
 
 两条通道刻意分开：

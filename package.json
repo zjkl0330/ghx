@@ -18,7 +18,10 @@
     "desktop": "electron .",
     "desktop:dev": "vite",
     "dist:win": "electron-builder --win portable --x64",
-    "dist:linux": "electron-builder --linux dir"
+    "dist:linux": "electron-builder --linux dir",
+    "harmony:sync": "node scripts/sync-harmony.mjs",
+    "harmony": "pnpm build && node scripts/sync-harmony.mjs",
+    "test:shell": "node scripts/test-shell.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^7.0.0",

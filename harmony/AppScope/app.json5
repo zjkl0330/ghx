@@ -1,0 +1,10 @@
+{
+  "app": {
+    "bundleName": "dev.zjkl.ghx",
+    "vendor": "zjkl0330",
+    "versionCode": 10901,
+    "versionName": "1.9.1",
+    "icon": "$media:app_icon",
+    "label": "$string:app_name"
+  }
+}

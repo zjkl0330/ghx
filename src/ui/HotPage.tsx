@@ -3,6 +3,7 @@ import { useKeptState } from './useKept'
 import type { GitHubClient, GitHubError } from '../lib/api'
 import { loadApkStore, type ApkStore } from '../lib/apkstore'
 import { descText, pickDescItems } from '../lib/desc'
+import { isCommitEnter } from '../lib/ime'
 import {
   HOT_FRESH,
   HOT_PAGE_SIZE,
@@ -188,6 +189,16 @@ export function HotPage(p: Props) {
   const [query, setQuery] = useKeptState(`${viewKey}:q`, '')
   /** 手表上搜索折叠进顶栏放大镜；手机上 CSS 不生效，输入框照常摆着 */
   const ws = useWatchSearch(query)
+  /*
+   * 输入法正在组词。
+   *
+   * 这一页是「边打边搜」：query 一变，400ms 后发一次搜索。中文输入法组词时
+   * 每敲一个字母都会触发 onChange，`n` `ni` `nih` `niha` `nihao` 会排成一串
+   * 待发的请求 —— 用户打的是一次「你好」，匿名搜索额度 10 次/分钟，打两个字就没了。
+   * 组词期间只更新输入框、不发请求；`compositionend` 之后再补一次（composeTick）。
+   */
+  const composing = useRef(false)
+  const [composeTick, setComposeTick] = useState(0)
   const [sort, setSort] = useKeptState<SearchSort>(`${viewKey}:sort`, 'best')
   /** 带着搜索词进来时别先把榜单贴上去闪一下，直接进搜索态 */
   const searching = hasKeyword(query)
@@ -786,13 +797,15 @@ export function HotPage(p: Props) {
 
   // 搜索框边打边搜，别的条件变化立即重查
   useEffect(() => {
+    // 组词中先不打网络：等 compositionend 把 composeTick 加一再补这一次
+    if (composing.current) return
     const delay = searchMode ? 400 : 0
     const timer = window.setTimeout(() => {
       if (third) void loadThird()
       else void load()
     }, delay)
     return () => window.clearTimeout(timer)
-  }, [load, loadThird, searchMode, third])
+  }, [load, loadThird, searchMode, third, composeTick])
 
   /**
    * 一开口搜仓库，来源必须回到 GitHub。
@@ -912,8 +925,16 @@ export function HotPage(p: Props) {
             // 没输入内容就收起搜索行，把那一行还给榜单
             ws.foldIfEmpty()
           }}
+          onCompositionStart={() => {
+            composing.current = true
+          }}
+          onCompositionEnd={() => {
+            composing.current = false
+            // 组词结束：query 已经是最终词，补发这一次（effect 靠它重跑）
+            setComposeTick((n) => n + 1)
+          }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+            if (isCommitEnter(e)) {
               // 收起键盘与历史面板；结果由下面那个防抖 effect 出，不重复发请求
               e.currentTarget.blur()
               void recordQuery(query)

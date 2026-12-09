@@ -12,7 +12,12 @@
  * `canOpen` 是确定性的。插件缺失（老版本壳）时按「能开」处理，
  * 保证升级前后行为一致。
  */
-import { Capacitor, registerPlugin } from '@capacitor/core'
+import { registerPlugin } from '@capacitor/core'
+import { callHarmony } from './harmony'
+import { isHarmony, isNativeShell } from './shell'
+
+// update.ts 一直从这里取，保持导出位置不变
+export { isNativeShell }
 
 interface InAppBrowserBridge {
   canOpen(o: { url: string }): Promise<{ web: boolean; system: boolean }>
@@ -26,10 +31,6 @@ export type OpenFallback = 'inApp' | 'none'
 
 /** 最终由谁来打开 */
 export type OpenRoute = 'system' | 'inApp' | 'none'
-
-export function isNativeShell(): boolean {
-  return typeof Capacitor?.isNativePlatform === 'function' && Capacitor.isNativePlatform()
-}
 
 /**
  * 纯函数，决策全部在这里，方便单测。
@@ -49,6 +50,9 @@ export function routeFor(system: boolean, fallback: OpenFallback): OpenRoute {
  * 浏览器可用，按旧行为把地址交给系统至少还有一次机会。
  */
 export async function systemCanOpen(url: string): Promise<boolean> {
+  // 鸿蒙的系统浏览器是 startAbility 解析，前端问不到结果；
+  // 按「能开」处理，真失败的话 openInAppBrowser 那边会 reject 并提示
+  if (isHarmony()) return true
   try {
     const r = await InAppBrowser.canOpen({ url })
     return !!r?.system
@@ -59,6 +63,15 @@ export async function systemCanOpen(url: string): Promise<boolean> {
 
 /** 用内置内核打开。非原生环境退回新标签页，便于网页端调试 */
 export async function openInAppBrowser(url: string, dark = true): Promise<void> {
+  /*
+   * 鸿蒙没有 Capacitor 的 InAppBrowser 插件，也没有内置浏览器 Activity。
+   * 直接交给系统浏览器：ArkWeb 里 `window.open` 会被 Web 组件拦成新窗口，
+   * 而我们没有第二个窗口的概念（和桌面壳一致）。
+   */
+  if (isHarmony()) {
+    await callHarmony('browser', 'open', { url })
+    return
+  }
   if (!isNativeShell()) {
     globalThis.open(url, '_blank', 'noopener,noreferrer')
     return

@@ -21,6 +21,7 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, net, session, shell } = requi
 const http = require('node:http')
 const fs = require('node:fs')
 const path = require('node:path')
+const { contextMenuTemplate, restoreBounds } = require('./shell.cjs')
 
 const ROOT = path.join(__dirname, '..')
 const DIST = path.join(ROOT, 'dist')
@@ -145,18 +146,6 @@ function saveState(box) {
   }
 }
 
-function visibleOnSomeDisplay(box) {
-  const { screen } = require('electron')
-  return screen.getAllDisplays().some(({ workArea: a }) => {
-    return (
-      box.x < a.x + a.width - 80 &&
-      box.x + box.width > a.x + 80 &&
-      box.y < a.y + a.height - 40 &&
-      box.y + box.height > a.y
-    )
-  })
-}
-
 function createWindow() {
   const prev = readState()
   const options = {
@@ -178,18 +167,34 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
     },
   }
-  if (prev && visibleOnSomeDisplay(prev)) {
-    options.x = prev.x
-    options.y = prev.y
-    options.width = Math.max(400, prev.width)
-    options.height = Math.max(520, prev.height)
+  /*
+   * 位置与尺寸的回读交给 shell.cjs 的纯函数：跨屏、拔屏、记录损坏都在那里判过，
+   * 这里只负责把结果套到 options 上。判成不可见时什么都不设，走 Electron 的默认居中。
+   */
+  const { screen } = require('electron')
+  const box = restoreBounds(prev, screen.getAllDisplays().map((d) => d.workArea))
+  if (box) {
+    options.x = box.x
+    options.y = box.y
+    options.width = box.width
+    options.height = box.height
   }
 
   const w = new BrowserWindow(options)
   win = w
 
   // 先让窗口空白着，等页面第一帧再显示：深色背景 + 内联启动遮罩，不会闪白
-  w.once('ready-to-show', () => w.show())
+  w.once('ready-to-show', () => {
+    /*
+     * 上次是最大化的话，这一帧再最大化。
+     *
+     * 不接受这一点的话：Windows 上用户把窗口拉到满屏、关掉、再打开，得到的是
+     * 一个「跟屏幕一样大的普通窗口」—— 右上角的按钮画成「还原」，按下去反而缩成
+     * 上一次的尺寸。尺寸记住了、状态没记住，看起来像窗口位置丢了。
+     */
+    if (prev?.maximized === true) w.maximize()
+    w.show()
+  })
 
   const base = DEV_URL || origin
   w.loadURL(DEV_URL || origin + '/')
@@ -212,12 +217,14 @@ function createWindow() {
   })
 
   w.on('close', () => {
-    if (!w.isDestroyed()) saveState(w.getBounds())
+    if (!w.isDestroyed()) saveState({ ...w.getBounds(), maximized: w.isMaximized() })
   })
 
   w.on('closed', () => {
     win = null
   })
+
+  wireContextMenu(w)
 
   // F12 开调试，Ctrl+R 重载：桌面版出问题时用户至少能自己重载一次
   w.webContents.on('before-input-event', (event, input) => {
@@ -228,10 +235,36 @@ function createWindow() {
     } else if ((input.control || input.meta) && input.key.toLowerCase() === 'r') {
       w.webContents.reload()
       event.preventDefault()
+    } else if ((input.control || input.meta) && input.key.toLowerCase() === 'w') {
+      // 桌面上的肌肉记忆：Ctrl+W / Cmd+W 关窗口。没有这条时按下去毫无反应
+      w.close()
+      event.preventDefault()
     }
   })
 
   return w
+}
+
+/**
+ * 右键菜单。
+ *
+ * Electron 默认什么都不弹，于是输入框里右键是死键 —— 想把令牌粘进去的人
+ * 会先愣一下。模板在 shell.cjs 里算（可单测），这里只把 role 交给 Electron、
+ * 把「在浏览器打开」接到系统浏览器。
+ */
+function wireContextMenu(w) {
+  w.webContents.on('context-menu', (_event, params) => {
+    const tpl = contextMenuTemplate(params)
+    if (tpl.length === 0) return
+    const items = tpl.map((it) => {
+      if (it.type === 'separator') return { type: 'separator' }
+      if (it.id === 'open-link') {
+        return { label: it.label, click: () => void shell.openExternal(it.url) }
+      }
+      return { label: it.label, role: it.role, enabled: it.enabled !== false }
+    })
+    Menu.buildFromTemplate(items).popup({ window: w })
+  })
 }
 
 /**

@@ -4,6 +4,7 @@ import { copyText } from '../lib/clipboard'
 import { looksLikeToken } from '../lib/vault'
 import { REVEAL_MIN } from '../lib/reveal'
 import { Icon } from './icons'
+import { isCommitEnter } from '../lib/ime'
 
 interface Props {
   record: TokenRecord
@@ -367,7 +368,7 @@ export function SecretSheet(p: Props) {
                   spellCheck={false}
                   onChange={(e) => setPass(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && gate === 'pass') void unlock()
+                    if (isCommitEnter(e) && gate === 'pass') void unlock()
                   }}
                   placeholder={gate === 'setup' ? '设一个只有你知道的密码' : `输入${passLabel}`}
                 />

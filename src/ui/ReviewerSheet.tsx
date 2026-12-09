@@ -13,6 +13,7 @@ import {
   type ReviewerSet,
 } from '../lib/reviewers'
 import { Icon } from './icons'
+import { isCommitEnter } from '../lib/ime'
 
 const STATE_TEXT: Record<string, string> = {
   APPROVED: '已批准',
@@ -235,7 +236,7 @@ export function ReviewerSheet(p: {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && query.trim()) void add(query)
+                if (isCommitEnter(e) && query.trim()) void add(query)
               }}
               placeholder="输入 GitHub 用户名"
             />

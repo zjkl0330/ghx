@@ -15,6 +15,8 @@
  */
 import { Capacitor } from '@capacitor/core'
 import { Clipboard } from '@capacitor/clipboard'
+import { callHarmony } from './harmony'
+import { isHarmony } from './shell'
 
 export type CopyChannel = 'native' | 'clipboard' | 'exec'
 
@@ -113,8 +115,18 @@ function readClipboardApi(): CopyDeps['clipboardApi'] {
 
 /** 写剪贴板，附带用了哪条通道，方便排查「为什么它能复制我不能」 */
 export async function copyTextResult(text: string): Promise<CopyResult> {
+  /*
+   * 鸿蒙的 ArkWeb 加载的是 `resource://rawfile`，不是安全上下文，
+   * `navigator.clipboard` 在那里通常是 undefined —— 三条通道里只有原生那条能走。
+   * Capacitor 的 Clipboard 插件在鸿蒙上不存在，所以换成自己的桥。
+   */
+  const nativeWriter = isHarmony()
+    ? (t: string) => callHarmony('clipboard', 'write', { text: t }).then(() => undefined)
+    : Capacitor.isNativePlatform()
+      ? (t: string) => Clipboard.write({ string: t })
+      : undefined
   return copyWithDeps(text, {
-    native: Capacitor.isNativePlatform() ? (t) => Clipboard.write({ string: t }) : undefined,
+    native: nativeWriter,
     clipboardApi: readClipboardApi(),
     execCopy: typeof document === 'undefined' ? undefined : execCopy,
   })

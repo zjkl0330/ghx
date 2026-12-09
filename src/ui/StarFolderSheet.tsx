@@ -11,6 +11,7 @@ import {
   type StarFolderStore,
 } from '../lib/star-folders'
 import { Icon } from './icons'
+import { isCommitEnter } from '../lib/ime'
 
 /**
  * 星标文件夹面板。
@@ -217,7 +218,7 @@ export function StarFolderSheet(p: Props) {
                 autoCapitalize="off"
                 spellCheck={false}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') save()
+                  if (isCommitEnter(e)) save()
                 }}
               />
               <div className="hint">最多 {MAX_FOLDER_NAME} 个字，只能在本机使用。</div>
