@@ -899,6 +899,18 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - 踩坑：动画进行中用 Playwright 截图会拍到「双帧叠影」（前一帧背景 + 当前帧弹层），看着像弹层半透明 —— 实际渲染没这回事，所以 `verify-motion.py` 的截图挪到落定后，动效由 `getAnimations()` / `animation-delay` 数值断言证明。
   - 验收：`verify-motion.py` 17 条，反向验证（抽掉 `.page` / `.sheet` 动画与整块 delay）挂 5 条。
 
+- **v1.9.1**（稳定版）：能匿名读的就不花令牌，冷启动的响应落盘，后台不再替用户轮询。
+  - **公开只读接口先拿匿名额度发**（`lib/anon.ts` + `GitHubClient.request`）：匿名配额是与令牌那 5000 次**完全分开**的另一份预算，公开仓库的元信息、自述、目录、发行版、分支、语言、公开搜索都能匿名拿到同样的字节。匿名回 404（私有仓库）/ 401 / 403（要登录、被限流）后再换令牌重发一次 —— 多花一次往返，省下一次令牌额度。
+  - **分类写成白名单 + 黑名单双表**：`PUBLIC_GET` 列可匿名的路径，`PERSONAL_GET` 列「看着公开、实际跟人走」的（`/user`、`/user/starred/o/r` 的 star 状态、通知、订阅、collaborators、actions）。个人表优先 —— 宁可多用一次令牌，也不发一个必然失败的匿名请求。`/search/code` 明确不放：匿名本来就要登录。
+  - **网络层失败不再换令牌重试**：早先的写法把匿名抛出的 `NetworkError` 吞掉、拿令牌把整条请求重打一遍（还带两次重试），一次断网被记成三次失败。断网时换谁发都一样，原样抛。（这个缺陷是写单测时被「期望 rejected 却 resolved」抓出来的。）
+  - **两份额度分开记账**（`Quota`）：`x-ratelimit-resource` 区分 core / search，没有这个头的老镜像按路径推；`client.rate` 仍是「最近一次请求」的额度，看板的「接口配额」只认 `client.quota.token` —— 否则匿名优先之后，用户的 5000 次会突然显示成 59。
+  - **响应缓存落盘**（`lib/persist.ts` → `PersistentCache`）：只存公开只读（`isPersistable` 与 `canGoAnonymous` 同一套口径），按账号分文件（`ghx.rc.v1.<账号>`），单条 96 KB、总量 1.2 MB、存活 12 小时，攒 800 ms 合并写一次；锁库前 `flushCache()` 强制落盘。冷启动内存缓存空着时直接用它顶上，并回填 ETag，下一次重新拉取就能走 304。
+  - **写操作把磁盘那份也清掉**：`invalidationPrefixes` 的结果同时作用于内存与落盘，否则下次冷启动又把刚改掉的数据读回来。
+  - **后台不轮询**（`lib/pollgate.ts`）：`shouldPoll` 要求「前台 + 可见 + 过了最小间隔」三个条件同时成立；`shouldCatchUp` 管「刚切回来值不值得补一次」；`pollInterval` 让流水线空闲时从 12 秒退到 2 分钟。前台状态由 `appStateChange`（原生）与 `visibilitychange`（网页）共同维护。通知轮询、流水线轮询都接了这条闸门。
+  - **热门预取只在花令牌时才做**：匿名时搜索额度只有 10 次/分钟，三档一预取就去掉三成，索性停掉。
+  - 验收：单测 2124 → 2177（`anon` 13 条、`persist` 15 条、`pollgate` 13 条、客户端匿名与落盘 10 条、配额 2 条）；`scripts/verify-tokensaving.py` 八段（[A] 公开仓库请求全不带 Authorization 且匿名的确成功 → [B] 私有仓库匿名先试 404 再换令牌 → [C] `/user` 与 `/user/repos` 一条不匿名 → [D] star 的写请求带令牌 → [F] 看板配额是令牌那份 → [G] 重载后同一仓库不再请求元信息 → [H] 无 pageerror）。反向验证：让 `canGoAnonymous` 恒假，[A] 与 [B] 共 4 条立刻红。
+  - **发版为正式版**：tag 注解带 `<!-- release: stable -->`，Release 不勾 Pre-release、占用 `/releases/latest`。
+
 - **v1.9.0**：热门页接了第三方榜单（一种→三种），加了「关于」页（后按用户要求从设置挪到「我的」），官网改挂在本仓库的 GitHub Pages 上。
   - **问题不在「榜太少」，在「榜太偏」**：原来那份榜是 `search` 近似 —— `created:>=… stars:>=10` 再按日均涨星重排，回答的是「最近新冒头的小仓库」。大仓库天天涨的星比它多，却永远进不了这张表；原站 `github.com/trending` 那份「过去 24 小时涨得最多」在 App 里根本看不到。
   - **选源就地验证过（2026-12-08）**：OSS Insight 的 API 12 月 4 日已关停（410，附关停公告）；`api.gitterapp.com` / `gh-trending-api.*` / `gh-stars.com` / `gitstar-ranking.com` 要么域名不通、要么 404；HackerTab 的数据接口对任何版本号都回「Outdated version」。活下来且能用的只有两家：**GitStock**（`gitstock.org/api/v1/github/trending`，逐小时抓原站存快照，回 `ACAO: *`，带 `stars_gained`，还支持 `description_lang=zh` 直接要中文简介）与 **HelloGitHub**（`api.hellogithub.com/v1/?sort_by=featured&page=N`，中文人工精选，20 条/页带 `has_more`，但**没有 star 字段**）。

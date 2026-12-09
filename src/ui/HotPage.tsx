@@ -592,7 +592,15 @@ export function HotPage(p: Props) {
          * 切过来一片空白，就是这么来的。
          * 榜单是公开数据，拿匿名额度再要一次比让用户看着空页面强。
          */
-        if (fb && fb !== client && (status === 401 || status === 403 || status === 422)) {
+        /*
+         * 匿名优先之后，这一层是「令牌那条路走不通了」的兜底；
+         * 429 / 541 这类限流也一并算进来：公开榜不该因为账号被限流就空着。
+         */
+        if (
+          fb &&
+          fb !== client &&
+          (status === 401 || status === 403 || status === 422 || status === 429)
+        ) {
           try {
             await ask(fb)
             if (seq.current === mine) setDegraded(true)
@@ -808,6 +816,12 @@ export function HotPage(p: Props) {
     // 第三方来源不烧 api.github.com 的配额，也就没有「预取另外两档」这回事：
     // 原站榜一次只有十几条，点过去现取也就一两百毫秒，预取反而把三份都拉一遍
     if (!client || !tokenId || p.readOnly || searchMode || third) return
+    /*
+     * 搜索接口的额度便宜归便宜，但预取是「用户没要的数据」：
+     * 匿名额度只有 10 次/分钟，三档一预取就去掉三成。只在这份榜单真的
+     * 用的是令牌那份额度时才预取 —— 匿名时省下来留给用户自己点。
+     */
+    if (client.quota.token === null) return
 
     const timer = window.setTimeout(() => {
       for (const r of TRENDING_RANGES) {

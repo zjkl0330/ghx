@@ -280,7 +280,14 @@ export function DashboardPage(p: {
     [data],
   )
 
-  const rate = p.client?.rate ?? null
+  /*
+   * 配额只认**令牌**那一份。
+   *
+   * `client.rate` 是「最近一次请求」的额度，匿名优先之后它经常是匿名的 60 次/小时 ——
+   * 拿它当账号配额显示，用户会看到自己的 5000 次突然变成 59。
+   * 匿名那份单独藏在 `client.quota.anon`，界面上不摆，它是内部账。
+   */
+  const rate = p.client?.quota.token ?? p.client?.rate ?? null
 
   return (
     <>

@@ -797,3 +797,192 @@ describe('请求超时', () => {
     expect(data.login).toBe('zjkl')
   })
 })
+
+describe('匿名优先：公开只读不花令牌', () => {
+  /** 记账用的 fetch：记下每次请求带的 Authorization */
+  function recorder(log: string[], status = 200, body: unknown = { id: 1 }) {
+    return vi.fn(async (_url: string, init?: RequestInit) => {
+      const h = (init?.headers ?? {}) as Record<string, string>
+      log.push(h.Authorization ?? '(anon)')
+      return new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      })
+    }) as unknown as typeof fetch
+  }
+
+  it('公开仓库元信息走匿名，不消耗令牌额度', async () => {
+    const log: string[] = []
+    const anon = new GitHubClient({ token: '', fetchImpl: recorder(log) })
+    const client = new GitHubClient({ token: 't', tokenId: 'me', anonClient: anon, fetchImpl: recorder(log) })
+    await client.request('/repos/a/b')
+    expect(log).toEqual(['(anon)'])
+  })
+
+  it('跟人走的 /user 仍然带令牌', async () => {
+    const log: string[] = []
+    const anon = new GitHubClient({ token: '', fetchImpl: recorder(log) })
+    const client = new GitHubClient({ token: 't', tokenId: 'me', anonClient: anon, fetchImpl: recorder(log) })
+    await client.request('/user')
+    expect(log).toEqual(['Bearer t'])
+  })
+
+  it('匿名 404（私有仓库）自动换令牌重发，结果照常返回', async () => {
+    const log: string[] = []
+    const anon = new GitHubClient({
+      token: '',
+      fetchImpl: (async (_u: string, init?: RequestInit) => {
+        log.push(((init?.headers ?? {}) as Record<string, string>).Authorization ?? '(anon)')
+        return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 })
+      }) as unknown as typeof fetch,
+    })
+    const client = new GitHubClient({
+      token: 't',
+      tokenId: 'me',
+      anonClient: anon,
+      fetchImpl: recorder(log),
+    })
+    const page = await client.request<{ id: number }>('/repos/a/private')
+    expect(page.data).toEqual({ id: 1 })
+    expect(log).toEqual(['(anon)', 'Bearer t'])
+  })
+
+  it('匿名 403（要求登录）同样换令牌', async () => {
+    const log: string[] = []
+    const anon = new GitHubClient({
+      token: '',
+      fetchImpl: (async (_u: string, init?: RequestInit) => {
+        log.push(((init?.headers ?? {}) as Record<string, string>).Authorization ?? '(anon)')
+        return new Response('{}', { status: 403 })
+      }) as unknown as typeof fetch,
+    })
+    const client = new GitHubClient({ token: 't', tokenId: 'me', anonClient: anon, fetchImpl: recorder(log) })
+    await client.request('/repos/a/b')
+    expect(log).toEqual(['(anon)', 'Bearer t'])
+  })
+
+  it('5xx 不换令牌：换谁发都一样，报错照旧', async () => {
+    const log: string[] = []
+    const anon = new GitHubClient({
+      token: '',
+      fetchImpl: (async (_u: string, init?: RequestInit) => {
+        log.push(((init?.headers ?? {}) as Record<string, string>).Authorization ?? '(anon)')
+        return new Response('{}', { status: 502 })
+      }) as unknown as typeof fetch,
+    })
+    const client = new GitHubClient({ token: 't', tokenId: 'me', anonClient: anon, fetchImpl: recorder(log) })
+    await expect(client.request('/repos/a/b')).rejects.toBeInstanceOf(GitHubError)
+    expect(log).toEqual(['(anon)'])
+  })
+
+  it('匿名通道网络层就挂了，不把一次失败记成两次', async () => {
+    const log: string[] = []
+    const anon = new GitHubClient({
+      token: '',
+      retryDelayMs: 0,
+      fetchImpl: (async () => {
+        log.push('anon')
+        throw new TypeError('Failed to fetch')
+      }) as unknown as typeof fetch,
+    })
+    const client = new GitHubClient({ token: 't', tokenId: 'me', anonClient: anon, fetchImpl: recorder(log) })
+    await expect(client.request('/repos/a/b')).rejects.toBeInstanceOf(NetworkError)
+    expect(log).toEqual(['anon', 'anon'])
+  })
+
+  it('没配匿名客户端时行为不变：全部带令牌', async () => {
+    const log: string[] = []
+    const client = new GitHubClient({ token: 't', tokenId: 'me', fetchImpl: recorder(log) })
+    await client.request('/repos/a/b')
+    expect(log).toEqual(['Bearer t'])
+  })
+
+  it('匿名与令牌的额度分开记', async () => {
+    const anon = new GitHubClient({
+      token: '',
+      fetchImpl: (async () =>
+        new Response('{"id":1}', {
+          status: 200,
+          headers: { 'x-ratelimit-limit': '60', 'x-ratelimit-remaining': '42' },
+        })) as unknown as typeof fetch,
+    })
+    const client = new GitHubClient({
+      token: 't',
+      tokenId: 'me',
+      anonClient: anon,
+      fetchImpl: (async () =>
+        new Response('{"login":"x"}', {
+          status: 200,
+          headers: { 'x-ratelimit-limit': '5000', 'x-ratelimit-remaining': '4990' },
+        })) as unknown as typeof fetch,
+    })
+    await client.request('/repos/a/b')
+    expect(client.quota.anon?.remaining).toBe(42)
+    expect(client.quota.token).toBeNull()
+    await client.request('/user')
+    expect(client.quota.token?.remaining).toBe(4990)
+    expect(client.quota.anon?.remaining).toBe(42)
+  })
+})
+
+describe('落盘缓存接通到 request', () => {
+  function kv() {
+    const store: Record<string, string> = {}
+    return {
+      store,
+      get: async (k: string) => store[k] ?? null,
+      set: async (k: string, v: string) => {
+        store[k] = v
+      },
+      remove: async (k: string) => {
+        delete store[k]
+      },
+    }
+  }
+
+  it('内存空了之后从设备存储顶上，不再打网络', async () => {
+    const f = mockFetch(200, { id: 7 })
+    const k = kv()
+    const c1 = new GitHubClient({ token: 't', tokenId: 'me', kv: k as never, fetchImpl: f })
+    await c1.hydrate()
+    await c1.request('/repos/a/b', {}, { fresh: true })
+    await c1.flushCache()
+    expect(Object.keys(k.store)).toContain('ghx.rc.v1.me')
+
+    const f2 = mockFetch(200, { id: 99 })
+    const c2 = new GitHubClient({ token: 't', tokenId: 'me', kv: k as never, fetchImpl: f2 })
+    await c2.hydrate()
+    const page = await c2.request<{ id: number }>('/repos/a/b')
+    expect(page.data).toEqual({ id: 7 })
+    expect(f2).not.toHaveBeenCalled()
+  })
+
+  it('私有接口不落盘', async () => {
+    const k = kv()
+    const c = new GitHubClient({ token: 't', tokenId: 'me', kv: k as never, fetchImpl: mockFetch(200, [{ id: 1 }]) })
+    await c.hydrate()
+    await c.request('/user/repos', {}, { fresh: true })
+    await c.flushCache()
+    const raw = k.store['ghx.rc.v1.me']
+    expect(raw ?? '{}').not.toContain('/user/repos')
+  })
+
+  it('写操作把磁盘那份也清掉，避免冷启动读回旧数据', async () => {
+    const k = kv()
+    k.store['ghx.rc.v1.me'] = JSON.stringify({
+      '/repos/a/b/releases': { at: Date.now(), value: [{ id: 1 }] },
+      '/repos/a/b': { at: Date.now(), value: { id: 1 } },
+    })
+    const c = new GitHubClient({
+      token: 't',
+      tokenId: 'me',
+      kv: k as never,
+      fetchImpl: mockFetch(200, { id: 1 }),
+    })
+    await c.hydrate()
+    await c.request('/repos/a/b/releases', { method: 'POST', body: '{}' })
+    await c.flushCache()
+    const written = JSON.parse(k.store['ghx.rc.v1.me'])
+    expect(written['/repos/a/b/releases']).toBeUndefined()
+  })
+})

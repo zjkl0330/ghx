@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { GitHubClient } from '../lib/api'
+import { pollInterval, shouldPoll } from '../lib/pollgate'
 import type { Repo, Workflow, WorkflowRun } from '../lib/types'
 import { eventLabel, formatDuration, isActive, runDuration, runState, summarize, workflowState } from '../lib/workflows'
 import { Icon } from './icons'
@@ -11,6 +12,8 @@ interface Props {
   reloadKey?: number
   /** 作为二级页面时的返回 */
   onBack: () => void
+  /** 应用是否在前台。后台时静默刷新整条停掉，别替用户烧配额 */
+  appActive: boolean
   onPickRepo: () => void
   onOpenWorkflow: (workflow: Workflow) => void
   onOpenRun: (run: WorkflowRun) => void
@@ -65,12 +68,41 @@ export function PipelinesPage(p: Props) {
     void load()
   }, [load, p.reloadKey])
 
-  // 有运行中的任务时，静默刷新一次状态，省得用户手动下拉
+  /**
+   * 后台静默刷新。
+   *
+   * 三档节奏（见 `lib/pollgate.ts`）：有任务在跑 12 秒一次，空闲退到 2 分钟；
+   * 切到后台时一次都不跑 —— 用户看不见的时候每 12 秒打一次 `/actions/runs`，
+   * 纯粹是替他把配额烧掉。
+   *
+   * 用 ref 而不是 window.setInterval：节奏要随「有没有活」切档，定时器得重建；
+   * 12 秒那档里再套一层 setTimeout，切档时只清得掉一个漏一个，这里改成链式重排。
+   */
+  const runsRef = useRef(runs)
+  runsRef.current = runs
   useEffect(() => {
-    if (!runs.some(isActive)) return
-    const timer = window.setInterval(() => void load(true), 12000)
-    return () => window.clearInterval(timer)
-  }, [runs, load])
+    let alive = true
+    let timer: number | null = null
+    let lastAt = 0
+    const scheduled = () => pollInterval(runsRef.current.some(isActive), 12_000, 120_000)
+
+    const step = () => {
+      if (!alive) return
+      if (shouldPoll({ active: p.appActive, visible: true, lastAt, now: Date.now(), minGap: scheduled() })) {
+        lastAt = Date.now()
+        void load(true)
+      }
+      timer = window.setTimeout(step, scheduled())
+    }
+
+    // 切到后台就直接停：回来时由 appActive 变化重建这条链，顺带补一次
+    if (!p.appActive) return
+    timer = window.setTimeout(step, scheduled())
+    return () => {
+      alive = false
+      if (timer !== null) window.clearTimeout(timer)
+    }
+  }, [load, p.appActive])
 
   const stats = summarize(runs)
 

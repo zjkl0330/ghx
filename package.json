@@ -1,7 +1,7 @@
 {
   "name": "ghx",
   "private": true,
-  "version": "1.9.0",
+  "version": "1.9.1",
   "description": "GitHub 本地控制台（Android / Windows 桌面）",
   "author": "zjkl0330",
   "type": "module",

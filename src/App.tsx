@@ -107,6 +107,7 @@ import {
 } from './lib/notifications'
 import { loadSnapshot, saveSnapshot, type Snapshot } from './lib/snapshot'
 import { GUEST_ID, clearHotCache, warmHotCache } from './lib/hotCache'
+import { shouldPoll } from './lib/pollgate'
 import { clearStarsSnapshot, forgetStarsSnapshot, primeStarsSnapshot } from './lib/starsCache'
 import { clearDashSnapshot, forgetDashSnapshot, primeDashSnapshot } from './lib/dashCache'
 import { apkAppToRepo } from './lib/apkstore'
@@ -432,6 +433,16 @@ export default function App() {
    * 单独建实例而不是复用 client，是为了缓存与配额互不污染。
    */
   const guestClient = useMemo(() => new GitHubClient({ token: '' }), [])
+  /*
+   * 应用在不在前台。
+   *
+   * 后台轮询是最安静的额度消耗：用户早就切走了，定时器还在替他花钱。
+   * 原生端与网页端用同一个状态，判断统一收在 `lib/pollgate.ts`。
+   * 默认 true —— 冷启动那一刻本来就是前台。
+   */
+  const [appActive, setAppActive] = useState(true)
+  // 解锁过、但已经锁屏：页面还在 DOM 里，用户看不见，轮询同样要停
+  const sessionLocked = !unlocked
   const [quota, setQuota] = useState<Record<string, { remaining: number; limit: number }>>({})
   const [checking, setChecking] = useState<string | null>(null)
   /** 正在切换的账号 id，切换期间面板上显示占位 */
@@ -1168,6 +1179,20 @@ export default function App() {
     void probeClipboard()
   }, [client, probeClipboard])
 
+  /*
+   * 网页端没有 `appStateChange`，切标签页 / 最小化窗口只会触发 `visibilitychange`。
+   * 不接这一条的话，浏览器里后台标签页会一直按定时器刷，额度照样被扣。
+   * 原生端两条都接也不会冲突：状态本身就是同一个 `appActive`。
+   */
+  useEffect(() => {
+    const doc = globalThis.document
+    if (!doc?.addEventListener) return
+    const onVis = () => setAppActive(doc.visibilityState !== 'hidden')
+    onVis()
+    doc.addEventListener('visibilitychange', onVis)
+    return () => doc.removeEventListener('visibilitychange', onVis)
+  }, [])
+
   // 之后每次切回前台再读。Android 10+ 不允许后台应用读剪贴板，
   // 所以「在后台读」实际就是「回前台那一下读」。
   useEffect(() => {
@@ -1175,6 +1200,7 @@ export default function App() {
     let remove: (() => void) | null = null
 
     void CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      setAppActive(isActive)
       if (!isActive) return
       void probeClipboard()
       // 用户可能刚从系统设置里把通知开关拨开，回来要重新看一眼
@@ -1577,6 +1603,7 @@ export default function App() {
       for (let page = 1; page <= MAX_PAGES; page += 1) {
         const { data, rate } = await c.listRepos(page, PER_PAGE, fresh)
         acc.push(...data)
+        // /user/repos 必然带令牌，这里的额度就是令牌那份；匿名优先不会替它省
         if (rate && tokenId) {
           setQuota((q) => ({ ...q, [tokenId]: { remaining: rate.remaining, limit: rate.limit } }))
         }
@@ -1616,12 +1643,22 @@ export default function App() {
       if (c && c.baseUrl !== wantBase) c = undefined
       if (!c) {
         const secret = await v.secret(id)
-        c = new GitHubClient({ token: secret, baseUrl: rec.baseUrl || baseUrl })
+        c = new GitHubClient({
+          token: secret,
+          baseUrl: rec.baseUrl || baseUrl,
+          tokenId: id,
+          // 公开只读接口优先拿匿名额度发，令牌只留给「必须本人」的请求（见 lib/anon.ts）
+          anonClient: guestClient,
+          // 公开只读响应同时落盘：冷启动不用把每个仓库页的十几个请求重打一遍
+          kv: kvRef.current,
+        })
         clientsRef.current[id] = c
+        // 落盘那份读进内存。页面上不需要等它 —— 早一点读完，第一帧就直接是内容
+        void c.hydrate()
       }
       return c
     },
-    [records, baseUrl],
+    [records, baseUrl, guestClient],
   )
 
   const activate = useCallback(
@@ -2682,21 +2719,35 @@ export default function App() {
     if (!unlocked || !client) return
     if (!canUseNotifications(client.scopes)) return
     let cancelled = false
-    const tick = async () => {
+    let lastAt = 0
+    const GAP = 5 * 60_000
+    const tick = async (force = false) => {
+      /*
+       * 后台不刷、看不见不刷、刚刷过不刷（见 lib/pollgate.ts）。
+       * 「解锁那次」用 force 跳过判断：否则刚拉完 5 分钟内切回来又会被判成「没必要」，
+       * 用户看到的是过期的未读数还没有提示。
+       */
+      if (
+        !force &&
+        !shouldPoll({ active: appActive, visible: !sessionLocked, lastAt, now: Date.now(), minGap: GAP })
+      ) {
+        return
+      }
       try {
         const r = await listNotifications(client, { conditional: true })
+        lastAt = Date.now()
         if (!cancelled && !r.notModified) setUnread(unreadCount(r.items))
       } catch {
         /* 网络不通或权限不足都不该打断主流程 */
       }
     }
-    void tick()
-    const timer = window.setInterval(() => void tick(), 5 * 60_000)
+    void tick(true)
+    const timer = window.setInterval(() => void tick(), GAP)
     return () => {
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [unlocked, client])
+  }, [unlocked, client, appActive, sessionLocked])
 
   // 解锁后静默查一次：有新版本只在列表顶部提示，不打断使用。
   // 关掉「更新提示」就一次都不查 —— 省请求，也省掉那个红点。
@@ -3348,6 +3399,14 @@ export default function App() {
 
   function lockVault() {
     const v = vaultRef.current
+    /*
+     * 锁之前把待写的响应缓存落盘。
+     *
+     * 落盘是攒一拍再写的（见 persist.ts），锁库正好是「这一拍结束」的时刻：
+     * 不刷的话最后十几条公开响应就丢在内存里，下次冷启动又要重新拉一遍。
+     * 不等它写完 —— 落盘失败也不该拦住锁屏，那才是真正的安全问题。
+     */
+    for (const c of Object.values(clientsRef.current)) void c.flushCache()
     wipeWorkspaces()
     // 锁屏之后这些浏览现场不该留在内存里：搜索页的结果可能带着私有仓库名
     forgetAll()
@@ -4450,6 +4509,7 @@ export default function App() {
           client={client}
           repo={pipelineRepo ?? routeRepo}
           reloadKey={pipelineReload}
+          appActive={appActive}
           onBack={popTo}
           onPickRepo={() => setSheet('repoPick')}
           onOpenWorkflow={(w) => {

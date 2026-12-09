@@ -1,5 +1,7 @@
+import { canGoAnonymous, mergeQuota, quotaUpdate, shouldRetryWithToken, type Quota } from './anon'
 import { requireArray } from './as-array'
-import { ResponseCache, ttlFor } from './cache'
+import { ResponseCache, invalidationPrefixes, ttlFor } from './cache'
+import { PersistentCache, PERSIST_MAX_AGE } from './persist'
 import {
   findChineseReadmeLink,
   normalizeReadme,
@@ -11,6 +13,7 @@ import {
 } from './readme'
 import { normalizeRepo, type RawRepo } from './repos'
 import { parseLink } from './paging'
+import type { KV } from './storage'
 import { parseTokenExpiration } from './tokens'
 import type {
   CompareResult,
@@ -178,6 +181,18 @@ export interface ClientOptions {
   retryDelayMs?: number
   /** 单次请求超时，默认 REQUEST_TIMEOUT_MS；单测传小值 */
   timeoutMs?: number
+  /**
+   * 匿名客户端：公开只读接口优先拿它发，省令牌额度。
+   * 不传则所有请求都带令牌（老行为）。
+   */
+  anonClient?: GitHubClient | null
+  /**
+   * 这个客户端服务的账号 id。缓存与「能不能匿名」都按它判断 ——
+   * 空表示没有账号，匿名请求不会被当成「能省一次令牌」。
+   */
+  tokenId?: string | null
+  /** 设备存储；传了就启用落盘缓存（冷启动不用重新拉一遍） */
+  kv?: KV | null
 }
 
 /**
@@ -197,6 +212,22 @@ export class GitHubClient {
   private readonly retryDelayMs: number
   /** 单次请求超时；0 表示不限（少数按体积算的传输） */
   private readonly timeoutMs: number
+  /**
+   * 匿名客户端。公开只读接口优先拿它发，省下令牌那份额度；
+   * 匿名报错（404 / 401 / 403）再换本客户端带令牌重发一次。
+   * 不传就是老行为 —— 所有请求都带令牌。
+   */
+  private readonly anonClient: GitHubClient | null
+  /** 这个客户端服务的账号 id；判「能不能匿名」与缓存归属都看它 */
+  readonly tokenId: string | null
+  /** 两份额度分开记：令牌那份与匿名那份是独立的预算 */
+  quota: Quota = { token: null, anon: null }
+  /**
+   * 落盘缓存。内存那份进程一死就没了，冷启动每个仓库页又要十几个请求；
+   * 这份把公开只读响应写进设备存储，下次打开先顶上。
+   * 没有 kv 时为 null，行为与以前一致。
+   */
+  private readonly persist: PersistentCache | null
   /** 请求级缓存，跟着 client 走：换令牌就是新实例，不会串数据 */
   private readonly cache = new ResponseCache()
   rate: RateLimit | null = null
@@ -216,6 +247,24 @@ export class GitHubClient {
     this.fetchImpl = opts.fetchImpl ?? globalThis.fetch.bind(globalThis)
     this.retryDelayMs = opts.retryDelayMs ?? 400
     this.timeoutMs = opts.timeoutMs ?? REQUEST_TIMEOUT_MS
+    this.anonClient = this.token ? (opts.anonClient ?? null) : null
+    this.tokenId = opts.tokenId ?? null
+    this.persist = opts.kv && this.tokenId ? new PersistentCache(opts.kv, this.tokenId) : null
+  }
+
+  /**
+   * 把落盘缓存读进内存。
+   *
+   * 解锁那一刻调一次：页面挂载后再读盘是异步的，第一帧必然先画骨架。
+   * 已经读过就直接返回，重复调没有代价。
+   */
+  async hydrate(): Promise<void> {
+    await this.persist?.hydrate()
+  }
+
+  /** 立即把待写的缓存落盘（切后台、锁库前调一次） */
+  async flushCache(): Promise<void> {
+    await this.persist?.flush()
   }
 
   /** 有令牌才带 Authorization。没令牌时裸发，走 GitHub 的匿名配额。 */
@@ -399,36 +448,98 @@ export class GitHubClient {
     const method = (init.method ?? 'GET').toUpperCase()
     // 条件请求必须真的打网络（304 很便宜），所以不读缓存；但拿到新数据仍要写回去
     const readCache = method === 'GET' && !opts.fresh && !opts.conditional
-    const writeCache = method === 'GET' && !opts.fresh
+    // 刷新来的新数据也要落盘：冷却期已过时「刷新」是唯一会真打网络的路径，
+    // 不写的话落盘缓存永远停在上一次冷启动那一刻
+    const writeCache = method === 'GET'
 
     if (readCache) {
       const hit = this.cache.getEntry<T>(path, ttlFor(path))
       // 命中时带上当前配额信息，避免把很久以前的剩余次数显示给用户
       if (hit) return { data: hit.value, rate: this.rate, scopes: this.scopes, link: parseLink(null) }
+      /*
+       * 内存没有，再看设备存储那份 —— 这是冷启动的第一屏来源。
+       * 它比内存那份老（可能几个小时前），所以只在内存没有时才用，
+       * 而且用的时候把 ETag 回填进内存，下一次重新拉取就能走 304 协商。
+       */
+      const disk = this.persist?.get<T>(path, PERSIST_MAX_AGE)
+      if (disk) {
+        this.cache.set(path, disk.value, disk.at, disk.etag)
+        return { data: disk.value, rate: this.rate, scopes: this.scopes, link: parseLink(null) }
+      }
     }
 
     // 条件请求要能拿到「过期了但还留着」的那份，所以用 peek 而不是 get
     const stale = method === 'GET' && opts.conditional ? this.cache.peek<T>(path) : null
+    const ifNoneMatch: Record<string, string> = stale?.etag ? { 'If-None-Match': stale.etag } : {}
 
     const url = path.startsWith('http') ? path : `${this.baseUrl}${path}`
-    const res = await this.send(
-      url,
-      {
-        ...init,
-        headers: {
-          Accept: 'application/vnd.github+json',
-          ...this.authHeaders(),
-          'X-GitHub-Api-Version': '2022-11-28',
-          ...(init.body ? { 'Content-Type': 'application/json' } : {}),
-          ...(stale?.etag ? { 'If-None-Match': stale.etag } : {}),
-          ...(init.headers as Record<string, string> | undefined),
+    const retryable = method === 'GET' || opts.retryable === true
+
+    /*
+     * 公开只读接口先拿匿名额度发一次。
+     *
+     * 匿名额度（60 次/小时的那份 core，或未登录用户 10 次/分钟的搜索）是**另一份**
+     * 预算，和令牌那 5000 次完全分开。公开数据带不带令牌拿到的字节都一样，
+     * 那就先用不花钱的那份；匿名报 404（私有仓库）/ 401 / 403（要登录、被限流）
+     * 再换令牌重发一次 —— 多花一次往返，省下一次令牌额度。
+     *
+     * 只有真的把请求发出去过才降级：缓存命中、304 协商命中都不会走到这里。
+     */
+    let res: Response | null = null
+    if (this.anonClient && canGoAnonymous(method, path, this.tokenId)) {
+      try {
+        res = await this.anonClient.send(
+          url,
+          {
+            ...init,
+            headers: {
+              Accept: 'application/vnd.github+json',
+              'X-GitHub-Api-Version': '2022-11-28',
+              ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+              ...ifNoneMatch,
+              ...(init.headers as Record<string, string> | undefined),
+            },
+          },
+          retryable,
+        )
+        // 304 / 204 对匿名同样是有效答复（没变化 / 没有内容），不必再问一次令牌
+        if (!res.ok && res.status !== 304 && shouldRetryWithToken(res.status)) {
+          res = null
+        }
+      } catch (err) {
+        /*
+         * 网络层挂了：换令牌也一样连不上，原样抛出去。
+         * 以前这里写的是「记成一次失败」，结果反而把 NetworkError 吞掉、
+         * 又拿令牌把整个请求重打一遍（还带两次重试），最后报的是令牌那条路的错 ——
+         * 一次断网被记成了三次失败。调用方主动取消（AbortError）与网络错误都必须抛。
+         */
+        throw err
+      }
+    }
+
+    const anonymous = res !== null && res.status < 400
+    if (!res) {
+      res = await this.send(
+        url,
+        {
+          ...init,
+          headers: {
+            Accept: 'application/vnd.github+json',
+            ...this.authHeaders(),
+            'X-GitHub-Api-Version': '2022-11-28',
+            ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+            ...ifNoneMatch,
+            ...(init.headers as Record<string, string> | undefined),
+          },
         },
-      },
-      method === 'GET' || opts.retryable === true,
-    )
+        retryable,
+      )
+    }
 
     const rate = this.readRate(res.headers)
     this.rate = rate
+    // 匿名响应也要记额度，但记到 anon 那一份；两份混在一起会让用户以为配额没扣
+    this.quota = mergeQuota(this.quota, quotaUpdate(res.headers, anonymous, path))
     const scopes0 = res.headers.get('x-oauth-scopes')
     if (scopes0 !== null) {
       this.scopes = scopes0
@@ -463,8 +574,19 @@ export class GitHubClient {
       throw new GitHubError(describeError(res.status, body), res.status, body)
     }
 
-    if (writeCache) this.cache.set(path, body as T, Date.now(), etag)
-    if (method !== 'GET') this.cache.applyInvalidation(method, path)
+    if (writeCache) {
+      const now = Date.now()
+      this.cache.set(path, body as T, now, etag)
+      // 公开只读的响应顺手落盘：下次冷启动直接有内容，不用再花一次配额
+      this.persist?.set(path, { at: now, ...(etag ? { etag } : {}), value: body })
+    }
+    if (method !== 'GET') {
+      this.cache.applyInvalidation(method, path)
+      // 内存清了，磁盘那份也得清，否则下次冷启动又把刚改掉的数据读回来
+      const targets = invalidationPrefixes(method, path)
+      if (targets === 'all') this.persist?.invalidate()
+      else if (targets.length > 0) for (const prefix of targets) this.persist?.invalidate(prefix)
+    }
 
     return { data: body as T, rate, scopes: this.scopes, link }
   }
