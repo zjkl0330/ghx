@@ -40,10 +40,22 @@ export function BackToTop({ resetKey, raised }: { resetKey: string; raised: bool
     }
   }, [])
 
-  // 换页签 / 换路由时旧的 .page 已经不在文档里了，按钮必须跟着下去。
-  // 只靠 scroll 事件不行：新页面停在顶部，根本不会发出 scroll。
+  /**
+   * 换页签 / 换路由时旧的 .page 已经不在文档里了，按钮必须跟着下去。
+   * 只靠 scroll 事件不行：新页面停在顶部，根本不会发出 scroll。
+   *
+   * 延一帧再判：回退到「上次滚到一半」的页面时，App 层会在挂载后把
+   * scrollTop 设回去，那一下不发 scroll 事件（是代码设的，不是用户滚的），
+   * 直接置 false 会让按钮消失——明明页面已经滚下去一大截。
+   */
   useEffect(() => {
     setVisible(false)
+    const raf = window.requestAnimationFrame(() => {
+      const el = document.querySelector('.page') as HTMLElement | null
+      if (el) setTarget(el)
+      if (el && el.scrollTop > SHOW_AFTER) setVisible(true)
+    })
+    return () => window.cancelAnimationFrame(raf)
   }, [resetKey])
 
   if (!visible || !target) return null

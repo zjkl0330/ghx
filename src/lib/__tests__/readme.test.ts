@@ -2,12 +2,15 @@ import { describe, expect, it, vi } from 'vitest'
 import { GitHubClient } from '../api'
 import {
   branchFromBlobUrl,
+  docBlocks,
+  docFromLink,
   findChineseReadmeLink,
   joinRepoPath,
   looksChinese,
   normalizeReadme,
   pickChineseReadmeFile,
   readmeDir,
+  resetForDoc,
   type ReadmeFile,
 } from '../readme'
 
@@ -266,5 +269,43 @@ describe('normalizeReadme 保留 sha', () => {
     const f = normalizeReadme(file('README.md', '# hi') as never)
     expect(f).not.toBeNull()
     expect('sha' in (f as object)).toBe(false)
+  })
+})
+
+describe('resetForDoc 换文档时的阅读状态', () => {
+  it('换到另一份文件：清掉译文、进度与错误', () => {
+    const r = resetForDoc('docs/a.md', 'docs/b.md')
+    expect(r).toMatchObject({ file: null, blocks: [], translated: null, view: 'source', translateError: null })
+    expect(r?.zhBlocks).toEqual([])
+    expect(r?.pending).toEqual({ next: 0, remaining: 0 })
+  })
+
+  it('同一份文件刷新：返回 null，把译文留住', () => {
+    expect(resetForDoc('docs/a.md', 'docs/a.md')).toBeNull()
+    expect(resetForDoc('Docs/A.md', 'docs/a.md')).toBeNull()
+  })
+
+  it('第一次打开（还没有上一份）也要清一次：组件可能被复用，上一份的译文还在', () => {
+    // 只有一个阅读器实例时，这一条守的是「换仓库」——同一组件从 A 仓的
+    // README 换成 B 仓的 README，path 都不变（都叫 README.md），只能靠
+    // 调用方传 new 的 path 前缀来区分，这里只验证「null 也清」
+    expect(resetForDoc(null, 'docs/a.md')).not.toBeNull()
+  })
+})
+
+describe('docFromLink 与 docBlocks', () => {
+  it('没写分支就按默认分支', () => {
+    expect(docFromLink('a', 'b', '', 'docs/x.md').branch).toBe('main')
+    expect(docFromLink('a', 'b', 'dev', 'docs/x.md').branch).toBe('dev')
+  })
+
+  it('路径开头的斜杠去掉', () => {
+    expect(docFromLink('a', 'b', 'main', '/x.md').path).toBe('x.md')
+  })
+
+  it('原文直接解析成块：标题不再是字面量', () => {
+    const blocks = docBlocks('# 标题\n\n正文 **粗体**', 'a', 'b', 'main', 'README.md')
+    expect(blocks[0]).toMatchObject({ kind: 'h', level: 1, text: '标题' })
+    expect(blocks.some((b) => b.kind === 'p')).toBe(true)
   })
 })

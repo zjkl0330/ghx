@@ -1,6 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { EMPTY_STORE, addCustomMirror, effectiveMirrors, resetMirrorRegistry, setMirrorRegistry } from '../mirrors'
-import { dirOf, isRepoPath, joinPath, linkifyUrls, resolveBareHref, resolveHref, routeForGithubPath, safeHref, splitHash, type LinkContext } from '../mdlink'
+import {
+  dirOf,
+  isMarkdownPath,
+  isRepoPath,
+  joinPath,
+  linkifyUrls,
+  resolveBareHref,
+  resolveHref,
+  routeForGithubPath,
+  safeHref,
+  sameRepoDoc,
+  splitHash,
+  type LinkContext,
+} from '../mdlink'
 
 /* 包里不再预置加速站，url 型风格只能来自用户自己的站点表 */
 beforeEach(() => {
@@ -363,5 +376,65 @@ describe('resolveBareHref 无仓库上下文', () => {
     expect(resolveBareHref('docs/a.md')).toBeNull()
     expect(resolveBareHref('javascript:alert(1)')).toBeNull()
     expect(resolveBareHref('')).toBeNull()
+  })
+})
+
+describe('sameRepoDoc 同仓库文档跳转', () => {
+  it('相对路径指到同仓库另一个 md', () => {
+    expect(sameRepoDoc('docs/架构.md', ctx)).toEqual({
+      owner: 'zjkl0330',
+      repo: 'ghx',
+      path: 'docs/架构.md',
+      hash: '',
+    })
+  })
+
+  it('../ 与 ./ 都按自述所在目录算', () => {
+    expect(sameRepoDoc('../CHANGELOG.md', inDocs)?.path).toBe('CHANGELOG.md')
+    expect(sameRepoDoc('./guide.md', inDocs)?.path).toBe('docs/guide.md')
+  })
+
+  it('带锚点保留锚点', () => {
+    expect(sameRepoDoc('docs/faq.md#安装', ctx)).toEqual({
+      owner: 'zjkl0330',
+      repo: 'ghx',
+      path: 'docs/faq.md',
+      hash: '安装',
+    })
+  })
+
+  it('github blob 绝对地址且同仓库也算', () => {
+    expect(sameRepoDoc('https://github.com/ZJKL0330/GHX/blob/main/docs/x.md', ctx)).toEqual({
+      owner: 'zjkl0330',
+      repo: 'ghx',
+      path: 'docs/x.md',
+      hash: '',
+    })
+  })
+
+  it('别的仓库不算（该整页跳过去，不是就地换内容）', () => {
+    expect(sameRepoDoc('https://github.com/other/ghx/blob/main/x.md', ctx)).toBeNull()
+    expect(sameRepoDoc('https://github.com/zjkl0330/other/blob/main/x.md', ctx)).toBeNull()
+  })
+
+  it('外站、目录、本文件锚点都不算', () => {
+    expect(sameRepoDoc('https://example.com/a.md', ctx)).toBeNull()
+    expect(sameRepoDoc('docs/', ctx)).toBeNull()
+    expect(sameRepoDoc('#安装', ctx)).toBeNull()
+    expect(sameRepoDoc('README.md#安装', ctx)).toBeNull()
+  })
+
+  it('越出仓库根判无效', () => {
+    expect(sameRepoDoc('../../x.md', ctx)).toBeNull()
+  })
+})
+
+describe('isMarkdownPath', () => {
+  it('认常见后缀，大小写都认', () => {
+    for (const p of ['a.md', 'A.MD', 'docs/x.markdown', 'y.mdx']) expect(isMarkdownPath(p)).toBe(true)
+  })
+
+  it('源码与图片不算', () => {
+    for (const p of ['a.ts', 'a.png', 'a.txt', 'Makefile']) expect(isMarkdownPath(p)).toBe(false)
   })
 })

@@ -10097,3 +10097,64 @@ html[data-form^='watch'] .about-ava {
   width: 38px;
   height: 38px;
 }
+
+/* ---------------- 文档阅读（自述里就地换读的 md） ---------------- */
+
+/*
+ * 整页阅读：顶栏 + 可滚动正文。结构跟 CodePage 一样（PageHeader + .page），
+ * 只是正文换成渲染后的文档，而不是逐行代码。
+ *
+ * 横向必须 hidden：文档里表格、长 URL 都很容易越界 1px，.page 只写
+ * overflow-y: auto 时另一轴会自动变 auto，整页就能左右拖（见 .page 上方那条注释）。
+ * 需要横滚的表格自己开 .md-tablewrap 的 overflow-x。
+ */
+/*
+ * 整页阅读：外层 `.page` 负责滚（和代码页、仓库页同一套），这里只铺内容。
+ *
+ * 别再给 `.readerdoc-body` 加 `overflow-y: auto` —— 两处都能滚时，谁在滚
+ * 取决于当时的高度够不够，同一份文档在不同入口下会变成两套滚动容器，
+ * 「返回时接上原位置」就接不上了。
+ */
+.readerdoc {
+  display: block;
+}
+
+.reader-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 32px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.reader-tools .ellipsis {
+  margin-right: auto;
+  min-width: 0;
+}
+
+.readerdoc-body {
+  padding: 4px 16px calc(20px + var(--safe-bottom));
+  /* 这块是阅读器的「纸张」：和弹层里那份文档用同样的最大宽度，桌面端不会拉成一整行 */
+  max-width: 100%;
+}
+
+/*
+ * 文档页的字号比列表大一点：自述是拿来读的，不是拿来扫的。
+ * 弹层里那份（.sheet .md）保持原样 —— 弹层已经很小，再放大就只剩三行。
+ */
+.readerdoc .md {
+  font-size: 13px;
+  line-height: 1.78;
+}
+
+.readerdoc .md > *:first-child {
+  margin-top: 4px;
+}
+
+@media (min-width: 1024px) {
+  .readerdoc-body {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+}

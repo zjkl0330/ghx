@@ -916,6 +916,15 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - **官网是单文件**（`site/index.html`，CSS 内联、零 JS、零统计）：白底 + `#d0d7de` 描边，色值直接对齐浅色主题，不跟随系统深色。手机端「界面」三张截图是横向 scroll-snap，不竖着排三屏。
   - **官网发布在 ghx 自己的仓库里**（`https://zjkl0330.github.io/ghx/`），由 `.github/workflows/pages.yml` 在 `site/**` 变动时把目录作为 artifact 交给 Pages（Settings → Pages 的 Source 必须是 GitHub Actions）。早先建过独立的 `<用户名>.github.io` 仓库只为让路径不带前缀，代价是多养一个仓库、官网改动要去另一处提交，已删。项目站点挂在子路径下，**页面里所有资源引用必须写相对路径**（`assets/…`，不能 `/assets/…`），只有 `canonical` / `og:url` / `og:image` 三处写绝对地址。
   - 验收：单测 2085 → 2097（关于页 12 条）；`scripts/verify-about.py` 七段（入口存在且副标题带版本 → 标题与副标题 → 两位作者与角色 → 两张头像 `naturalWidth>0` → 四组功能 12 条 + 5 条免责 → 点官网打开 `https://zjkl0330.github.io/ghx/` → 返回两层落到「我的」→ 280px 不横向溢出 → 无 pageerror）。反向验证：把作者数组砍成一位，[B] 立刻红。
+  - **md 阅读与返回**（同一版补齐，用户原话：「仓库里的 md 文件无法正常显示只能显示代码形式」「从自述文件直接跳转那里再返回不会返回上一级」）：
+    - **md 不再当源码显示**：`CodePage` 对 `.md` 默认走阅读器（`wantsDocView`），想看原文点文件栏的终端图标切过去；`startRaw` 让「文档页右上角看源码」那一跳直接落在源码上 —— 否则落回来又是一份渲染好的文档，按钮等于没生效。`raw` 不进 `routeKey`：同一份文件换个看法算同一页。
+    - **同仓库的另一个 md 就地换内容，不压新层**：`sameRepoDoc` 只认「同仓库的另一个文件」（外站、目录、纯锚点、本文件都返回 null），`openDocLink` 据此把栈顶换掉；退一次就回到原来那份，而不是「点了几次 md 就要退几次」。
+    - **`probe` 必须一路透传**：`SpanText` 在**渲染期**要问一次「这条链接外层管不管」来决定渲染成文字还是按钮。那一趟只能问、不能跳 —— 早先 `ReadmeSheet` 的 `renderBlock` 里少传一个参数，外层就把渲染当成点击，**文档一铺出来就自己点走了正文里那条链接**（症状是「点 README 却落到 docs/guide.md」）。
+    - **位置只有两种滚动容器**：仓库页/代码页/整页文档都是外层 `.page` 在滚，弹层阅读器是 `.sheet` 在滚。`readScroll()` 两个都看；`openDocLink` 记录时 `doc` 与 `code` 两种栈顶都算「正在看这份文档」（只认 `doc` 会让从文件列表进来那条路永远记 0）。恢复位置只认 `path/anchor/scroll` 三个值，**不认 `p.doc` 对象**——App 每次渲染都新建字面量，拿它当依赖会反复重跑、把用户滚到的位置一次次重置回 0。
+    - **整页阅读不再画两遍头**：外层 `PageHeader` 已有返回+文件名+归属+看源码，阅读器在整页模式下只留一条工具行（目录/重新拉取）。以前顶上并排两个返回箭头、两行同名标题，按哪个都退一层。
+    - **弹层里的自述也逐层退**：弹层模式没有路由可挂，`localDoc` 在组件内记住「当前读到哪一份」，点 md 就地换内容、弹层不消失；标题左侧给「返回上一份」。`restsOnReturn` 决定「被整页顶掉的弹层退回时放不放回来」——只认自述/发行版/复刻/Star 名单/详情这几层，表单类（新建仓库、加令牌、备份）不放，免得把人塞回半张填了一半的表。
+    - **从详情弹层飘出来的页面**退回时先补一层 `repo` 路由再弹详情，不再出现「浮在仓库列表上的详情面板」。
+    - 验收：单测 2097 → 2124（`restsOnReturn` 3 条、`codeRouteOf` 与 `raw` 4 条、`sameRepoDoc` / `resetForDoc` / `docBlocks` 等 20 条）；`scripts/verify-md-reader.py` 七段（[A] 渲染而非源码 + 看源码往返 → [B] 就地换读且返回接住原位置 → [C] 一层一层退到仓库页 → [D] 只有一条返回 → [E] 看源码落回源码、退回文档位置还在 → [F] 弹层内换读与返回上一份 → [G] 无 pageerror）。反向验证两条都做过：去掉 `probe` 透传 → [A] 立刻红并复现「点 README 落到 guide」；把记录条件收紧成只认 `doc` → [B] 的「回到原来的滚动位置」变红。
 
 - **v1.8.2**：点 star 报「连不上 GitHub」的回归修复，外加把「列表接口回 200 但不是数组」这一类收干净。
   - **star 的根因不在网络**。v1.8.1 加超时的时候引入了 `watchBody`：为了把超时生命线延长到「body 读完」，它用 `new Response(body, { status })` 重造响应。规范禁止 204/205/304 带体，构造器直接抛 `TypeError: Invalid response status code 204`，被包成 `NetworkError` → 界面「连不上 GitHub，检查网络或换加速站」。原代码以为 `if (!res.body)` 能挡住 204，但经代理 / Service Worker / 部分 WebView 时 204 会带回一个空的 ReadableStream，`res.body` 不是 null，于是照样走到重建那步炸掉。GET 200 有体永远走不到，所以症状是「能看不能点」。修法是新增 `NULL_BODY_STATUS`（101/204/205/304）按状态码显式绕开，不再只信 `res.body`。

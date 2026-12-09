@@ -16,7 +16,14 @@ import {
   serializeClipOpen,
 } from './lib/clipboard-link'
 import { pickDescItems } from './lib/desc'
-import { exitDecision, resolveBack, softKeyboardOpen, type BackState, type SheetName } from './lib/backnav'
+import {
+  exitDecision,
+  resolveBack,
+  restsOnReturn,
+  softKeyboardOpen,
+  type BackState,
+  type SheetName,
+} from './lib/backnav'
 import {
   applySettings,
   backupFileName,
@@ -74,14 +81,19 @@ import {
   type RepoFilterVisibility,
 } from './lib/repos'
 import {
+  canReadInPlace,
+  codeRouteOf,
   popRoute,
   pushRoute,
   replaceTop,
   repoOf,
   restorableStack,
   routeKey,
+  type DocRef,
   type Route,
+  withScroll,
 } from './lib/routes'
+import { sameRepoDoc } from './lib/mdlink'
 import { listBranches } from './lib/refs'
 import { findPrTemplate, listIssueTemplates, type IssueTemplate } from './lib/templates'
 import { createIssue } from './lib/issues'
@@ -255,6 +267,7 @@ import { useWatchDock } from './ui/useWatchDock'
 import { useWatchSwipe } from './ui/useWatchSwipe'
 import { AccountSheet } from './ui/AccountSheet'
 import { AboutPage } from './ui/AboutPage'
+import { PageHeader } from './ui/PageHeader'
 import { AddTokenSheet } from './ui/AddTokenSheet'
 import { AuditLog } from './ui/AuditLog'
 import { BackupSheet } from './ui/BackupSheet'
@@ -853,11 +866,21 @@ export default function App() {
    */
   const sheetReturnRef = useRef<{ depth: number; sheet: SheetName } | null>(null)
 
-  /** 压一层页面；同一个页面连点两次只留一条 */
+  /**
+   * 压一层页面；同一个页面连点两次只留一条。
+   *
+   * 压之前先把当前这层停在哪儿记到它自己身上（`withScroll`）。不记的话，
+   * 「文档页点右上角看源码 → 返回」会回到顶上一屏 —— 那一层是 doc 路由，
+   * 它的位置本来就该跟着这条路由走，而路由对象是压栈时就定下来的。
+   */
   const pushTo = useCallback((next: Route) => {
     // 新的一次跳转：之前记的「回到那层弹层」作废
     sheetReturnRef.current = null
-    setRouteStack((prev) => pushRoute(prev, next))
+    const at = readScroll()
+    setRouteStack((prev) => {
+      const stack = prev.length > 0 ? [...prev.slice(0, -1), withScroll(prev[prev.length - 1], at)] : prev
+      return pushRoute(stack, next)
+    })
   }, [])
 
   /** 退一层；已经在主界面就什么都不做 */
@@ -865,10 +888,20 @@ export default function App() {
     const depth = backStateRef.current.routeDepth
     if (depth === 0) return
     const back = sheetReturnRef.current
+    const leaving = routeRef.current
     setRouteStack((prev) => popRoute(prev))
     // 退回到「压这一层之前」的位置时，把被顶掉的弹层放回去
     if (back && depth - 1 <= back.depth) {
       sheetReturnRef.current = null
+      const rest = backStateRef.current.routeDepth - 1
+      // 从详情弹层飘上来的页面：弹层背后得有仓库整页，否则退回来是一张
+      // 浮在仓库列表上的详情面板 —— 关掉它才发现自己早就离开仓库了
+      if (leaving && fromDetail(leaving) && rest === 0 && 'owner' in leaving && 'repo' in leaving) {
+        setRouteStack((prev) => [
+          ...prev,
+          { kind: 'repo', owner: leaving.owner, repo: leaving.repo, tab: 'code' },
+        ])
+      }
       setSheet(back.sheet)
     }
   }, [])
@@ -876,6 +909,190 @@ export default function App() {
   /** 只换栈顶：仓库页签切换、切分支用，不增加返回层级 */
   const replaceTopTo = useCallback((next: Route) => {
     setRouteStack((prev) => replaceTop(prev, next))
+  }, [])
+
+  /* ---------------- 阅读位置与「就地换文档」 ---------------- */
+
+  /**
+   * 页面滚动位置的记录表。
+   *
+   * 只记栈顶那一层：用户从仓库列表点进一个 md、滚到一半、再点返回，
+   * 列表页不该从头再来一遍。key 是 routeKey（同一页的不同实例算同一处），
+   * 值在页面滚动时写入，离开时已是最新，回退时直接读。
+   *
+   * 只做内存，不落盘：重启后回到某页顶上是正常的，记住像素反而显得诡异。
+   */
+  const pageScrollRef = useRef(new Map<string, number>())
+  /**
+   * 从仓库详情弹层（「更多操作」）点出来的页面。
+   *
+   * 这类页面退回去时，光把弹层放回来不够 —— 弹层背后还得是那个仓库的整页。
+   * 弹层自己不能让路由栈多一层（它是 sheet），所以「底下那页仓库」得由这里补：
+   * 退回来的那一刻如果栈已经空到主界面，先补一条 repo 路由，再把详情弹起来。
+   */
+  const fromDetailRef = useRef(new WeakSet<Route>())
+
+  /** 这条页面是不是从详情弹层飘出来的 */
+  const fromDetail = (r: Route | null): boolean => !!r && fromDetailRef.current.has(r)
+  const routeRef = useRef<Route | null>(null)
+  routeRef.current = route
+
+  /**
+   * 当前这一屏停在哪儿。
+   *
+   * 两种页面各滚各的：仓库列表 / 仓库页 / 文档页外面那层 `.page` 在滚，
+   * 阅读器自己那块 `.readerdoc-body` 只在弹层里滚（整页时它不滚，由 `.page`
+   * 接管）。以前这里和「恢复滚动」都只认 `.page`，文档页因此拿到 0 ——
+   * 表现为「从自述里点进另一份 md 再退回来，永远回到顶上」。
+   *
+   * 两个都看，取滚得动的那个：谁有位移就用谁。
+   */
+  const readScroll = (): number => {
+    const page = document.querySelector('.page') as HTMLElement | null
+    if (page && page.scrollTop > 0) return page.scrollTop
+    const doc = document.querySelector('.readerdoc-body') as HTMLElement | null
+    return doc ? doc.scrollTop : 0
+  }
+
+  /**
+   * 当前这一屏停在哪儿（只看不记）。
+   *
+   * 和上面那个 effect 的区别是：这里读到的值会被「立刻」用掉。effect 里的
+   * `readScroll()` 是在清理阶段跑的，有时已经晚了一步（浏览器把旧内容的
+   * 高度撤掉、`scrollTop` 被夹成 0，或者新一页已经滚起来了），记下来的
+   * 不是用户真正看到的那一帧。
+   */
+  const pageScrollNow = (): number => readScroll()
+
+  /** 栈顶换了：上一页滚到哪了记下来，新一页要从头上读 */
+  useEffect(() => {
+    return () => {
+      const cur = routeRef.current
+      const at = readScroll()
+      if (cur && at > 0) pageScrollRef.current.set(routeKey(cur), at)
+    }
+  }, [route])
+
+  /**
+   * 换页后把位置接上。
+   *
+   * 用 rAF 等一帧：页面刚挂上时内容还是空的，这时 scrollTop 设不进去。
+   * 列表内容是异步来的，所以再补一次 180ms —— 拿不到内容就保持 0，
+   * 宁可让人看到顶部，也不要卡在半空。
+   */
+  useEffect(() => {
+    if (!route) return
+    const key = routeKey(route)
+    const want = route.kind === 'doc' ? (route.scroll ?? 0) : (pageScrollRef.current.get(key) ?? 0)
+    let raf = 0
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const put = () => {
+      const el = document.querySelector('.page') as HTMLElement | null
+      if (!el) return
+      if (el.scrollTop !== want) el.scrollTop = want
+    }
+    raf = requestAnimationFrame(put)
+    timer = setTimeout(put, 180)
+    return () => {
+      cancelAnimationFrame(raf)
+      if (timer) clearTimeout(timer)
+    }
+    // 只在栈顶变化时跑：route 是栈顶的新对象，切换即触发
+  }, [route])
+
+  /** 一条文档路由（就地换读用；见 routes.ts 的 doc） */
+  type Doc = Extract<Route, { kind: 'doc' }>
+
+  /** 栈顶是代码页 / 文档页时，它的路径（相对路径要按它解析） */
+  const topDoc = (r: Route | null): DocRef | null =>
+    r && (r.kind === 'code' || r.kind === 'doc')
+      ? { owner: r.owner, repo: r.repo, ref: r.ref ?? '', path: r.path }
+      : null
+
+  /**
+   * 打开文档里的一条链接。
+   *
+   * 分三种情况，和浏览器的直觉一致：
+   *
+   * 1. **同仓库的另一个文件** —— 就地换内容，不压新层级。返回一次就回到
+   *    你打开文档的地方，而不是「点了几次 md 就要退几次」。以前走到这里
+   *    是压一层 code 路由，CodePage 把它当源码逐行显示，于是「md 只能
+   *    显示成代码」；返回时读的是另一份新拉取的文件，于是「回到顶上」。
+   * 2. **同仓库但读不了的**（图片、代码、目录）—— 压一层 code / 照常跳，
+   *    这一层自带返回位置。
+   * 3. **别的仓库 / 外站** —— 走原来的整页跳转。
+   *
+   * 判定放在这里而不是 span 上：span 只知道地址，不知道「现在看的是哪份、
+   * 是不是同一个仓库的同一棵树」。
+   */
+  const openDocLink = useCallback((r: Route, href: string, mirrorNow: string, probe?: boolean) => {
+    const from = topDoc(r)
+    if (!from) return false
+    const ctx = {
+      owner: from.owner,
+      repo: from.repo,
+      branch: from.ref,
+      // 相对路径按「这一份文档所在目录」解析，不是仓库根
+      basePath: from.path || 'README.md',
+      mirror: mirrorNow,
+    }
+    const hit = sameRepoDoc(href, ctx)
+    if (!hit) return false
+    if (!canReadInPlace(r, hit.owner, hit.repo, hit.path)) return false
+    // 渲染期只问「管不管」：真正动栈必须等点击，否则文档一铺出来就自己点走了
+    if (probe) return true
+
+    // 离开前这一页停在哪：换回来的时候接着看。
+    // 读 `readScroll()` 而不是只读 `.page`：读器有时自己滚（整页 doc 路由），
+    // 有时跟着外层 `.page` 滚（嵌在代码页里），两种都得认。
+    const scroll = pageScrollNow()
+
+    /**
+     * 这一跳如果是从弹层里点出来的，得记住那层弹层。
+     *
+     * 场景：仓库页 →「自述」弹层 → 点正文里的 `docs/guide.md`。文档整页把弹层
+     * 顶掉了，退回来时如果只弹路由，人就落在仓库页上 —— 自述面板没了，
+     * 想接着看刚才那份还得重新点开。`popTo` 已经会按 `sheetReturnRef` 把弹层
+     * 放回来，这里只负责在跳走之前把它记上。
+     */
+    const fromSheet = backStateRef.current.sheet
+    if (fromSheet !== 'none' && restsOnReturn(fromSheet)) {
+      sheetReturnRef.current = { depth: backStateRef.current.routeDepth, sheet: fromSheet }
+      // 弹层得让开：它盖在整页上面，压了路由也不过是「弹层还在、底下换了页」
+      setSheet('none')
+    }
+
+    const makeDoc = (d: DocRef, anchor = ''): Doc => ({
+      kind: 'doc',
+      owner: d.owner,
+      repo: d.repo,
+      path: d.path,
+      ...(d.ref ? { ref: d.ref } : {}),
+      ...(anchor ? { anchor } : {}),
+    })
+
+    setRouteStack((prev) => {
+      if (prev.length === 0) {
+        return [makeDoc(from), makeDoc({ owner: hit.owner, repo: hit.repo, ref: from.ref, path: hit.path }, hit.hash)]
+      }
+      const top = prev[prev.length - 1]
+      /**
+       * 栈顶这一层「正在看这份文档」，不管是 `code` 还是 `doc`：
+       * 从文件列表点开 md 时栈顶是 code 路由（CodePage 里渲染文档），
+       * 从自述里再点开一个是 doc 路由。两种都得记下位置，否则返回时
+       * 接不到原处 —— 以前只认 `doc`，code 那条路一律记 0。
+       */
+      const here =
+        top.kind === 'doc' || top.kind === 'code'
+          ? { ...makeDoc(from, top.kind === 'doc' ? (top.anchor ?? '') : ''), scroll }
+          : makeDoc(from)
+      return [
+        ...prev.slice(0, -1),
+        here,
+        makeDoc({ owner: hit.owner, repo: hit.repo, ref: from.ref, path: hit.path }, hit.hash),
+      ]
+    })
+    return true
   }, [])
 
   /* ---------------- 剪贴板直达 ---------------- */
@@ -1050,6 +1267,7 @@ export default function App() {
     const depth = backStateRef.current.routeDepth
     const back = backStateRef.current.detailReturn ?? 'none'
     closeSheetTo('none')
+    fromDetailRef.current.add(next)
     pushTo(next)
     if (back !== 'none') sheetReturnRef.current = { depth, sheet: back }
   }, [closeSheetTo, pushTo])
@@ -3890,7 +4108,30 @@ export default function App() {
           path={route.path}
           ref={route.ref}
           initialFind={route.find}
+          startRaw={route.raw === true}
           mirror={mirror}
+          /*
+            md 正文里的链接一律交给 `openDocLink` 判：同仓库的另一个 md 就地换，
+            别的（图片、代码、目录、外站）它返回 false，落回原来的 route / 外链。
+            以前这里只给了 `onOpenDoc`，而那条路是「直接换页」—— 不看 probe，
+            渲染期一试探就把文档自己点走了。
+          */
+          onOpenLink={(href, probe) => openDocLink(route, href, mirror, probe)}
+          onOpenDoc={(d) => {
+            // 从文件列表点开的 md 里再点一个 md：整页换成那份文档，
+            // 栈顶的 code 路由被替换 —— 返回一次回到仓库，再返回才离开。
+            // 不在这里原地「换内容」：这一页的顶栏标题、面包屑、提交历史都还
+            // 是按旧路径算的，换内容会让它们全部对不上。
+            // 用 replaceTop：这一页还在看同一个仓库，换文件不改变「第几层」
+            replaceTopTo({
+              kind: 'doc',
+              owner: d.owner,
+              repo: d.repo,
+              path: d.path,
+              ...(d.ref ? { ref: d.ref } : {}),
+              ...(d.hash ? { anchor: d.hash } : {}),
+            })
+          }}
           onBack={popTo}
           onToast={showToast}
           onOpenDir={(path) => pushTo({ kind: 'code', owner: route.owner, repo: route.repo, path, ref: route.ref })}
@@ -3904,6 +4145,54 @@ export default function App() {
           onPickRef={() => pushTo({ kind: 'refs', owner: route.owner, repo: route.repo })}
           onHistory={(path) => pushTo({ kind: 'commits', owner: route.owner, repo: route.repo, path, ref: route.ref })}
         />
+      )}
+
+      {route?.kind === 'doc' && (
+        <>
+          <PageHeader
+            title={route.path.includes('/') ? route.path.slice(route.path.lastIndexOf('/') + 1) : route.path}
+            sub={<span className="mono">{route.owner}/{route.repo} · {route.ref || '默认分支'}</span>}
+            onBack={popTo}
+            right={
+              <button
+                className="icon-btn"
+                onClick={() =>
+                  pushTo(
+                    codeRouteOf({ owner: route.owner, repo: route.repo, ref: route.ref ?? '', path: route.path }, true),
+                  )
+                }
+                aria-label="看源码"
+              >
+                <Icon name="terminal" size={17} />
+              </button>
+            }
+          />
+          {/*
+            和代码页同一套外壳：`.page` 当滚动容器，阅读器铺在里面。
+            以前这里直接把阅读器挂在 fragment 下，它只好自己撑开、自己滚 ——
+            于是「从代码页点进 md」（外层 `.page` 在滚）和「在 md 里再点一个 md」
+            （阅读器自己在滚）变成两套滚动容器，返回时位置接不上，永远回到顶上。
+          */}
+          <div className="page" style={{ marginTop: 0 }}>
+          <ReadmeSheet
+            repo={detailRepo ?? (routeRepo ?? ({ owner: route.owner, name: route.repo, full_name: `${route.owner}/${route.repo}`, default_branch: route.ref || 'main' } as Repo))}
+            client={client}
+            mirror={mirror}
+            autoTranslate={scope.readme}
+            channel={translateChannel}
+            target={translateTarget}
+            azureKey={azureKey}
+            store={translateStore}
+            doc={{ path: route.path, ref: route.ref, anchor: route.anchor, scroll: route.scroll }}
+            onClose={popTo}
+            onOpenLink={(href, probe) => openDocLink(route, href, mirror, probe)}
+            onOpenSource={(path) =>
+              pushTo(codeRouteOf({ owner: route.owner, repo: route.repo, ref: route.ref ?? '', path }, true))
+            }
+            onToast={showToast}
+          />
+          </div>
+        </>
       )}
 
       {route?.kind === 'commits' && (
@@ -4517,6 +4806,12 @@ export default function App() {
             closeSheetTo('none')
             pushTo(r)
           }}
+          /*
+            自述里点同仓库的另一个 md：交给阅读器自己就地换内容（它内部有个
+            `localDoc`），弹层不动。以前这里没有任何入口，链接被翻译成 `code`
+            路由再压一层整页 —— 弹层被顶掉，退回来只能回到仓库页，
+            「自述面板没了」。
+          */
           onToast={showToast}
         />
       )}

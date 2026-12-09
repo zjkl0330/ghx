@@ -193,6 +193,27 @@ export function resolveBack(state: BackState): BackAction {
   return { kind: 'exit' }
 }
 
+/**
+ * 这层弹层被整页顶掉之后，退回时要不要把它放回来。
+ *
+ * 只认「挂在仓库上、有内容可看」的那几层：自述、发行版、复刻、Star 名单，
+ * 以及仓库详情本身。其它一律不放 —— 新建仓库、添加令牌、备份这些是
+ * 「办完事就走」的表单，跳走再退回来时把人塞回半张填了一半的表，比直接
+ * 回到原页更让人困惑。
+ */
+export function restsOnReturn(sheet: SheetName): boolean {
+  switch (sheet) {
+    case 'readme':
+    case 'releases':
+    case 'forks':
+    case 'stargazers':
+    case 'detail':
+      return true
+    default:
+      return false
+  }
+}
+
 /** 连按两次返回才退出的时间窗 */
 export const EXIT_WINDOW_MS = 2000
 

@@ -125,6 +125,8 @@ const ROUTE_KINDS = new Set<Route['kind']>([
   'actions',
   'admin',
   'webOnly',
+  // 自述里就地换读的文档：重启后能接着看同一份，滚动位置不必精确
+  'doc',
 ])
 
 function isRoute(v: unknown): v is Route {

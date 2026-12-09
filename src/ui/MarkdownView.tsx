@@ -59,6 +59,7 @@ export function MarkdownView({
   ctx,
   onAnchor,
   onRoute,
+  onHref,
 }: {
   blocks: Block[]
   mirror?: string
@@ -67,9 +68,11 @@ export function MarkdownView({
   onAnchor?: (id: string) => void
   /** GitHub 链接的 App 内打开入口；不传则全部走外部浏览器 */
   onRoute?: (r: Route) => void
+  /** 链接的第一站（拿到 Markdown 原文地址），返回 true 表示外层已接管 */
+  onHref?: (href: string, probe?: boolean) => boolean
 }) {
   const rich = (b: Extract<Block, { kind: 'h' | 'p' | 'li' | 'quote' }>) => (
-    <SpanText text={b.text} spans={b.spans} spansFor={b.spansFor} ctx={ctx} onAnchor={onAnchor} onRoute={onRoute} />
+    <SpanText text={b.text} spans={b.spans} spansFor={b.spansFor} ctx={ctx} onAnchor={onAnchor} onRoute={onRoute} onHref={onHref} />
   )
 
   return (

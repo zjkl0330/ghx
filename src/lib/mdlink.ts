@@ -257,3 +257,77 @@ export function linkifyUrls(text: string): Span[] {
   // 实现放在 markdown.ts：parseInline 也要用同一条规则，不能两处各写一份
   return splitTextLinks(text)
 }
+
+/** 仓库内某个文件在自述里的样子：归属、路径、还带不带锚点 */
+export interface SameRepoDoc {
+  owner: string
+  repo: string
+  path: string
+  /** `#小节`，可能为空串 */
+  hash: string
+}
+
+/**
+ * 这条链接指向的是不是「同一个仓库里的另一个文件」。
+ *
+ * 自述里最常见的就是这类链接（`docs/架构.md`、`./CHANGELOG.md`、
+ * `https://github.com/o/r/blob/main/x.md`），以前一律当 GitHub 网页交给
+ * CodePage 当纯文本来读 —— 用户看到的是「`## 安装`、`**粗体**`」这种字面量，
+ * 也就是「md 文件只能显示成代码」。
+ *
+ * 返回命中目标的仓库与路径，其余情况（外站、目录、别的仓库、同文件锚点）返回 null：
+ * 同文件锚点该在自己这一页里跳，不该压一层新页面。
+ */
+export function sameRepoDoc(href: string, ctx: LinkContext): SameRepoDoc | null {
+  const s = safeHref(href)
+  if (!s) return null
+  // 纯锚点、邮件、电话：不是「另一个文件」
+  if (s.startsWith('#') || /^(?:mailto:|tel:)/i.test(s)) return null
+
+  if (/^https?:\/\//i.test(s)) {
+    const m = /^https?:\/\/(?:www\.)?github\.com\/([^/?#]+)\/([^/?#]+)\/blob\/([^/?#]+)\/([^?#]*)(?:\?[^#]*)?(?:#(.*))?$/i.exec(
+      s,
+    )
+    if (!m) return null
+    const [, owner, repo, , path, hash] = m
+    if (owner.toLowerCase() !== ctx.owner.toLowerCase()) return null
+    if (repo.toLowerCase() !== ctx.repo.toLowerCase()) return null
+    const clean = decodeURIComponent(path || '').replace(/\/+$/, '')
+    if (!clean) return null
+    return { owner: ctx.owner, repo: ctx.repo, path: clean, hash: hash ? decodeURIComponent(hash) : '' }
+  }
+
+  const [pathPart, hash] = splitHash(s)
+  if (!pathPart) return null
+  // 末尾是斜杠的是目录，读不出内容
+  if (/\/$/.test(pathPart)) return null
+  const repoPath = pathPart.startsWith('/')
+    ? pathPart.replace(/^\/+/, '')
+    : joinPath(dirOf(ctx.basePath), pathPart)
+  if (!repoPath) return null
+  if (repoPath.toLowerCase() === ctx.basePath.toLowerCase()) return null
+  return { owner: ctx.owner, repo: ctx.repo, path: repoPath, hash }
+}
+
+/**
+ * 同仓库文档链接 → 要去的那份文档（相对路径按自述所在目录算）。
+ *
+ * 和 `sameRepoDoc` 的区别是「不知道谁是读者」：这里只要仓库、基准目录和地址，
+ * 用来把点击直接翻译成「换哪一份文档」，不关心当前栈上是什么。
+ */
+export function docRefFromHref(
+  href: string,
+  owner: string,
+  repo: string,
+  basePath: string,
+  ref = '',
+): { owner: string; repo: string; ref: string; path: string; hash: string } | null {
+  const hit = sameRepoDoc(href, { owner, repo, branch: ref, basePath, mirror: '' })
+  if (!hit) return null
+  return { owner: hit.owner, repo: hit.repo, ref, path: hit.path, hash: hit.hash }
+}
+
+/** 是不是 Markdown 文件（按扩展名）。大小写不敏感，允许带锚点残留 */
+export function isMarkdownPath(path: string): boolean {
+  return /\.(?:md|markdown|mdown|mkd|mdx)$/i.test(path.replace(/[?#].*$/, ''))
+}

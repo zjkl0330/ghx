@@ -3,6 +3,7 @@ import {
   EXIT_WINDOW_MS,
   exitDecision,
   resolveBack,
+  restsOnReturn,
   sheetBackTarget,
   softKeyboardOpen,
   type BackState,
@@ -271,5 +272,23 @@ describe('softKeyboardOpen 软键盘启发式', () => {
   it('极端输入不误报：全屏、负差（时钟式异常高度）', () => {
     expect(softKeyboardOpen(1000, 844)).toBe(false)
     expect(softKeyboardOpen(0, 844)).toBe(true)
+  })
+})
+
+describe('restsOnReturn：被整页顶掉的弹层，退回时要不要放回来', () => {
+  it('挂在仓库上、有内容可看的几层放回来', () => {
+    for (const s of ['readme', 'releases', 'forks', 'stargazers', 'detail'] as SheetName[]) {
+      expect(restsOnReturn(s), s).toBe(true)
+    }
+  })
+
+  it('办完事就走的表单不放回来', () => {
+    for (const s of ['add', 'create', 'backup', 'secret', 'reveal', 'notice', 'download'] as SheetName[]) {
+      expect(restsOnReturn(s), s).toBe(false)
+    }
+  })
+
+  it('没有弹层时当然是 false', () => {
+    expect(restsOnReturn('none')).toBe(false)
   })
 })

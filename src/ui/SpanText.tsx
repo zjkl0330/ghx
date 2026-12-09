@@ -27,6 +27,15 @@ interface Props {
   onRoute?: (r: Route) => void
   /** 没有入口时的兜底提示（一般是「App 内暂缺此页」的 Toast） */
   onBlocked?: (url: string) => void
+  /**
+   * 链接被点的**第一站**，拿到的是 Markdown 里原本写的那个地址（不是解析后的）。
+   * 返回 true 表示外层已经处理（阅读器就地换文档），这里就不再往下走。
+   *
+   * 为什么要在解析之前先问一次：`resolveHref` 把相对路径翻译成
+   * `github.com/.../blob/...` 之后就分不清「同仓库的另一个 md」和「别的仓库」
+   * 了 —— 地址里已经带着加速站前缀。原始地址才保留了「相对 / 同仓库」这个信息。
+   */
+  onHref?: (href: string, probe?: boolean) => boolean
 }
 
 /**
@@ -43,7 +52,7 @@ function fallback(href: string): LinkTarget | null {
   return resolveBareHref(href)
 }
 
-export function SpanText({ text, spans, spansFor, ctx, onAnchor, onRoute, onBlocked }: Props) {
+export function SpanText({ text, spans, spansFor, ctx, onAnchor, onRoute, onBlocked, onHref }: Props) {
   // 机翻会把 text 换掉却碰不到 spans，这时 spans 里是原文，直接用会串味。
   // 退一步现场解析译文：译文里已经不含链接地址（inline() 早把地址丢了），
   // 所以解析结果只会是纯文字，不会凭空长出假链接。
@@ -66,6 +75,20 @@ export function SpanText({ text, spans, spansFor, ctx, onAnchor, onRoute, onBloc
           case 'del':
             return <s key={i}>{sp.v}</s>
           case 'link': {
+            // 外层先过一手：阅读器可能把「同仓库的另一个文档」就地换上。
+            // 注意别在这里**调用**判定函数：它一被调用就会真的跳转，
+            // 结果是「文档一渲染出来就自己点走了那条链接」。
+            // 判定只用来决定这次渲染成普通文字还是按钮。
+            if (onHref) {
+              const takes = onHref(sp.href, true)
+              if (takes) {
+                return (
+                  <button type="button" className="md-link" key={i} onClick={() => onHref(sp.href)}>
+                    {sp.v || sp.href}
+                  </button>
+                )
+              }
+            }
             const target = ctx ? resolveHref(sp.href, ctx) : fallback(sp.href)
             if (!target) return <span key={i}>{sp.v}</span>
             // 没有滚动容器可跳时，锚点也只当普通文字 —— 渲染成按钮却点不动更糟

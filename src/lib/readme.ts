@@ -6,6 +6,9 @@
  * 中文 README 会变成乱码。
  */
 
+import { rawBase } from './images'
+import { parseMarkdown } from './markdown'
+
 export interface ReadmeFile {
   name: string
   path: string
@@ -220,4 +223,72 @@ export function branchFromBlobUrl(
   } catch {
     return branch
   }
+}
+
+/**
+ * 就地换读另一份文档之后，该把阅读器重置成什么样。
+ *
+ * 阅读器是个常驻组件：从 `docs/架构.md` 一路点到 `CHANGELOG.md`、再点到
+ * `docs/faq.md`，组件实例始终是同一个。若不显式重置，上一份的译文、
+ * 翻译进度、失败提示、「仓库自带中文版」小条都会残留在新文档上 ——
+ * 用户看到的是「这段中文和左边原文对不上」。
+ *
+ * 只有换文件才重置：同一路径重新拉取（刷新）要把译文留住，
+ * 否则按一下刷新就得重翻一遍。
+ *
+ * 返回 null 表示「不用重置」。
+ */
+export interface DocReset {
+  file: null
+  blocks: []
+  zhFile: null
+  zhBlocks: []
+  translated: null
+  view: 'source'
+  translateError: null
+  pending: { next: 0; remaining: 0 }
+}
+
+export function resetForDoc(prevPath: string | null, nextPath: string): DocReset | null {
+  if (prevPath && prevPath.toLowerCase() === nextPath.toLowerCase()) return null
+  return {
+    file: null,
+    blocks: [],
+    zhFile: null,
+    zhBlocks: [],
+    translated: null,
+    view: 'source',
+    translateError: null,
+    pending: { next: 0, remaining: 0 },
+  }
+}
+
+/**
+ * 从「指向某个文件的链接」里解出要显示的那一份文档。
+ *
+ * 只做地址计算，不读盘：阅读器拿到结果后再决定是就地换内容还是压一层新页面。
+ * 分支用链接里写的那一段（`blob/dev/...` 要看 dev 的版本），没写就用默认分支。
+ */
+export function docFromLink(
+  owner: string,
+  repo: string,
+  branch: string,
+  path: string,
+  hash = '',
+): MarkdownDocRef {
+  return { owner, repo, branch: branch || 'main', path: path.replace(/^\/+/, ''), hash }
+}
+
+export interface MarkdownDocRef {
+  owner: string
+  repo: string
+  branch: string
+  path: string
+  /** `#小节`，空串表示从头看 */
+  hash: string
+}
+
+/** 把文档自己的原始文本直接交给解析器 —— 这正是「不显示代码」的关键 */
+export function docBlocks(text: string, owner: string, repo: string, branch: string, path: string) {
+  return parseMarkdown(text, { maxBlocks: 300, imageBase: rawBase(owner, repo, branch, path) })
 }

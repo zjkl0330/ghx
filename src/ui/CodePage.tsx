@@ -43,6 +43,9 @@ import { baseName, formatBytes, pathSegments } from '../lib/format'
 import { mirrorImage } from '../lib/images'
 import { openExternal } from '../lib/update'
 import { PageHeader, PageState } from './PageHeader'
+import { wantsDocView } from '../lib/routes'
+import { ReadmeSheet } from './ReadmeSheet'
+import type { Repo } from '../lib/types'
 import { Icon } from './icons'
 
 /** 读阅读偏好。隐私模式下 localStorage 会抛错，不能让它把整个页面搞崩 */
@@ -108,7 +111,25 @@ export function CodePage(p: {
   onPickRef: () => void
   /** 看这个文件的提交历史；目录根上不给入口 */
   onHistory: (path: string) => void
+  /**
+   * md / 纯文本：默认渲染成文档，而不是逐行源码。
+   *
+   * 以前点进任何文件都走同一套代码视图，`## 安装` 就真的显示成 `## 安装`，
+   * 用户的原话是「md 文件无法正常显示，只能显示代码形式」。
+   * 想看源码不在页内做开关：那会让「源码」变成一种看得见却退不出的状态，
+   * 改成从文档页右上角另开一层代码页（返回就回到文档）。
+   */
+  onOpenLink?: (href: string, probe?: boolean) => boolean
+  /** 同仓库的另一个文档：直接换页面（见 ReadmeSheet 的 onOpenDoc） */
+  onOpenDoc?: (d: { owner: string; repo: string; ref: string; path: string; hash: string }) => void
   onToast: (s: string) => void
+  /**
+   * 一进来就看源码，不要先渲染文档。
+   *
+   * 用于「文档页右上角的看源码」：那一跳的意图很明确，落回来又是一份渲染好
+   * 的文档，等于按钮没生效。
+   */
+  startRaw?: boolean
   /** 从搜索结果跳进来时带的关键词：文件加载完自动打开查找栏并定位第一处 */
   initialFind?: string
   /** 文件操作面板 / 查找栏开着时，返回键先收它们，而不是退整个仓库页 */
@@ -126,6 +147,33 @@ export function CodePage(p: {
   const [upBusy, setUpBusy] = useState(false)
   const [upErr, setUpErr] = useState<string | null>(null)
   const [findOpen, setFindOpen] = useState(false)
+  /**
+   * md 文件默认渲染成文档；想看逐行源码在这里切。
+   *
+   * 换文件时清回文档视图：这一份看了源码，下一份不该继承这个选择。
+   */
+  const [raw, setRaw] = useState(p.startRaw === true)
+  const isDocFile = wantsDocView({ kind: 'code', owner: p.owner, repo: p.repo, path: p.path })
+  // 换文件时清回文档视图：这一份看了源码，下一份不该继承这个选择。
+  // 首帧不重置 —— 从文档页点「看源码」进来的那一跳，`startRaw` 要留住。
+  const rawPath = useRef(p.path)
+  useEffect(() => {
+    if (rawPath.current === p.path) return
+    rawPath.current = p.path
+    setRaw(false)
+  }, [p.path])
+  /** 阅读器要一份完整的仓库对象；这里只用到归属与默认分支 */
+  const docRepo = useMemo(
+    () =>
+      ({
+        id: 0,
+        name: p.repo,
+        full_name: `${p.owner}/${p.repo}`,
+        owner: p.owner,
+        default_branch: p.ref || 'main',
+      }) as unknown as Repo,
+    [p.owner, p.repo, p.ref],
+  )
   const [query, setQuery] = useState('')
   const [hitIdx, setHitIdx] = useState(0)
   const hitLineRef = useRef<HTMLDivElement | null>(null)
@@ -406,7 +454,48 @@ export function CodePage(p: {
           </>
         )}
 
-        {!loading && !error && kind === 'file' && file && (
+        {/*
+          md / 纯文本：默认把正文交给阅读器渲染成文档。
+          这一层只在「从仓库文件列表点进来」时命中 —— 在自述里一路点下去不会
+          走到这儿，那一路是 App 层直接换 doc 路由，不会重新挂载本组件。
+        */}
+        {!loading && !error && kind === 'file' && file && isDocFile && !raw && (
+          <>
+            <div className="filebar">
+              <span className="mono ellipsis">
+                {file.item.path} · 文档 · {formatBytes(file.item.size)}
+              </span>
+              <button className="icon-btn" onClick={() => setRaw(true)} aria-label="看源码" title="看源码">
+                <Icon name="terminal" size={16} />
+              </button>
+              <button className="icon-btn" onClick={() => setSheetOpen(true)} aria-label="更多操作">
+                <Icon name="dots" size={16} />
+              </button>
+              <button className="btn ghost tiny" onClick={() => p.onEdit(file.item.path, file.item.sha)}>
+                <Icon name="edit" size={13} />
+                编辑
+              </button>
+            </div>
+            <ReadmeSheet
+              repo={docRepo}
+              client={p.client}
+              mirror={p.mirror}
+              autoTranslate={false}
+              channel="auto"
+              target="zh-CN"
+              azureKey=""
+              store={null}
+              doc={{ path: p.path, ref: p.ref }}
+              onClose={() => p.onBack()}
+              onOpenDoc={p.onOpenDoc}
+              onOpenLink={p.onOpenLink}
+              onOpenSource={() => setRaw(true)}
+              onToast={p.onToast}
+            />
+          </>
+        )}
+
+        {!loading && !error && kind === 'file' && file && (!isDocFile || raw) && (
           <>
             <div className="filebar">
               <span className="mono ellipsis">
@@ -426,6 +515,12 @@ export function CodePage(p: {
               <button className="icon-btn" onClick={() => setSheetOpen(true)} aria-label="更多操作">
                 <Icon name="dots" size={16} />
               </button>
+              {isDocFile && (
+                <button className="btn ghost tiny" onClick={() => setRaw(false)}>
+                  <Icon name="book" size={13} />
+                  看文档
+                </button>
+              )}
               <button className="btn ghost tiny" onClick={() => p.onEdit(file.item.path, file.item.sha)}>
                 <Icon name="edit" size={13} />
                 编辑

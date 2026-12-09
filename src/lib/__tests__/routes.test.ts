@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  canReadInPlace,
+  codeRouteOf,
   popRoute,
   pushRoute,
   replaceTop,
@@ -7,6 +9,7 @@ import {
   restorableStack,
   routeKey,
   routeLabel,
+  wantsDocView,
   withRepoTab,
   type Route,
 } from '../routes'
@@ -171,5 +174,65 @@ describe('恢复现场时裁掉配置页', () => {
 
   it('空栈还是空栈', () => {
     expect(restorableStack([])).toEqual([])
+  })
+})
+
+describe('doc 路由（自述里就地换读的文档）', () => {
+  const docA: Route = { kind: 'doc', owner: 'a', repo: 'b', path: 'docs/a.md' }
+  const docB: Route = { kind: 'doc', owner: 'a', repo: 'b', path: 'docs/b.md' }
+
+  it('同一份文件换个锚点算同一条，不叠出两条', () => {
+    expect(routeKey(docA)).toBe(routeKey({ ...docA, anchor: '安装' }))
+    expect(routeKey(docA)).toBe(routeKey({ ...docA, scroll: 900 }))
+    expect(pushRoute([docA], { ...docA, anchor: '安装' })).toHaveLength(1)
+  })
+
+  it('不同文件是不同页面', () => {
+    expect(routeKey(docA)).not.toBe(routeKey(docB))
+    expect(pushRoute([docA], docB)).toHaveLength(2)
+  })
+
+  it('副标题显示路径，空路径退回「文档」', () => {
+    expect(routeLabel(docA)).toBe('docs/a.md')
+    expect(routeLabel({ kind: 'doc', owner: 'a', repo: 'b', path: '' })).toBe('文档')
+  })
+
+  it('能不能原地读：要求同仓库、文档类', () => {
+    const r: Route = { kind: 'doc', owner: 'a', repo: 'b', path: 'README.md' }
+    expect(canReadInPlace(r, 'a', 'b', 'docs/x.md')).toBe(true)
+    expect(canReadInPlace(r, 'a', 'b', 'docs/x.txt')).toBe(true)
+    expect(canReadInPlace(r, 'a', 'b', 'x.png')).toBe(false)
+    expect(canReadInPlace(r, 'A', 'B', 'x.md')).toBe(true)
+    expect(canReadInPlace(r, 'a', 'other', 'x.md')).toBe(false)
+    expect(canReadInPlace({ kind: 'issue', owner: 'a', repo: 'b', number: 1 }, 'a', 'b', 'x.md')).toBe(false)
+  })
+
+  it('只有 code 路由下的 md 才默认显示文档', () => {
+    expect(wantsDocView({ kind: 'code', owner: 'a', repo: 'b', path: 'README.md' })).toBe(true)
+    expect(wantsDocView({ kind: 'code', owner: 'a', repo: 'b', path: 'main.ts' })).toBe(false)
+    expect(wantsDocView({ kind: 'code', owner: 'a', repo: 'b', path: '' })).toBe(false)
+  })
+})
+
+describe('codeRouteOf：文档页的「看源码」', () => {
+  const d = { owner: 'a', repo: 'b', ref: 'main', path: 'docs/x.md' }
+
+  it('普通用法不带 raw —— 从文件列表点进来该先渲染文档', () => {
+    expect(codeRouteOf(d)).toEqual({ kind: 'code', owner: 'a', repo: 'b', path: 'docs/x.md', ref: 'main' })
+  })
+
+  it('raw 明确要求直接看源码', () => {
+    const r = codeRouteOf(d, true)
+    expect(r.kind).toBe('code')
+    expect(r.kind === 'code' && r.raw).toBe(true)
+  })
+
+  it('raw 不进 routeKey：同一份文件换个看法算同一页', () => {
+    expect(routeKey(codeRouteOf(d, true))).toBe(routeKey(codeRouteOf(d)))
+  })
+
+  it('空 ref 不写成 undefined 之外的空串', () => {
+    expect(codeRouteOf({ ...d, ref: '' })).toMatchObject({ path: 'docs/x.md' })
+    expect(codeRouteOf({ ...d, ref: '' })).not.toHaveProperty('raw')
   })
 })

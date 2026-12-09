@@ -11,6 +11,8 @@
  * - 所有字段都是原始类型，方便以后落盘做「恢复上次位置」。
  */
 
+import { isMarkdownPath } from './mdlink'
+
 export type RepoRef = { owner: string; repo: string }
 
 export type Route =
@@ -34,7 +36,21 @@ export type Route =
   | { kind: 'pulls'; owner: string; repo: string }
   | { kind: 'pull'; owner: string; repo: string; number: number }
   /** 代码浏览：目录与文件共用，path 为空表示仓库根。find 是搜索跳进来时要高亮的词 */
-  | { kind: 'code'; owner: string; repo: string; path: string; ref?: string; find?: string }
+  | {
+      kind: 'code'
+      owner: string
+      repo: string
+      path: string
+      ref?: string
+      find?: string
+      /**
+       * 进来就看源码，不要先渲染文档。
+       *
+       * 只用于「文档页右上角的看源码」：那一跳的意图就是看原文，
+       * 落回来又是渲染好的文档，按钮等于没生效。
+       */
+      raw?: boolean
+    }
   /**
    * 编辑/新建文件。sha 是乐观锁，远端变过就会被 GitHub 409 拒掉。
    * 新建时 path 是所在目录（可为空），isNew 明确标出来 ——
@@ -58,6 +74,14 @@ export type Route =
    * 就是不把当前界面顶掉。
    */
   | { kind: 'webOnly'; path: string }
+  /**
+   * 在自述里就地换读的文档（markdown / 纯文本）。
+   *
+   * 它和 code 的区别只有一个：code 展示源码、返回即退一层；这个展示的是渲染后的
+   * 文档，点文档里的链接会替换栈顶这一条（换内容不换层级），所以返回一次就回到
+   * 打开阅读器的地方。scroll 记着离开时的位置，回来时接着看。
+   */
+  | { kind: 'doc'; owner: string; repo: string; path: string; ref?: string; anchor?: string; scroll?: number }
 
 export type RepoTab = 'code' | 'issues' | 'pulls' | 'actions' | 'releases'
 
@@ -133,6 +157,10 @@ export function routeKey(r: Route): string {
       return `compare:${r.owner}/${r.repo}:${r.base}...${r.head}`
     case 'code':
       return `code:${r.owner}/${r.repo}:${r.ref ?? ''}:${r.path}:${r.find ?? ''}`
+    case 'doc':
+      // 锚点与滚动位置不进 key：同一份文件换个锚点不算「另一个页面」，
+      // 连点两下同一节只该留一条
+      return `doc:${r.owner}/${r.repo}:${r.ref ?? ''}:${r.path}`
     case 'edit':
       return `edit:${r.owner}/${r.repo}:${r.ref ?? ''}:${r.path}`
     case 'commits':
@@ -185,6 +213,8 @@ export function routeLabel(r: Route): string {
       return `#${r.number}`
     case 'code':
       return r.path || '代码'
+    case 'doc':
+      return r.path || '文档'
     case 'edit':
       if (r.isNew) return r.path ? `在 ${r.path} 新建` : '新建文件'
       return r.path ? `编辑 ${r.path}` : '新建文件'
@@ -217,4 +247,120 @@ export const REPO_TABS: { key: RepoTab; label: string }[] = [
 /** 把仓库主页切到某个页签 */
 export function withRepoTab(r: Route, tab: RepoTab): Route {
   return r.kind === 'repo' ? { ...r, tab } : r
+}
+
+/* ---------------- 就地换读与回退位置 ---------------- */
+
+/** README 阅读器里当前读的是哪一份 */
+export interface DocRef {
+  owner: string
+  repo: string
+  /** 空串表示用仓库默认分支 */
+  ref: string
+  path: string
+}
+
+export interface DocState {
+  doc: DocRef
+  /** 阅读位置（滚动像素），回退时还原；只在就地上换文档时用得上 */
+  scroll: number
+  /** 要滚到的锚点，优先于 scroll */
+  anchor: string
+}
+
+/** 两条文档引用指向同一份文件（不区分大小写，ref 为空按默认分支算同一份） */
+export function sameDoc(a: DocRef, b: DocRef): boolean {
+  return (
+    a.owner.toLowerCase() === b.owner.toLowerCase() &&
+    a.repo.toLowerCase() === b.repo.toLowerCase() &&
+    (a.ref || '') === (b.ref || '') &&
+    a.path.replace(/^\/+/, '').toLowerCase() === b.path.replace(/^\/+/, '').toLowerCase()
+  )
+}
+
+/**
+ * 在自述里点了一个同仓库的文档链接时，栈该变成什么样。
+ *
+ * 两种走向，取决于「目标能不能原地读」：
+ *
+ * - **能读**（markdown / 纯文本，且同仓库同 ref）：替换栈顶那一份阅读状态，
+ *   不压新层级。栈顶本来就代表「你现在在看的那份文档」，换文件就是换内容，
+ *   不是进一层。这样返回一次就回到打开阅读器的地方 —— 以前每点一个 md 就
+ *   压一层 code 路由，连点五次要点五次返回，而且每次返回都是一次重新拉取。
+ * - **不能读**（代码、图片、目录、别的分支）：照常压一层 code 路由，
+ *   这一层有自己的返回位置，回去时阅读器还在原处、还停在同一段。
+ *
+ * 返回 `{ stack, replaced }`：replaced 为 true 时调用方不必再压路由。
+ */
+/** doc 路由 → 文档引用 */
+export function docRefOf(r: Extract<Route, { kind: 'doc' }>): DocRef {
+  return { owner: r.owner, repo: r.repo, ref: r.ref ?? '', path: r.path }
+}
+
+export function stackAfterDocLink<S extends DocState>(
+  stack: S[],
+  target: DocRef,
+  anchor: string,
+  readable: boolean,
+  make: (doc: DocRef, anchor: string) => S,
+): { stack: S[]; replaced: boolean } {
+  if (!readable) return { stack: [...stack, make(target, anchor)], replaced: false }
+  const next = make(target, anchor)
+  if (stack.length === 0) return { stack: [next], replaced: true }
+  return { stack: [...stack.slice(0, -1), next], replaced: true }
+}
+
+/** 文档引用 → 代码浏览路由（同一份文件的「查看源码」也走它） */
+export function codeRouteOf(d: DocRef, raw?: boolean): Route {
+  return {
+    kind: 'code',
+    owner: d.owner,
+    repo: d.repo,
+    path: d.path,
+    ref: d.ref || undefined,
+    ...(raw ? { raw: true } : {}),
+  }
+}
+
+/**
+ * 栈顶这一层「离开时停在哪」要不要记、记成什么样。
+ *
+ * 只记代码阅读、文档阅读和列表页：Issue 详情、提交详情这些的滚动位置
+ * 没有意义（用户回到它们是为了看内容，不是为了停在半截），记了反而让
+ * 「回到上一页」看起来像没退。
+ *
+ * doc 路由本来就带 scroll，这里只补 code。返回列表（repo / issues / pulls）
+ * 不记 —— 那些页自己会重新拉数据，位置由列表组件自己管。
+ */
+export function withScroll(r: Route, scroll: number): Route {
+  if (r.kind === 'doc') return { ...r, scroll }
+  return r
+}
+
+/**
+ * 判定「这条链路上能不能原地换文档」。
+ *
+ * 要求同仓库、同 ref（换分支意味着看的是另一棵树），并且目标是文档
+ * （md / 纯文本）。其余情况照常跳转。
+ *
+ * 不要求「栈顶就是 doc」：从仓库里点开 `README.md` 时栈顶还是 code 路由，
+ * 这时候出现的也是渲染后的文档，点其中的链接同样该原地换。
+ */
+export function canReadInPlace(route: Route, owner: string, repo: string, path: string): boolean {
+  if (route.kind !== 'code' && route.kind !== 'doc') return false
+  if (route.owner.toLowerCase() !== owner.toLowerCase()) return false
+  if (route.repo.toLowerCase() !== repo.toLowerCase()) return false
+  return isMarkdownPath(path) || /\.(?:txt|text)$/i.test(path)
+}
+
+
+
+/**
+ * 代码页是不是该以「渲染后的文档」打开（md 文件），而不是逐行源码。
+ *
+ * 只看扩展名：`README` 这种无后缀的纯文本仍按源码显示 —— 那多半是
+ * LICENSE、配置模板，逐行看反而对。
+ */
+export function wantsDocView(route: Route): boolean {
+  return route.kind === 'code' && isMarkdownPath(route.path)
 }
