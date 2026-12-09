@@ -447,6 +447,8 @@ CI 在 `.github/workflows/build-apk.yml`：push 到 main 出 artifact，打 `v*`
 一个 zip 里就一个文件，解压即得安装包。GitHub 只允许把 Artifacts 打包成 zip 下载，
 点不出裸文件 —— 想要点一下直接下载，去 [Releases](https://github.com/zjkl0330/ghx/releases)。
 
+![运行页面的产物清单](docs/screenshots/ci-run-summary.png)
+
 只有打 `v*` tag 才会生成 Release；普通提交的包只在这页留 30 天。
 
 
