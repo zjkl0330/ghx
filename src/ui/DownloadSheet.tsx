@@ -10,14 +10,12 @@ import {
   progressOf,
   rankRoutes,
   readSpeedBoard,
-  resolveOuterUrl,
   routeDetail,
   routeLabelOf,
   routesWithoutSample,
   safeFileName,
   targetSummary,
   writeSpeedBoard,
-  directOuterUrl,
   queueWithPicked,
   type DlSaveDir,
   type DownloadMode,
@@ -26,8 +24,8 @@ import {
   type SpeedBoard,
   type SpeedEntry,
 } from '../lib/download'
-import { formatSpeed, raceReachable, selfMirrorBase } from '../lib/mirrors'
-import { formatBytes, headReachable, openDownload } from '../lib/update'
+import { formatSpeed, selfMirrorBase } from '../lib/mirrors'
+import { formatBytes, openDownload } from '../lib/update'
 import {
   cancelInnerDownload,
   discardResume,
@@ -58,7 +56,7 @@ function hhmm(ts: number): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
-type Phase = 'idle' | 'probing' | 'downloading' | 'installing' | 'done' | 'error'
+type Phase = 'idle' | 'downloading' | 'installing' | 'done' | 'error'
 
 interface Props {
   target: DownloadTarget
@@ -108,8 +106,6 @@ export function DownloadSheet(p: Props) {
   /** 正在唤起浏览器 / 正在建连的线路名，用来把「点了没反应」换成一句话 */
   const [launching, setLaunching] = useState(false)
   const [activeRoute, setActiveRoute] = useState('')
-  /** 预热探活的结果：面板一打开就开始探，用户点下载时多半已经有结论 */
-  const warm = useRef<string | null>(null)
   const [savedPath, setSavedPath] = useState<string | null>(null)
   /** 另存到公共目录后的完整位置，空串表示没另存 */
   const [savedWhere, setSavedWhere] = useState('')
@@ -206,23 +202,6 @@ export function DownloadSheet(p: Props) {
   const blocked = mustInner && !native
   const effectiveMode: DownloadMode = canInner ? (mustInner ? 'inner' : p.mode) : 'outer'
   const busy = phase === 'downloading' || phase === 'installing'
-
-  /**
-   * 预热：面板打开就去探路，别等用户点下载。
-   *
-   * 外链下载只能交给浏览器，而交出去之前必须先挑一条能通的线路。串行探活最坏
-   * 「六条 × 2.5 秒」= 十五秒的「正在选择线路…」，这就是用户说的那段真空期。
-   * 现在并发探、且一进面板就开始 —— 他还在看文件大小的时候，结论已经有了。
-   */
-  useEffect(() => {
-    if (effectiveMode !== 'outer' || p.target.routes.length === 0) return
-    if (directOuterUrl(p.target.routes, null, entries)) return
-    void raceReachable(p.target.routes.map((r) => r.url), (u) => headReachable(u)).then((url) => {
-      if (aliveRef.current) warm.current = url
-    })
-    // 只在挂载时预热一次；用户手选线路时 start() 会按他的选择走，不吃这份缓存
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
 
   /**
    * 测速。传 only 就只测那几条（自动测速补齐缺的样本），不传则全测（用户点「重新测速」）。
@@ -359,40 +338,28 @@ export function DownloadSheet(p: Props) {
      * 手选过的线路排到最前，见 queueWithPicked。
      *
      * 用户点某一行就是在说「这条我信」—— 它可能在测速里排第四，也可能今天
-     * 根本没样本（自建站刚加进来）。以前 picked 只负责高亮，start() 完全按
-     * order 走，等于白选：外层只跳一条，选错就整个错了；内层只试前三条，
-     * 第四条的选中永远轮不到。
+     * 根本没样本（自建站刚加进来）。
      */
     const queue = queueWithPicked(order, picked)
 
-    // 应用外：探一条通的就交给浏览器。探活失败时 pickReachable 回退第一条，
-    // 与「检查更新」旧行为一致 —— 让浏览器再试一次，比直接说「下不了」有用。
     if (effectiveMode === 'outer') {
       /*
-       * 已经有结论的线路直接跳，不再探活。
+       * 交给浏览器：**用户选中哪条就给哪条，不探活、不换、不预热**。
        *
-       * 以前这里无条件 pickReachable：哪怕用户手选了、哪怕今天刚测过，仍要把
-       * 候选逐条 HEAD 一轮 —— 界面上先跑几秒「测速中」才跳转，探活失败还会把
-       * 他选的线路悄悄换掉。手选和当天样本都已经证明了可达性，没必要再问一次。
+       * 这里以前有三层兜底（手选 → 预热 → 现场并发探活），每一层都在替用户
+       * 做决定。最典型的翻车：他明明点了 A 站，探活认为 A 不通，于是把 B 站的
+       * 地址交出去了 —— 浏览器里下到的东西不是他想下的站点；而且探活那几秒
+       * 按钮处于 `probing`，`busy` 又不含这个状态，看起来就是「点了没反应」。
+       *
+       * 现在只剩一件事：把 `queue[0].url` 交给浏览器。能不能连上是浏览器的事，
+       * 它自己会报错，用户自己会换一条再点 —— 这比软件偷偷替他换强得多。
+       * 测速结果仍然影响 `queue[0]` 的默认顺序（用户没手选时），但一旦进了
+       * 这一步，就不再有任何二次选择。
        */
-      const known = directOuterUrl(queue, picked, entries)
+      const url = queue[0].url
       try {
-        /**
-         * 手选 / 今天测过 → 直接跳；否则吃预热结果；再没有才现场并发探。
-         * 串行探活最多能把人晾十几秒，那正是「点了下载没反应」的那段。
-         */
-        if (!known && !warm.current) setPhase('probing')
-        const pick = await resolveOuterUrl({
-          known,
-          warm: warm.current,
-          candidates: queue.map((r) => r.url),
-          probe: (u) => headReachable(u),
-        })
-        if (!aliveRef.current) return
-        warm.current = pick.url
-        setPhase('idle')
         setLaunching(true)
-        await openDownload(pick.url)
+        await openDownload(url)
         if (!aliveRef.current) return
         setLaunching(false)
         setPhase('done')
@@ -406,98 +373,107 @@ export function DownloadSheet(p: Props) {
       return
     }
 
-    // 应用内：按顺序最多试三条线路。失败就换下一条，不必让用户手动重来。
-    const tried = queue.slice(0, 3)
-    let lastError = ''
-    for (let i = 0; i < tried.length; i += 1) {
-      if (cancelledRef.current) break
-      const route = tried[i]
-      setActiveRoute(route.label)
-      setPhase('downloading')
-      setProgress({ bytes: 0, total: p.target.size, kbps: 0, startedAt: Date.now(), parts: p.parts ?? 1 })
-      try {
-        const res = await innerDownload({
-          url: route.url,
-          fileName: safeFileName(p.target.fileName),
-          expectBytes: p.target.size,
-          ...(route.auth && p.auth ? { headers: { Authorization: `Bearer ${p.auth}` } } : {}),
-          repo: p.target.repo,
-          kind: p.target.kind,
-          ...(p.target.tag ? { tag: p.target.tag } : {}),
-          ...(p.parts && p.parts > 1 ? { parts: p.parts } : {}),
-          onProgress: (d) => {
-            if (!aliveRef.current) return
-            setProgress((prev) => ({
-              bytes: d.bytes,
-              total: d.total > 0 ? d.total : p.target.size,
-              kbps: d.kbps,
-              parts: d.parts ?? prev?.parts ?? 1,
-              startedAt: prev?.startedAt ?? Date.now(),
-            }))
-          },
-        })
-        // 记录不依赖界面是否还活着：用户可能已经切走，包却下完了
-        void claimRecord({ ok: true, path: res.path })
-        if (!aliveRef.current) return
-        setSavedPath(res.path)
-        setResumeAt(0)
-
-        // 另存在安装之前做：调起安装器之后本页就退到后台，复制可能被系统掐掉。
-        // 本地拷一份 5–25 MB 通常不到一秒，不值得为这点时间把顺序反过来。
-        const dir = p.saveDir ?? 'inner'
-        if (dir !== 'inner') {
-          const r = await saveToPublic({
-            path: res.path,
-            fileName: safeFileName(p.target.fileName),
-            mime: mimeOfName(p.target.fileName),
-            mode: dir,
-          })
+    /*
+     * 应用内下载：**只下这一条线路**，不自动换。
+     *
+     * 以前这里按顺序最多试三条，11 秒没字节就换下一条（v1.8.0 加的）。结果是
+     * 用户选了 A 站，实际却从 B 站下 —— 既不是他要的，也没法解释「为什么进度条
+     * 走一半又回到 0」。用户的话很直白：我选了哪个就用哪个。
+     *
+     * 现在的规则：
+     *  - 选中的（或排第一的）那条，从头下到尾；
+     *  - 真失败了就停在这里，把哪条、什么错写清楚，让用户自己决定要不要换；
+     *  - 原生的读/连超时照旧（那是「卡死不返回」的兜底，不是切线路），
+     *    超时后报错，仍然**不**自动换线。
+     */
+    const route = queue[0]
+    if (!route) return
+    setActiveRoute(route.label)
+    setPhase('downloading')
+    setProgress({ bytes: 0, total: p.target.size, kbps: 0, startedAt: Date.now(), parts: p.parts ?? 1 })
+    try {
+      const res = await innerDownload({
+        url: route.url,
+        fileName: safeFileName(p.target.fileName),
+        expectBytes: p.target.size,
+        ...(route.auth && p.auth ? { headers: { Authorization: `Bearer ${p.auth}` } } : {}),
+        repo: p.target.repo,
+        kind: p.target.kind,
+        ...(p.target.tag ? { tag: p.target.tag } : {}),
+        ...(p.parts && p.parts > 1 ? { parts: p.parts } : {}),
+        onProgress: (d) => {
           if (!aliveRef.current) return
-          if (r.saved) {
-            // 'ask' 模式下系统返回的是用户挑的名字，别拿文件名冒充路径
-            setSavedWhere(r.where || r.display || '')
-          } else if (r.error) {
-            // 另存失败不该挡安装 —— 私有那份是好的，装完照常能用
-            p.onToast(`另存没成功：${r.error}`)
-          }
-        }
-
-        // 只有安装包才需要调安装器；产物是 zip，交给系统查看器即可
-        if (!p.target.installable) {
-          setPhase('done')
-          p.onToast(dir !== 'inner' ? '已下载并另存' : '已保存到 App 的下载目录')
-          return
-        }
-        setPhase('installing')
-        const r = await installApk(res.path, !p.keepApk)
-        if (!aliveRef.current) return
-        setPhase('done')
-        if (r.needPermission) {
-          setErr('系统需要你允许「安装未知应用」。已跳到设置页，允许后回到这里点「安装」。')
-        } else {
-          p.onToast('下载完成，已调起安装器')
-        }
-        return
-      } catch (e) {
-        lastError = (e as Error).message || '下载失败'
-        // 「已取消」可能是原生侧告诉我们的：用户从通知栏按了取消，
-        // 那时本组件的 cancelledRef 还是 false，不能当成失败往下试下一线路
-        if (cancelledRef.current || lastError === '已取消') break
-      }
-    }
-
-    if (cancelledRef.current || lastError === '已取消') {
-      // 取消不留记录，但要清掉上一条线路失败时留下的待认领，免得下次启动冒出来
-      void takePendingDownload()
+          setProgress((prev) => ({
+            bytes: d.bytes,
+            total: d.total > 0 ? d.total : p.target.size,
+            kbps: d.kbps,
+            parts: d.parts ?? prev?.parts ?? 1,
+            startedAt: prev?.startedAt ?? Date.now(),
+          }))
+        },
+      })
+      // 记录不依赖界面是否还活着：用户可能已经切走，包却下完了
+      void claimRecord({ ok: true, path: res.path })
       if (!aliveRef.current) return
-      setPhase('idle')
-      setProgress(null)
+      setSavedPath(res.path)
+      setResumeAt(0)
+
+      // 另存在安装之前做：调起安装器之后本页就退到后台，复制可能被系统掐掉。
+      // 本地拷一份 5–25 MB 通常不到一秒，不值得为这点时间把顺序反过来。
+      const dir = p.saveDir ?? 'inner'
+      if (dir !== 'inner') {
+        const r = await saveToPublic({
+          path: res.path,
+          fileName: safeFileName(p.target.fileName),
+          mime: mimeOfName(p.target.fileName),
+          mode: dir,
+        })
+        if (!aliveRef.current) return
+        if (r.saved) {
+          // 'ask' 模式下系统返回的是用户挑的名字，别拿文件名冒充路径
+          setSavedWhere(r.where || r.display || '')
+        } else if (r.error) {
+          // 另存失败不该挡安装 —— 私有那份是好的，装完照常能用
+          p.onToast(`另存没成功：${r.error}`)
+        }
+      }
+
+      // 只有安装包才需要调安装器；产物是 zip，交给系统查看器即可
+      if (!p.target.installable) {
+        setPhase('done')
+        p.onToast(dir !== 'inner' ? '已下载并另存' : '已保存到 App 的下载目录')
+        return
+      }
+      setPhase('installing')
+      const r = await installApk(res.path, !p.keepApk)
+      if (!aliveRef.current) return
+      setPhase('done')
+      if (r.needPermission) {
+        setErr('系统需要你允许「安装未知应用」。已跳到设置页，允许后回到这里点「安装」。')
+      } else {
+        p.onToast('下载完成，已调起安装器')
+      }
       return
+    } catch (e) {
+      const detail = (e as Error).message || '下载失败'
+      // 「已取消」可能是原生侧告诉我们的：用户从通知栏按了取消
+      if (cancelledRef.current || detail === '已取消') {
+        // 取消不留记录，但要清掉待认领，免得下次启动冒出来
+        void takePendingDownload()
+        if (!aliveRef.current) return
+        setPhase('idle')
+        setProgress(null)
+        return
+      }
+      void claimRecord({ ok: false, error: detail })
+      if (!aliveRef.current) return
+      setPhase('error')
+      /*
+       * 只报这一条线路的错。不提「自动换」—— 用户不关心软件内部原本打算
+       * 怎么补救，他要的是「哪条失败了、为什么、我该干嘛」。
+       */
+      setErr(`${route.label}：${detail}。换一条线路再点一次下载即可。`)
     }
-    void claimRecord({ ok: false, error: lastError })
-    if (!aliveRef.current) return
-    setPhase('error')
-    setErr(tried.length > 1 ? `试了 ${tried.length} 条线路都不行：${lastError}` : lastError)
   }
 
   async function retryInstall() {
@@ -686,7 +662,7 @@ export function DownloadSheet(p: Props) {
                 <span className="ellipsis">
                   正在连接{activeRoute ? ` ${activeRoute}` : ''}…
                 </span>
-                <span>12 秒没数据会自动换线</span>
+                <span>只下选中的这条</span>
               </div>
             )}
             <div className="dl-prog-line">
@@ -769,17 +745,15 @@ export function DownloadSheet(p: Props) {
                 ? '正在唤起浏览器…'
                 : phase === 'downloading'
                 ? `下载中 ${pct}%`
-                : phase === 'probing'
-                  ? '正在选择线路…'
-                  : effectiveMode === 'inner'
-                    ? resumeAt > 0
-                      ? p.target.installable
-                        ? '继续下载并安装'
-                        : '继续下载'
-                      : p.target.installable
-                        ? '下载并安装'
-                        : '下载'
-                    : '用浏览器下载'}
+                : effectiveMode === 'inner'
+                  ? resumeAt > 0
+                    ? p.target.installable
+                      ? '继续下载并安装'
+                      : '继续下载'
+                    : p.target.installable
+                      ? '下载并安装'
+                      : '下载'
+                  : '用浏览器下载'}
             </button>
           )}
         </div>

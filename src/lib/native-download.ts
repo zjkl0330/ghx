@@ -153,8 +153,8 @@ export function humanError(err: unknown): string {
   if (/ENOSPC|No space left/i.test(msg)) return '手机存储空间不足'
   if (/EACCES|Permission denied/i.test(msg)) return '没有写入文件的权限'
   if (/Unable to resolve host|UnknownHost|ECONNREFUSED/i.test(msg)) return '线路连不上'
-  // 「12 秒没有任何数据」是原生看门狗给出的判死，原样透传 —— 它已经是一句人话，
-  // 上层靠它决定换下一条线路，不要在这里改写
+  // 原生看门狗的「等了 N 秒没有任何数据」原样透传 —— 它已经是一句人话，
+  // 而且带上了具体秒数。注意上层**不再**据此换线路，只如实报错。
   if (/没有任何数据/.test(msg)) return msg
   if (/HTTP 401/.test(msg)) return '线路要求授权（HTTP 401），先在浏览器里打开一次该站'
   if (/HTTP 403/.test(msg)) return '线路拒绝了这次请求（HTTP 403）'

@@ -408,13 +408,15 @@ public final class ChunkTest {
         // 测试里把窗口压到 800ms，但代码给它留了 3 秒下限（防止荒谬值把正常线路误杀），
         // 所以这里按「3 秒 + 一帧余量」判：关键是「到点就放弃」，而不是等 socket 默认的 30 秒
         ok("到点就放弃，不等 socket 默认超时", took < 4500, took + "ms");
-        ok("出厂窗口就是 12 秒", old == 12000L, old + "ms");
+        // 60 秒：只在「连接建好、一个字节也不回」时才会走到。
+        // 12 秒那版会误杀慢速线路，进而让上层自动换线路（v1.8.0 的错误）。
+        ok("出厂窗口就是 60 秒（只兜完全不回话的线路）", old == 60000L, old + "ms");
         // 单独断言一次复原结果，而不是只依赖「后面的用例碰巧能过」：
         // 漏复原的代价是后面每条都报一句与实际耗时不符的错，值得单独一条守着
         ok("判死窗口用完复原（否则后面的用例全在 800ms 里跑）",
                 ChunkedFetch.STALL_MS == old, "now=" + ChunkedFetch.STALL_MS + " 期望 " + old);
-        ok("socket 建连 / 读上限是 8 / 12 秒",
-                ChunkedFetch.CONNECT_MS == 8000 && ChunkedFetch.READ_MS == 12000,
+        ok("socket 建连 / 读上限是 30 / 60 秒（放宽，别把慢线当死线）",
+                ChunkedFetch.CONNECT_MS == 30000 && ChunkedFetch.READ_MS == 60000,
                 ChunkedFetch.CONNECT_MS + " / " + ChunkedFetch.READ_MS);
     }
 

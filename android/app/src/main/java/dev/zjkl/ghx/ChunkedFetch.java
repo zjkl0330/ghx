@@ -89,21 +89,36 @@ final class ChunkedFetch {
     private static final int PART_ATTEMPTS = 3;
     private static final int MAX_HOPS = 5;
 
-    /** 建连上限。8 秒还没握上手，这条线路基本可以放弃了 */
-    static final int CONNECT_MS = 8_000;
-    /** 单个 socket 的读上限：HttpURLConnection 的读超时是「一次 read 等多久」 */
-    static final int READ_MS = 12_000;
     /**
-     * 整条线路「连续多久没有任何数据」就判死。
+     * 建连上限。老版本 8 秒；现在放宽到 30 秒。
      *
-     * 为什么不能只靠 socket 读超时：一次下载要建好几次连接（探针、重定向的每一跳、
-     * 每一片），每次各自等满 12 秒，加起来就是一分多钟 —— 用户看到的是「进度条
-     * 一直是 0%，界面什么也不说」。看门狗盯的是整条线路的墙钟时间：这么久没有
-     * 新字节，立刻掐断，让上层换下一条。
-     *
-     * 写成可变是为了 JVM 测试能把窗口压到 1 秒内验证，出厂值仍是 12 秒。
+     * 8 秒是「判一条线路死了」的尺度，不是「用户能等多久」的尺度。国内到
+     * github 的握手经常就在 8–15 秒之间，8 秒一到就掐，看起来是「网络不行」，
+     * 其实是软件自己急了。30 秒还没握上手，那才是真的不通。
      */
-    static volatile long STALL_MS = 12_000;
+    static final int CONNECT_MS = 30_000;
+    /**
+     * 单个 socket 的读上限：一次 read 最多等多久。
+     *
+     * 注意语义是「这次 read 没等到字节」，不是「整条线路失败」。慢但一直在
+     * 动的连接，每次 read 都会很快返回，这个值永远不会触发。
+     */
+    static final int READ_MS = 60_000;
+    /**
+     * 整条线路「连续多久没有任何数据」才判定为彻底卡死。
+     *
+     * **这个值只用来兜「连接建好了、一个字节也不回」这一种死法**，绝不用来
+     * 判断「这条线路慢」：v1.8.0 把它设成 12 秒并据此自动换线路，结果是用户
+     * 明明选了 A 站，软件自己在 12 秒后悄悄换成 B 站 —— 那既不是用户的选择，
+     * 也让人完全看不懂进度条为什么归零。
+     *
+     * 现在行为是：超时了就直接报错（说清楚是哪条线路、等了多久），**不换线路**，
+     * 由用户自己决定要不要换。因此这个窗口给得足够宽（60 秒），只有在真卡死时
+     * 才会走到，正常情况下慢速下载绝不会被它打断。
+     *
+     * 写成可变是为了 JVM 测试能把窗口压到 1 秒内验证，出厂值 60 秒。
+     */
+    static volatile long STALL_MS = 60_000;
 
     private static final Set<HttpURLConnection> LIVE =
             Collections.newSetFromMap(new ConcurrentHashMap<HttpURLConnection, Boolean>());
@@ -139,7 +154,11 @@ final class ChunkedFetch {
     }
 
     /**
-     * 起一个看门狗：连续 {@link #STALL_MS} 没有任何数据就掐断所有在途连接。
+     * 起一个看门狗：连续 {@link #STALL_MS} 没有任何数据，就把在途连接断掉并报错。
+     *
+     * **它只负责「别让用户无限等」，不负责挑线路。** v1.8.0 时上层拿它的
+     * 判死结果去自动换线路，用户选了哪条都可能被换掉；现在上层只下一条，
+     * 这里断掉就等于「这条线路失败了」，界面如实报错。
      *
      * 只在「真的在等数据」的时候算数 —— 拿到响应头、收到一个字节都会 touch()，
      * 所以慢但一直在动的线路不会被误杀，卡的只是完全不说话的那种。
@@ -180,7 +199,7 @@ final class ChunkedFetch {
 
     /** 给人看的一句话，界面会原样显示出来 */
     private static String stallText() {
-        return "线路 " + Math.max(1, STALL_MS / 1000) + " 秒没有任何数据";
+        return "等了 " + Math.max(1, STALL_MS / 1000) + " 秒没有任何数据，这条线路没有响应";
     }
 
     /**
@@ -700,7 +719,7 @@ final class ChunkedFetch {
             } catch (Partial pf) {
                 throw pf;
             } catch (IOException e) {
-                // 读到一半 12 秒没数据：不是抖动，是这条路不说话了。重试同一片只会再等一轮
+                // 读到一半长时间没数据：不是抖动，是这条路不说话了。重试同一片只会再等一轮
                 if (e instanceof java.net.SocketTimeoutException) STALLED.set(true);
                 if (STALLED.get()) throw e;
                 last = e;
@@ -760,9 +779,9 @@ final class ChunkedFetch {
      * `start < 0` 表示不带 Range。重定向之后不再带调用方的 header（Authorization
      * 不该被带到签名地址那个域上），但 Range 每一跳都要重设。
      *
-     * 超时压到 8 / 12 秒：以前是 15 / 30，一条「接了 TCP 却不回话」的线路能把
-     * 用户晾半分钟。真正兜底的是 {@link #startWatchdog} 的整线路看门狗，
-     * 这两个值只是 socket 层的保险。
+     * 超时 30 / 60 秒（{@link #CONNECT_MS} / {@link #READ_MS}）：只用来兜
+     * 「接了 TCP 却不回话」。慢但一直在动的连接每次都很快返回，碰不到这两个值。
+     * 整线路的兜底是 {@link #startWatchdog}。
      */
     private static Opened openAt(String url, Map<String, String> headers, long start, long end,
                                  String ua, Cancel cancel) throws IOException {
@@ -770,13 +789,14 @@ final class ChunkedFetch {
         /*
          * 一次请求（含重定向的每一跳）的总预算。
          *
-         * 不设这个预算的话，每一跳都各自有 8 秒建连 + 12 秒读 —— 一条连环 302 到
-         * 死地址的线路能让人干等一分钟。判死窗口就是用户能忍的那 12 秒。
+         * 不设这个预算的话，每一跳都各自有建连 + 读超时 —— 一条连环 302 到死
+         * 地址的线路能把人晾很久。这里的预算就是整条线路「多久没字节算死」。
          */
         long deadline = System.currentTimeMillis() + Math.max(3_000, STALL_MS);
-        // 读超时也跟着判死窗口走：窗口是 12 秒，socket 就不该允许它等更久
-        int readMs = (int) Math.min(READ_MS, Math.max(3_000, STALL_MS + 500));
-        int connMs = (int) Math.min(CONNECT_MS, Math.max(3_000, STALL_MS));
+        // 读超时不再跟判死窗口绑定：窗口是「整条线路多久没字节」，读超时是
+        // 「这次 read 等多久」。前者宽（60 秒），后者也不该比它更严格。
+        int readMs = (int) Math.max(3_000, Math.min(READ_MS, STALL_MS));
+        int connMs = (int) Math.max(3_000, Math.min(CONNECT_MS, STALL_MS));
         for (int hop = 0; hop <= MAX_HOPS; hop += 1) {
             if (cancel != null && cancel.cancelled()) throw new Cancelled();
             long left = deadline - System.currentTimeMillis();

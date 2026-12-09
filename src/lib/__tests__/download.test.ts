@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve as resolvePath } from 'node:path'
 import {
   apkTarget,
   bgDownloadView,
@@ -9,7 +11,6 @@ import {
   boardFresh,
   dayKeyOf,
   directOuterUrl,
-  resolveOuterUrl,
   entriesFromBoard,
   etaSeconds,
   fastestRoute,
@@ -883,6 +884,24 @@ describe('外层下载选线', () => {
     )
   })
 
+  /*
+   * 「只下一条」的规矩。
+   *
+   * v1.8.0 起应用内下载会按顺序试三条、11 秒没字节就换下一条，用户选了 A 站
+   * 却从 B 站下。现在只取队首这一条，失败就报错，不换。这条测试守的就是
+   * 「队首是谁」—— 它就是唯一会被下的那条。
+   */
+  it('队列只取队首：手选的那条就是唯一会下的线路', () => {
+    const last = t.routes[t.routes.length - 1]
+    const q = queueWithPicked(t.routes, last.url)
+    expect(q[0].url).toBe(last.url)
+  })
+
+  it('用户没手选时，队首是排序后的第一条（不会跳过第一条去下第二条）', () => {
+    const q = queueWithPicked(t.routes, null)
+    expect(q[0]).toBe(t.routes[0])
+  })
+
   it('手选为空或不在候选里时原样返回', () => {
     expect(queueWithPicked(t.routes, null)).toEqual(t.routes)
     expect(queueWithPicked(t.routes, 'https://nope.example/x.apk')).toEqual(t.routes)
@@ -917,59 +936,35 @@ describe('外层下载选线', () => {
   })
 })
 
-describe('交给浏览器前的那一步', () => {
-  const cands = ['https://a/1.apk', 'https://b/1.apk']
 
-  it('手选/当天样本有结论：一条请求都不发', async () => {
-    let calls = 0
-    const r = await resolveOuterUrl({
-      known: 'https://b/1.apk',
-      warm: null,
-      candidates: cands,
-      probe: async () => {
-        calls += 1
-        return true
-      },
-    })
-    expect(r).toEqual({ url: 'https://b/1.apk', probed: false })
-    expect(calls).toBe(0)
+/*
+ * 防回流：v1.8.0 那个「11/12 秒没数据自动换线路」被用户明确要求删掉
+ * （「我选了哪个就用哪个」）。它会以两种方式悄悄回来 —— 面板上的说明文字
+ * 被加回去，或者应用内下载又变成「试 N 条」。这里直接读源码钉住。
+ */
+describe('不再自动换线路', () => {
+  const sheet = readFileSync(resolvePath(__dirname, '../../ui/DownloadSheet.tsx'), 'utf8')
+  /*
+   * 只扫「用户能看到的字符串」与「代码」，注释里解释历史是允许的（说明为什么
+   * 删掉它，比删干净更有用）。所以先剥掉 // 与 /* *\/ 注释，再断言。
+   */
+  const code = sheet
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n')
+    .map((l) => l.replace(/\/\/.*$/, ''))
+    .join('\n')
+
+  it('面板里没有「自动换线」字样', () => {
+    expect(code).not.toMatch(/自动换线|会自动换|换下一条/)
   })
 
-  it('有预热结果：直接用，不再探', async () => {
-    let calls = 0
-    const r = await resolveOuterUrl({
-      known: null,
-      warm: 'https://a/1.apk',
-      candidates: cands,
-      probe: async () => {
-        calls += 1
-        return true
-      },
-    })
-    expect(r.url).toBe('https://a/1.apk')
-    expect(r.probed).toBe(false)
-    expect(calls).toBe(0)
+  it('应用内下载只取队首一条，不再「最多试 N 条」', () => {
+    expect(sheet).not.toMatch(/slice\(0,\s*3\)/)
+    expect(sheet).not.toMatch(/试了 \$\{/)
   })
 
-  it('都没有才并发探，取先通的那条', async () => {
-    const r = await resolveOuterUrl({
-      known: null,
-      warm: null,
-      candidates: cands,
-      probe: async (u) => u === cands[1],
-    })
-    expect(r.url).toBe(cands[1])
-    expect(r.probed).toBe(true)
-  })
-
-  it('全不通退回第一条交给浏览器', async () => {
-    const r = await resolveOuterUrl({
-      known: null,
-      warm: null,
-      candidates: cands,
-      probe: async () => false,
-    })
-    expect(r.url).toBe(cands[0])
-    expect(r.probed).toBe(true)
+  it('交给浏览器时直接跳队首，不再探活挑线路', () => {
+    expect(sheet).not.toContain('resolveOuterUrl')
+    expect(sheet).not.toContain('raceReachable')
   })
 })

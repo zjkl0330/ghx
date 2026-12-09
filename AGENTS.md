@@ -479,6 +479,9 @@ user / notifications / search / profile / settings / tokens / audit
 | 组词时只挡防抖不补发 | `compositionend` 要用 tick 补发一次，否则用户选完词界面停在旧结果上 |
 | 用 `scrollbar-width: thin` 收窄桌面滚动条 | 仍然占位（Windows 常驻 15px），只是窄一点；要 `::-webkit-scrollbar` + `border: transparent` + `background-clip` 做成浮层 |
 | Electron 只在 `close` 存 `getBounds()` | 最大化窗口存的是全屏尺寸，重开成「全屏的普通窗口」，按还原反而缩小；要一并存 `maximized` |
+| 觉得"12 秒没数据就换线路"是在帮用户 | 那是在替用户做决定：他选的 A 站被悄悄换成 B 站，下到的东西不是他要的。超时只报错，不换线 |
+| 交给浏览器前先 HEAD 探活挑一条 | 未探活期间按钮处于 `probing`、`busy` 又不含这个状态，界面就是「点了没反应」；而且探活结果会覆盖用户的手选 |
+| 把 `CONNECT_MS` 压到 8 秒 | 国内到 github 的握手常落在 8–15 秒，8 秒一到就掐等于自己把能连的线路判死 |
 | 以为 Electron 会自动弹右键菜单 | 不会，默认 `context-menu` 什么都不做，得自己 `Menu.buildFromTemplate().popup()` |
 | 把两个 APK 塞进同一个 artifact | Artifacts **只能整包 zip 下载**（`upload-artifact#3`，API 的 `archive_download_url` 同样只给 zip），要「按包下」只能一个包一个 artifact |
 | 以为 Artifacts 会在运行页面展开 | 运行页只有右侧一串下载链接，不写 `GITHUB_STEP_SUMMARY` 就得展开 job 翻日志才知道出了什么 |
@@ -1132,6 +1135,42 @@ JS → 原生   window.__ghxNative.call(id, plugin, method, argsJson)
 
 另补 Ctrl+W 关窗。`restoreBounds(prev, workAreas)` 是纯函数：`MIN_W=400 / MIN_H=520`，
 可见判定用闭区间 + 跨屏 `some`，损坏数据返回 `null` 交给 Electron 默认摆放。
+
+## 下载线路：用户选了哪条就下哪条（v1.9.2 删掉了自动换线）
+
+**这条是硬规则，别再"优化"回去。**
+
+v1.8.0 加了「12 秒没数据自动换线路 + 应用内最多试三条 + 交给浏览器前先探活挑一条」，
+出发点是"别让用户干等"，结果是三处翻车：
+
+1. **替用户做了决定**：他点了 A 站，软件探活认为 A 不通，把 B 站的地址交出去了。
+   下到的东西不是他要的站点，而且事后完全无法解释。
+2. **看起来像坏了**：探活那几秒按钮处于 `probing`，而 `busy` 又不含这个状态，
+   界面就是"点了没反应"。
+3. **换线本身也要时间**：每次换都是一次新的建连 / 重定向，比老实等慢线路更慢。
+
+现在（v1.9.2 起）的规则：
+
+| 场景 | 行为 |
+|---|---|
+| 应用内下载 | **只下 `queue[0]` 这一条**，失败就报错停下（说清哪条、什么错、换一条再点） |
+| 交给浏览器 | **直接 `openDownload(queue[0].url)`**，不探活、不预热、不换 |
+| 超时 | 原生仍会超时，但只用来兜「连上了、一个字节也不回」；超时＝失败，**不换线** |
+
+`queue[0]` 的排序仍然受测速影响（用户没手选时），但一旦进了 `start()`，就没有第二次选择。
+
+**超时值**（`ChunkedFetch`）：`CONNECT_MS = 30s`、`READ_MS = 60s`、`STALL_MS = 60s`。
+12 秒那版会把国内 8–15 秒的握手当成"线路死了"，这就是"明明能下却一直换站"的物理原因。
+
+**已经删掉、别加回来的东西**：
+- `resolveOuterUrl(...)` / `raceReachable` 的探活选线（函数已删除）；
+- 面板一打开就"预热探路"的 effect；
+- `phase === 'probing'` 这个阶段（现在只剩测速用的 `probing` 状态，含义不同）；
+- 界面上"12 秒没数据会自动换线"的说明。
+
+`src/lib/__tests__/download.test.ts` 末尾有一组「不再自动换线路」，**直接读
+`DownloadSheet.tsx` 源码**（剥掉注释后）断言上面这些字样和 `slice(0, 3)` 不出现。
+`scripts/verify-dlroute.py` 则从"实际跳转的 URL"验证只交出一条线路。
 
 ## 输入法（IME）：所有「回车提交」的共同前提
 
