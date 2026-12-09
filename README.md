@@ -442,6 +442,14 @@ cd android && ./gradlew assembleDebug
 
 CI 在 `.github/workflows/build-apk.yml`：push 到 main 出 artifact，打 `v*` tag 自动发 Release 并附 APK 与 Windows 安装包。
 
+**产物在哪看**：打开某次运行（Actions → 点进去），页面顶部就是一张表，写着版本、三个包各自多大、
+该装哪个；表格下面的 **Artifacts** 区按包分开列（`-android` / `-watch` / `-windows`），
+一个 zip 里就一个文件，解压即得安装包。GitHub 只允许把 Artifacts 打包成 zip 下载，
+点不出裸文件 —— 想要点一下直接下载，去 [Releases](https://github.com/zjkl0330/ghx/releases)。
+
+只有打 `v*` tag 才会生成 Release；普通提交的包只在这页留 30 天。
+
+
 ## 版本与发布
 
 每改一次就推进一个补丁位，补丁位满 10 进次版本，每次推进都直接发 Release：

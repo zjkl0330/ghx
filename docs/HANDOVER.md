@@ -248,6 +248,16 @@ git push gh refs/tags/vX.Y.Z
 | push tag `v*` | 构建 + 发 Release（附 APK），**默认预发布** |
 | `workflow_dispatch` | 手动跑 |
 
+**产物命名与下载**（v1.9.2 起）：Artifacts 区**一个安装包一个 artifact**，名字是
+`ghx-<版本>-android` / `ghx-<版本>-watch` / `ghx-<版本>-windows`，下回来的 zip 里就一个文件。
+早先两个 apk 塞在一个 `ghx-<版本>` 里，想只要手表版也得下 24 MB 再解压 ——
+GitHub 的 Artifacts 只能整包 zip 下载，这是平台限制（`actions/upload-artifact#3`），
+拆分 artifact 是唯一能「按包下」的做法。
+
+**运行页面（run）的 Summary 会写一张表**：版本、三个包各自多大、说明了装哪个、
+以及这次是分支包还是 Release。不用展开 job 翻日志。表里体积是 `stat` 现算的，
+文件缺失会写「未产出」——空单元格看不出是没做出来还是脚本漏了。
+
 tag 触发时还会跑 `desktop` job（windows-latest）：`electron-builder --win portable` 产出 `ghx-<ver>-win-x64.exe`，校验 MZ 头与体积后挂到同一个 Release。它 `needs: build`，所以 Release 一定先存在；APK 失败时桌面 job 不会跑。
 
 tag 触发时版本取 tag 名，所以 **tag 必须与 `package.json` 一致**，否则产物版本和关于页对不上。

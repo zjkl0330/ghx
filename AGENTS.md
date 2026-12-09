@@ -480,6 +480,9 @@ user / notifications / search / profile / settings / tokens / audit
 | 用 `scrollbar-width: thin` 收窄桌面滚动条 | 仍然占位（Windows 常驻 15px），只是窄一点；要 `::-webkit-scrollbar` + `border: transparent` + `background-clip` 做成浮层 |
 | Electron 只在 `close` 存 `getBounds()` | 最大化窗口存的是全屏尺寸，重开成「全屏的普通窗口」，按还原反而缩小；要一并存 `maximized` |
 | 以为 Electron 会自动弹右键菜单 | 不会，默认 `context-menu` 什么都不做，得自己 `Menu.buildFromTemplate().popup()` |
+| 把两个 APK 塞进同一个 artifact | Artifacts **只能整包 zip 下载**（`upload-artifact#3`，API 的 `archive_download_url` 同样只给 zip），要「按包下」只能一个包一个 artifact |
+| 以为 Artifacts 会在运行页面展开 | 运行页只有右侧一串下载链接，不写 `GITHUB_STEP_SUMMARY` 就得展开 job 翻日志才知道出了什么 |
+| 摘要里的体积写死成 MB 数字 | 半年后就是错的；用 `stat -c%s` 现算，文件缺失时写「未产出」而不是留空 |
 
 ## 版本与发布
 

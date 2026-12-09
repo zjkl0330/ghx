@@ -219,15 +219,75 @@ jobs:
           done
           echo "签名指纹校验通过（full + mini）"
 
-      - name: Upload artifact
+      # ── 产物（运行页面 Artifacts 区）──
+      #
+      # GitHub 的硬限制：Artifacts 一律打包成 zip 下载，一个 artifact 里放多个文件
+      # 就没法单独取其中一个（actions/upload-artifact#3；API 的 archive_download_url
+      # 也只能拿整包）。早先两个 apk 塞进一个 `ghx-<版本>`，想只要手表版也得下 24 MB
+      # 再解压 —— 所以这里改成**一个包一个 artifact**：名字就是文件名（去掉扩展名，
+      # artifact 名里不能有 `.apk` 这种点号后面的部分看着像扩展，容易误认为是文件），
+      # 下回来的 zip 里恰好躺着一个文件，双击即可取出。
+      #
+      # 桌面版沿用同样的命名规则 `ghx-<版本>-windows`，见 desktop job。
+      - name: Upload APK (full)
         uses: actions/upload-artifact@v4
         with:
-          name: ghx-${{ steps.ver.outputs.version }}
-          path: |
-            ghx-${{ steps.ver.outputs.version }}-debug.apk
-            ghx-${{ steps.ver.outputs.version }}-mini-debug.apk
+          name: ghx-${{ steps.ver.outputs.version }}-android
+          path: ghx-${{ steps.ver.outputs.version }}-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload APK (mini)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ghx-${{ steps.ver.outputs.version }}-watch
+          path: ghx-${{ steps.ver.outputs.version }}-mini-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      # Artifacts 在运行页面只是几个下载链接，不写摘要的话「这次出了什么、多大、
+      # 该下哪个」得点进日志翻。这一步把清单写进运行摘要（GITHUB_STEP_SUMMARY），
+      # 打开 run 页面第一屏就能看见，不用展开任何 job。
+      # 大小用 du 现算，不写死 —— 写死的大小半年后就是错的。
+      - name: Summary (run page)
+        if: always()
+        run: |
+          REPO="${{ github.repository }}"
+          VER="${{ steps.ver.outputs.version }}"
+
+          # stat -c%s 不给单位，这里统一换算成一位小数；文件不存在写「未产出」，
+          # 不能留空 —— 空单元格看不出是「没做出来」还是「脚本漏了」。
+          size_of() {
+            if [ -f "$1" ]; then
+              awk -v b="$(stat -c%s "$1")" 'BEGIN{printf "%.1f MB", b/1048576}'
+            else
+              echo "未产出"
+            fi
+          }
+
+          {
+            echo "## ghx ${VER}"
+            echo ""
+            echo "| 安装包 | 体积 | 说明 |"
+            echo "|---|---|---|"
+            echo "| \`ghx-${VER}-debug.apk\` | $(size_of "ghx-${VER}-debug.apk") | 安卓完整版，手机 / 手表通用，含内置字体 |"
+            echo "| \`ghx-${VER}-mini-debug.apk\` | $(size_of "ghx-${VER}-mini-debug.apk") | 手表版，不含字体 |"
+            echo "| \`ghx-${VER}-win-x64.exe\` | 见下方 Windows job | 桌面版，免安装 |"
+            echo ""
+            echo "**怎么下载**：下面 Artifacts 区按包分开，各自是一个 zip，解压即得安装包。"
+            echo "GitHub 不支持从 Artifacts 直接下裸文件（只能整包 zip），这一层绕不过去。"
+            echo ""
+            if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+              echo "**正式下载地址**（不走 zip，点一下就下安装包）："
+              echo "<https://github.com/${REPO}/releases/tag/${GITHUB_REF_NAME}>"
+              echo ""
+              echo "> 打包要十几分钟，弹窗关掉之后回来，点上面那个链接最省事。"
+            else
+              echo "> 这次是分支提交，**不发 Release**，只有几个 30 天有效的 zip（见下方 Artifacts）。"
+              echo "> 分支包的签名和正式包一致，能覆盖安装，但不会被「检查更新」看到。"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
 
       # 发版说明直接取 tag 注解，避免每个 Release 只有一行 changelog 链接
       - name: Collect release notes
@@ -376,13 +436,33 @@ jobs:
           $ver = (Get-Item $exe.FullName).VersionInfo.ProductVersion
           Write-Host "版本信息：$ver"
 
+      # 命名规则与安卓那两个对齐：`ghx-<版本>-<平台>`，不出现在 1.9.1 那种
+      # `ghx-desktop-v1.9.1`（前缀是 desktop、版本带 v）的另一种写法。
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ghx-desktop-${{ github.ref_name }}
+          name: ghx-${{ github.ref_name }}-windows
           path: release/ghx-*-win-x64.exe
           if-no-files-found: error
           retention-days: 30
+
+      # 两个 job 的运行摘要会拼在同一页上，所以这里只写自己那一行，不重复整个表。
+      - name: Summary (run page)
+        if: always()
+        shell: pwsh
+        run: |
+          $ver = '${{ github.ref_name }}'.TrimStart('v')
+          $exe = Get-ChildItem release\ghx-*-win-x64.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          $size = if ($exe) { '{0:N1} MB' -f ($exe.Length / 1MB) } else { '未产出' }
+          @(
+            "## Windows 桌面版 ghx $ver",
+            "",
+            "| 文件 | 体积 |",
+            "|---|---|",
+            "| ``ghx-$ver-win-x64.exe`` | $size |",
+            "",
+            "免安装，双击即用。首次运行 SmartScreen 会拦一下（没有代码签名），点「更多信息 → 仍要运行」。"
+          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
       # 挂到 build job 已经建好的 Release 上；预发布/正式版沿用那边的判定，
       # 这里不再重复读 tag 注解。
