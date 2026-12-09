@@ -13,7 +13,7 @@
  */
 
 import type { RepoFilterVisibility } from './repos'
-import { restorableStack, type Route } from './routes'
+import { restorableStack, withListTab, type Route } from './routes'
 import type { RepoSort } from './sort'
 import { normalizeSort } from './sort'
 import type { KV } from './storage'
@@ -175,9 +175,13 @@ export function decodeWorkspace(raw: string | null | undefined): Workspace | nul
   }
   if (!o || typeof o !== 'object') return null
 
-  // 旧版本把「我的」也存进了栈里：读回来先裁一遍，别让升级后第一屏还是配置页
+  /*
+   * 旧版本把「我的」也存进了栈里：读回来先裁一遍，别让升级后第一屏还是配置页。
+   * `withListTab` 同理 —— 老存档里可能有 `kind: 'issues'` / `'pulls'` 这两层，
+   * 它们在新版本里没有渲染分支，直接恢复就是一开 App 白屏（见 routes.ts）。
+   */
   const routeStack = Array.isArray(o.routeStack)
-    ? restorableStack(o.routeStack.filter(isRoute)).slice(-MAX_ROUTES)
+    ? restorableStack(o.routeStack.filter(isRoute)).map(withListTab).slice(-MAX_ROUTES)
     : []
   const repos = Array.isArray(o.repos) ? o.repos.filter(isRepo).slice(0, MAX_REPOS) : []
   const pins = Array.isArray(o.pins)

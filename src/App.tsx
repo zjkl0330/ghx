@@ -91,6 +91,7 @@ import {
   routeKey,
   type DocRef,
   type Route,
+  withListTab,
   withScroll,
 } from './lib/routes'
 import { sameRepoDoc } from './lib/mdlink'
@@ -897,10 +898,12 @@ export default function App() {
   const pushTo = useCallback((next: Route) => {
     // 新的一次跳转：之前记的「回到那层弹层」作废
     sheetReturnRef.current = null
+    // issues / pulls 不是独立页面，是仓库主页的页签（见 withListTab）
+    const target = withListTab(next)
     const at = readScroll()
     setRouteStack((prev) => {
       const stack = prev.length > 0 ? [...prev.slice(0, -1), withScroll(prev[prev.length - 1], at)] : prev
-      return pushRoute(stack, next)
+      return pushRoute(stack, target)
     })
   }, [])
 
@@ -941,7 +944,9 @@ export default function App() {
 
   /** 只换栈顶：仓库页签切换、切分支用，不增加返回层级 */
   const replaceTopTo = useCallback((next: Route) => {
-    setRouteStack((prev) => replaceTop(prev, next))
+    // 同 pushTo：列表页 kind 要换成仓库页签，否则替换上来的是空白
+    const target = withListTab(next)
+    setRouteStack((prev) => replaceTop(prev, target))
   }, [])
 
   /* ---------------- 阅读位置与「就地换文档」 ---------------- */
@@ -1735,8 +1740,12 @@ export default function App() {
       if (!cached && fromDisk) wsRef.current = saveWorkspace(wsRef.current, id, fromDisk)
       // 关掉「保留现场」就每次都回首页，只保留列表与筛选（不保留栈）
       // 恢复时再裁一次配置页：旧存档里可能还躺着「我的/设置」，升级后别一开就撞上
+      // 也要过一遍 withListTab：旧存档里可能有 `kind: 'issues'` 那种空白页，
+      // 升级后一打开就是白屏（见 routes.ts 里 withListTab 的注释）
       setRouteStack(
-        saved && acctPrefRef.current.keepWorkspace ? restorableStack(saved.routeStack) : [],
+        saved && acctPrefRef.current.keepWorkspace
+          ? restorableStack(saved.routeStack).map(withListTab)
+          : [],
       )
       setQuery(saved?.query ?? '')
       setVisibility(saved?.visibility ?? 'all')

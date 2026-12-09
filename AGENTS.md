@@ -485,6 +485,8 @@ user / notifications / search / profile / settings / tokens / audit
 | 以为 Electron 会自动弹右键菜单 | 不会，默认 `context-menu` 什么都不做，得自己 `Menu.buildFromTemplate().popup()` |
 | 把两个 APK 塞进同一个 artifact | Artifacts **只能整包 zip 下载**（`upload-artifact#3`，API 的 `archive_download_url` 同样只给 zip），要「按包下」只能一个包一个 artifact |
 | 以为 Artifacts 会在运行页面展开 | 运行页只有右侧一串下载链接，不写 `GITHUB_STEP_SUMMARY` 就得展开 job 翻日志才知道出了什么 |
+| 给 `Route` 加了 kind 却忘了加渲染分支 | 生成侧（`mdlink` / `clipboard-link`）会老老实实返回它，`App.tsx` 没有分支就是**整屏空白**，还要多按一次返回。`github.com/o/r/issues` 就是这么白了两版。跑 `scripts/verify-routes.py` |
+| 给 `issues` / `pulls` 补一个独立页面 | 它们本来就该是仓库页签（`RepoPage` 按 `tab` 渲染），补独立页面会多一层返回、多一份滚动位置；该做的是进栈前 `withListTab` 归一 |
 | 摘要里的体积写死成 MB 数字 | 半年后就是错的；用 `stat -c%s` 现算，文件缺失时写「未产出」而不是留空 |
 
 ## 版本与发布
@@ -1171,6 +1173,44 @@ v1.8.0 加了「12 秒没数据自动换线路 + 应用内最多试三条 + 交�
 `src/lib/__tests__/download.test.ts` 末尾有一组「不再自动换线路」，**直接读
 `DownloadSheet.tsx` 源码**（剥掉注释后）断言上面这些字样和 `slice(0, 3)` 不出现。
 `scripts/verify-dlroute.py` 则从"实际跳转的 URL"验证只交出一条线路。
+
+## 路由：每个 `Route.kind` 都必须落得到真页面（v1.9.3 补回 issues/pulls）
+
+`Route` 是判别联合（`src/lib/routes.ts`），生成侧有两处：README 链接解析
+（`mdlink.ts` 的 `routeForGithubPath`）和剪贴板 GitHub 地址解析（`clipboard-link.ts`）。
+渲染侧只有一处：`App.tsx` 里那一串 `{route?.kind === 'x' && <Page/>}`。
+
+**两边的总集合必须严格相等。** 生成侧多出来一个 kind，点下去就是整屏空白，
+而且返回键要多按一次（那一层是空栈层，退掉它什么都没变，看着像"返回失灵"）。
+
+已经踩过的坑：`github.com/o/r/issues` 与 `/pulls`。这两个不是独立页面 ——
+`IssuesPage` / `PullsPage` 是 `RepoPage` 的页签内容，靠 `tab` 渲染。解析器却
+老老实实返回了 `{ kind: 'issues' }` / `{ kind: 'pulls' }`，`App.tsx` 没有这两个分支，
+于是"在自述里点 Issues 链接 → 白屏"。
+
+修法不是给 App 加两个分支（那会多一层返回、多一份滚动位置），而是在进栈前归一：
+
+```ts
+// routes.ts
+export function withListTab(r: Route): Route
+// issues → { kind: 'repo', tab: 'issues' }；pulls → { kind: 'repo', tab: 'pulls' }
+```
+
+**三处必过**，少一处就漏一个白屏入口：
+
+| 位置 | 为什么 |
+|---|---|
+| `pushTo` | 普通跳转 |
+| `replaceTopTo` | 就地换页签 |
+| `restorableStack(...).map(withListTab)` | 老存档里可能躺着 `kind: 'issues'`，恢复就是一开白屏（`account-pref.ts` 解码时也过一遍） |
+
+`scripts/verify-routes.py` 把这三件事都钉住了：抽 `Route` 联合 → 抽 `App.tsx` 分支 →
+抽两个解析器真正返回的 kind，再检查 `withListTab` 存在且被三处调用。
+`routes.test.ts` 末尾的「防回流」组直接读 `App.tsx` 源码断言。
+
+**新增一个 kind 时的清单**：`routes.ts` 加进联合 → `App.tsx` 加渲染分支（或加进
+`withListTab`）→ `routeKey` / `routeLabel` 补 case（TS 的穷尽检查会提示）→
+`account-pref.ts` 的 `ROUTE_KINDS` 白名单 → 跑 `verify-routes.py`。
 
 ## 输入法（IME）：所有「回车提交」的共同前提
 

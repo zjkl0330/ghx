@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve as resolvePath } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   canReadInPlace,
@@ -10,6 +12,7 @@ import {
   routeKey,
   routeLabel,
   wantsDocView,
+  withListTab,
   withRepoTab,
   type Route,
 } from '../routes'
@@ -234,5 +237,62 @@ describe('codeRouteOf：文档页的「看源码」', () => {
   it('空 ref 不写成 undefined 之外的空串', () => {
     expect(codeRouteOf({ ...d, ref: '' })).toMatchObject({ path: 'docs/x.md' })
     expect(codeRouteOf({ ...d, ref: '' })).not.toHaveProperty('raw')
+  })
+})
+
+describe('列表页归一：issues / pulls 是页签，不是独立页面', () => {
+  it('issues 换成仓库主页 + issues 页签', () => {
+    expect(withListTab({ kind: 'issues', owner: 'a', repo: 'b' })).toEqual({
+      kind: 'repo',
+      owner: 'a',
+      repo: 'b',
+      tab: 'issues',
+    })
+  })
+
+  it('pulls 换成仓库主页 + PR 页签', () => {
+    expect(withListTab({ kind: 'pulls', owner: 'a', repo: 'b' })).toEqual({
+      kind: 'repo',
+      owner: 'a',
+      repo: 'b',
+      tab: 'pulls',
+    })
+  })
+
+  it('其他路由原样返回（同一个对象，不做无谓拷贝）', () => {
+    const r: Route = { kind: 'code', owner: 'a', repo: 'b', path: 'x.md' }
+    expect(withListTab(r)).toBe(r)
+    const p: Route = { kind: 'profile' }
+    expect(withListTab(p)).toBe(p)
+  })
+
+  it('归一后不会和「刚点的仓库主页」叠成两层', () => {
+    // 从 github.com/a/b/issues 进来：先是仓库页，再点 Issues 页签
+    const stack = pushRoute(pushRoute([], { kind: 'repo', owner: 'a', repo: 'b', tab: 'issues' }), withListTab({ kind: 'issues', owner: 'a', repo: 'b' }))
+    expect(stack).toHaveLength(1)
+  })
+
+  it('归一后渲染分支真的存在（App 里 repo 分支按 tab 渲染列表）', () => {
+    // 这条守住「白屏」：issues/pulls 在 App.tsx 没有 route?.kind === 分支，
+    // 一旦有人把 withListTab 从 pushTo 里摘掉，这里就会挂
+    expect(withListTab({ kind: 'issues', owner: 'a', repo: 'b' }).kind).toBe('repo')
+  })
+})
+
+describe('防回流：进栈路径必须归一列表 kind', () => {
+  const app = readFileSync(resolvePath(__dirname, '../../App.tsx'), 'utf8')
+
+  it('pushTo / replaceTopTo 都过了 withListTab', () => {
+    for (const fn of ['pushTo', 'replaceTopTo']) {
+      const m = new RegExp(`const ${fn} = useCallback\\(\\(next: Route\\) => \\{([\\s\\S]*?)\\n  \\}, \\[\\]\\)`).exec(app)
+      expect(m, `${fn} 的定义没找到（改名了要同步改这条测试）`).not.toBe(null)
+      expect(m![1]).toContain('withListTab(')
+    }
+  })
+
+  it('恢复现场也归一了（老存档里可能躺着 issues）', () => {
+    const at = app.indexOf('restorableStack(saved.routeStack)')
+    expect(at).toBeGreaterThan(-1)
+    expect(app.slice(at, at + 60)).toContain('.map(withListTab)')
   })
 })

@@ -249,6 +249,26 @@ export function withRepoTab(r: Route, tab: RepoTab): Route {
   return r.kind === 'repo' ? { ...r, tab } : r
 }
 
+/**
+ * 去掉「列表页 kind」，换成对应的仓库页签。
+ *
+ * `issues` 与 `pulls` 这两条不是独立页面：它们就是仓库主页的页签，
+ * 由 `RepoPage` 按 `tab` 渲染 `IssuesPage` / `PullsPage`。
+ *
+ * 但解析器（README 链接、剪贴板里的 GitHub 地址）给出的确实是这两种 kind ——
+ * `github.com/o/r/issues` 天生就该是「这个仓库的 issue 列表」，硬造一个
+ * 独立页面会多一层返回、多一份滚动位置。所以在这里归一：
+ * 进栈前一律换成 `{ kind: 'repo', tab }`。
+ *
+ * 早先普通用 `pushRoute` 直接压 `kind: 'issues'`，而 App 的渲染侧只认
+ * `route?.kind === 'repo'`，结果是**整屏空白** + 返回要多按一次（空栈层）。
+ */
+export function withListTab(r: Route): Route {
+  if (r.kind === 'issues') return { kind: 'repo', owner: r.owner, repo: r.repo, tab: 'issues' }
+  if (r.kind === 'pulls') return { kind: 'repo', owner: r.owner, repo: r.repo, tab: 'pulls' }
+  return r
+}
+
 /* ---------------- 就地换读与回退位置 ---------------- */
 
 /** README 阅读器里当前读的是哪一份 */

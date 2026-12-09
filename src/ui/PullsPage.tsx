@@ -38,7 +38,7 @@ import { DiffView } from './DiffView'
 import { Icon } from './icons'
 import { useKeptState } from './useKept'
 import { EMPTY_FILTER, activeCount, filterSummary, matchesFilter, type IssueFilter } from '../lib/issue-filter'
-import { listMilestones, type Milestone } from '../lib/milestones'
+import { listMilestones, milestoneExists, type Milestone } from '../lib/milestones'
 import { IssueFilterSheet } from './IssueFilterSheet'
 import { ReviewerSheet } from './ReviewerSheet'
 import {
@@ -125,6 +125,15 @@ export function PullsPage(p: {
       .catch(() => setMilestones([]))
       .finally(() => setMsLoading(false))
   }, [p.client, p.owner, p.repo, msLoading, milestones.length])
+
+  // 同 IssuesPage：留存的里程碑号可能已经被删掉，对不上就摘掉这一条，
+  // 否则列表一直筛出空的，用户还以为是「这个仓库没有 PR」
+  useEffect(() => {
+    if (msLoading || milestones.length === 0) return
+    if (!adv.milestone || adv.milestone === 'none' || adv.milestone === '*') return
+    if (milestoneExists(milestones, adv.milestone)) return
+    setAdv((cur) => ({ ...cur, milestone: '' }))
+  }, [milestones, msLoading, adv.milestone, setAdv])
 
   return (
     <>

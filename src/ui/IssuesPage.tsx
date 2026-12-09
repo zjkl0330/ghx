@@ -10,7 +10,7 @@ import {
   matchesFilter,
   type IssueFilter,
 } from '../lib/issue-filter'
-import { listMilestones, type Milestone } from '../lib/milestones'
+import { listMilestones, milestoneExists, type Milestone } from '../lib/milestones'
 import { relTime } from '../lib/format'
 import { useLoad } from './useLoad'
 import { useMore } from './useMore'
@@ -111,6 +111,21 @@ export function IssuesPage(p: {
       .catch(() => setMilestones([]))
       .finally(() => setMsLoading(false))
   }, [p.client, p.owner, p.repo, msLoading, milestones.length])
+
+  /*
+   * 里程碑筛选会按仓库留存（见上面 kept），但里程碑本身是会被删 / 关的。
+   * 留存的号一旦在列表里找不到，列表就会一直筛出空的 —— 用户看着「筛选 1」
+   * 却一条 issue 都没有，只有点进面板才发现那个里程碑早没了。
+   * 拿到列表后对一次账，对不上就悄悄把这一个条件去掉。
+   *
+   * 只处理具体编号；`none` / `*`（无 / 有里程碑）本来就不依赖列表。
+   */
+  useEffect(() => {
+    if (msLoading || milestones.length === 0) return
+    if (!adv.milestone || adv.milestone === 'none' || adv.milestone === '*') return
+    if (milestoneExists(milestones, adv.milestone)) return
+    setAdv((cur) => ({ ...cur, milestone: '' }))
+  }, [milestones, msLoading, adv.milestone, setAdv])
 
   return (
     <>
