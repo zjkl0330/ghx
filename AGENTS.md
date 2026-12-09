@@ -487,6 +487,8 @@ user / notifications / search / profile / settings / tokens / audit
 | 以为 Artifacts 会在运行页面展开 | 运行页只有右侧一串下载链接，不写 `GITHUB_STEP_SUMMARY` 就得展开 job 翻日志才知道出了什么 |
 | 给 `Route` 加了 kind 却忘了加渲染分支 | 生成侧（`mdlink` / `clipboard-link`）会老老实实返回它，`App.tsx` 没有分支就是**整屏空白**，还要多按一次返回。`github.com/o/r/issues` 就是这么白了两版。跑 `scripts/verify-routes.py` |
 | 给 `issues` / `pulls` 补一个独立页面 | 它们本来就该是仓库页签（`RepoPage` 按 `tab` 渲染），补独立页面会多一层返回、多一份滚动位置；该做的是进栈前 `withListTab` 归一 |
+| 用「在 GitHub App 中打开」替掉「在浏览器打开」 | 前者走 `github.com`，这批用户恰恰打不开它。没装 App 就等于没有外链出口。要留一条走 `repoPageUrl(mirror, …)` 的 |
+| 觉得 `.git` 克隆地址在手机上没用 | 用法是「这儿找到、粘到电脑上 clone」。丢掉它只省一行代码，用户要多手改一次 |
 | 摘要里的体积写死成 MB 数字 | 半年后就是错的；用 `stat -c%s` 现算，文件缺失时写「未产出」而不是留空 |
 
 ## 版本与发布
@@ -1361,3 +1363,27 @@ WebView 前端（1 MB）+ Capacitor 与 AndroidX 的 dex（约 3.4 MB）。
 3. **玻璃不需要为 iOS 另调参数**。实测 Chromium 145 与 WebKit 26 在底栏上的区域均值差 ≤6.6，环的像素差 ≤2；唯一可见差异是 WebKit 文字抗锯齿更粗（单像素能差 70），所以判定用区域均值，别用单像素。
 
 复跑对比：`pnpm build` → `npx vite preview --port 4199` → `xvfb-run -a python3 scripts/probe-webkit.py`。
+
+## 详情面板的操作清单：三处必须对齐（v1.9.4 补回两条）
+
+`DETAIL_ACTIONS`（白名单 + 默认顺序，`lib/action-order.ts`）、`ACTION_META`
+（排序面板的名字与图标，`ui/RepoDetailSheet.tsx`）、`acts.xxx = action(...)`
+（实现）是**三份独立清单**，任何一处漏了都不会报错：
+
+| 漏在哪 | 界面上看到什么 |
+|---|---|
+| `acts.xxx` | 正常态直接不出现；排序态显示「当前仓库不可用」——像权限问题，其实是没实现 |
+| `ACTION_META` | 排序态崩在 `meta.label` 上（白屏） |
+| `DETAIL_ACTIONS` | 实现了也没人渲染，等于不存在 |
+
+`__tests__/action-order.test.ts` 末尾三组断言把「id ↔ 实现 ↔ 名字」与「注释里的项数」都钉住了。
+
+**补回来的两条，都是"曾经有、被换掉、换得不好"**：
+
+| 动作 | 消亡史 | 为什么要有 |
+|---|---|---|
+| `browser` 在浏览器打开 | v1.0.x 有 → v1.3.9 加「在 GitHub App 中打开」时被替掉 | 替代品走 `github.com`，而**这批用户打不开 github.com**。没装 GitHub App 的人于是没有任何「用浏览器看一眼」的路。现在它走 `repoPageUrl(mirror, …)`，站点的翻页能力由 mirrors 自己挑 |
+| `clone` 复制克隆地址 | v0.5.3 有 → v0.6.4 换成「复制仓库地址」 | 当时的理由是「App 里没终端，`.git` 地址没地方用」。真实用法是「手机上找到仓库，粘到电脑 / Termux 里 clone」。网页地址自己会补 `.git`，反过来要多一步手改 —— 两个都留 |
+
+`scripts/verify-detailacts.py` 在真实浏览器里走一遍：15 个动作都在、点「在浏览器打开」
+确实发起跳转、点「复制克隆地址」剪贴板拿到 `.git` 结尾的地址。

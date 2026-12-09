@@ -8,6 +8,7 @@ import { dateOnly, forkNeedsSync, forkOrigin, forkStatusText, licenseLabel } fro
 import { langColor } from '../lib/lang-color'
 import { languageShares, type LangShare } from '../lib/lang-share'
 import { openExternal } from '../lib/update'
+import { repoPageUrl } from '../lib/mirrors'
 import { hasGithubApp, openInGithubApp, repoWebUrl } from '../lib/github-app'
 import { copyText } from '../lib/clipboard'
 import { linkifyUrls } from '../lib/mdlink'
@@ -91,6 +92,8 @@ const ACTION_META: Record<DetailActionId, { label: string; icon: IconName }> = {
   releases: { label: '发行版', icon: 'package' },
   forks: { label: '复刻', icon: 'fork' },
   'repo-url': { label: '复制仓库地址', icon: 'copy' },
+  browser: { label: '在浏览器打开', icon: 'external' },
+  clone: { label: '复制克隆地址', icon: 'copy' },
   'github-app': { label: '在 GitHub App 中打开', icon: 'external' },
   zip: { label: '下载源码 ZIP', icon: 'download' },
   delete: { label: '删除仓库', icon: 'trash' },
@@ -420,6 +423,49 @@ export function RepoDetailSheet(p: Props) {
         </div>
       )}
     </>
+  )
+
+  /**
+   * 在浏览器里打开仓库主页 —— **走当前加速站**，不是 github.com。
+   *
+   * 这个 App 的用户打不开 github.com，所以「在 GitHub App 中打开」那条（官方域名）
+   * 在没装 GitHub App、系统浏览器又翻不出去时是点不动的。这里补一条走镜像的：
+   * 和「复制仓库地址」「复制本页链接」用的是同一个 `repoPageUrl`，站点的翻页能力
+   * 由它自己挑（下 zīp 型镜像不翻页，会退回能翻页的那条）。
+   *
+   * v1.0.x 有过同名按钮，v1.3.9 换「GitHub App」时被替掉了 —— 那之后详情页
+   * 就只剩官方域名一条出口，等于把没装 App 的人挡在门外。
+   */
+  acts.browser = action(
+    'browser',
+    'external',
+    '在浏览器打开',
+    `经 ${p.mirror.replace(/^https?:\/\//, '') || 'github.com'} 打开仓库主页`,
+    async () => {
+      const url = repoPageUrl(p.mirror, p.repo.full_name)
+      if (!url) throw new Error(`仓库名不合法，拼不出地址：${p.repo.full_name}`)
+      await openExternal(url)
+    },
+  )
+
+  /**
+   * 复制 `git clone` 用的地址。
+   *
+   * 手机上没有终端，这个按钮看着没用 —— 实际场景是「手机上找到仓库，粘到电脑 /
+   * Termux 里 clone」。v0.6.4 把它换成了网页地址，理由是「拿到 .git 地址没地方用」；
+   * 但网页地址自己会补 `.git`，反过来从网页地址切出 clone 地址要多一步手改。
+   * 两个都留，各管一半。
+   */
+  acts.clone = action(
+    'clone',
+    'copy',
+    '复制克隆地址',
+    `https://github.com/${p.repo.full_name}.git`,
+    async () => {
+      const url = `https://github.com/${p.repo.full_name}.git`
+      if (!(await copyText(url))) throw new Error('复制失败，长按上面那行地址手动选')
+      p.onToast('克隆地址已复制')
+    },
   )
 
   /**
@@ -773,7 +819,7 @@ export function RepoDetailSheet(p: Props) {
         )}
 
         {arranging ? (
-          /* 排序态：列出全部 13 项，包括当前仓库看不到的权限项 —— 用户是在排「自己的习惯」，
+          /* 排序态：列出全部 15 项，包括当前仓库看不到的权限项 —— 用户是在排「自己的习惯」，
              不该因为此刻点开的是别人的仓库就少排几项 */
           <div className="acts reorder">
             {order.map((id, i) => {
