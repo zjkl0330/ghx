@@ -10122,8 +10122,12 @@ html[data-form^='watch'] .about-ava {
 .reader-tools {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 2px;
-  min-height: 32px;
+  /* 工具行只是「目录 / 刷新」两枚图标：给 32px 会跟正文之间空出一块，
+     下面紧接的是分段控件，两块留白叠在一起看着像页面断了一截 */
+  min-height: 26px;
+  margin-top: -2px;
   color: var(--text-dim);
   font-size: 11px;
 }
