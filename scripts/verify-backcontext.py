@@ -83,6 +83,10 @@ def boot(b):
     hits = []
     pg.on('request', lambda r: hits.append(r.url) if '/search/repositories' in r.url else None)
     pg.route('**/api.github.com/**', handle)
+    # 商店目录走 raw.githubusercontent.com，不在 api.github.com 下；只拦 api 的话
+    # store 为 null，热门页顶栏那个「APK 商店」按钮就压根不渲染（1.9.0 起入口收进了顶栏，
+    # 不再像早先那样是榜单里的一块），第 2 段会在点按钮时直接超时
+    pg.route(va.FEED_URL, handle)
     pg.route(re.compile(r'.*\.(png|jpg|jpeg|svg|webp)(\?.*)?$'), lambda r: r.abort())
     pg.goto(BASE)
     pg.wait_for_timeout(600)
@@ -166,6 +170,7 @@ def main():
         check('商店里进仓库页，退回来还在商店', store['sheet'] == 1 and store['cards'] > 0, store)
         pg.keyboard.press('Escape')
         pg.wait_for_timeout(800)
+        # 商店是热门页上的浮层，退掉它就该直接回热门 —— 底下不该再垫一层仓库整页
         check('再退一层回到热门', state(pg)['tab'] == '热门', state(pg)['tab'])
 
         # ── 3. 对照组一：切页签是重新开始 ──

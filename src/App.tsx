@@ -896,7 +896,19 @@ export default function App() {
       const rest = backStateRef.current.routeDepth - 1
       // 从详情弹层飘上来的页面：弹层背后得有仓库整页，否则退回来是一张
       // 浮在仓库列表上的详情面板 —— 关掉它才发现自己早就离开仓库了
-      if (leaving && fromDetail(leaving) && rest === 0 && 'owner' in leaving && 'repo' in leaving) {
+      //
+      // 商店是例外：它是热门页上的浮层（`apkstore`），底下本来就该是页签，不是仓库整页。
+      // 早先不区分来源，从这里退回来会先看到商店、关掉商店却掉在仓库整页上，
+      // 还要再按一次返回才回热门 —— 一次返回被拆成了两次。
+      // 复刻 / 发行版那些面板不同：它们是从仓库页推开的，底下必须有那页仓库托着。
+      if (
+        leaving &&
+        fromDetail(leaving) &&
+        rest === 0 &&
+        back.sheet !== 'apkstore' &&
+        'owner' in leaving &&
+        'repo' in leaving
+      ) {
         setRouteStack((prev) => [
           ...prev,
           { kind: 'repo', owner: leaving.owner, repo: leaving.repo, tab: 'code' },
