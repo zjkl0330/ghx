@@ -3778,6 +3778,7 @@ export default function App() {
           }}
           onOpenDashboard={openDashboard}
           onOpenGists={() => pushTo({ kind: 'gists' })}
+          onOpenAbout={() => pushTo({ kind: 'about' })}
           onCheckUpdate={() => void runCheck(true)}
           onLock={lockVault}
         />
@@ -3898,7 +3899,6 @@ export default function App() {
             setSheet('reveal')
           }}
           onOpenBackup={() => setSheet('backup')}
-          onOpenAbout={() => pushTo({ kind: 'about' })}
           mirrorAuto={mirrorAuto}
           mirrorSpeed={currentSpeed}
           mirrorCheckedAt={probe.at}

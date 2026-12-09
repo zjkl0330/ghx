@@ -28,6 +28,8 @@ interface Props {
   /** 数据看板在底栏，是个主界面页签 */
   onOpenDashboard: () => void
   onOpenGists: () => void
+  /** 关于：作者、功能、免责声明、官网。跟着版本走，所以不留在设置里 */
+  onOpenAbout: () => void
   onCheckUpdate: () => void
   onLock: () => void
 }
@@ -190,6 +192,20 @@ export function ProfilePage(p: Props) {
             <span>当前版本</span>
             <b className="mono">v{p.version}</b>
           </div>
+          {/*
+            关于放在「当前版本」下面，不放设置里：这一页回答的是「我在用的东西是什么」，
+            和版本号是同一个问题。设置页那边只管「改了会怎样」，别再分叉出一条岔路。
+          */}
+          <button className="linkrow" style={{ marginTop: 8 }} onClick={p.onOpenAbout}>
+            <span className="act-ic">
+              <Icon name="globe" size={15} />
+            </span>
+            <span className="linkrow-main">
+              <b>关于 ghx</b>
+              <i>作者 · 功能介绍 · 免责声明 · 官方网站</i>
+            </span>
+            <Icon name="chevron" size={13} className="linkrow-arrow" />
+          </button>
           <button
             className={`btn block ${p.hasUpdate ? 'primary' : 'ghost'}`}
             style={{ marginTop: 8 }}

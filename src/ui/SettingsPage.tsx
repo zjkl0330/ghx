@@ -119,8 +119,6 @@ interface Props {
   onClearReveal: () => void
   /** 备份与恢复（导出设置+账号，可含密钥；支持存到云盘） */
   onOpenBackup: () => void
-  /** 关于：作者、功能、免责声明、官网 */
-  onOpenAbout: () => void
   onSaveBaseUrl: (url: string) => void
   mirrorAuto: boolean
   mirrorSpeed: number | null
@@ -1043,20 +1041,10 @@ export function SettingsPage(p: Props) {
             </button>
           </div>
 
-          <div className="section-title">关于</div>
-          <div className="panel">
-            {/*
-              单独一页，不塞进「版本与更新」：关于页里还有作者、免责声明与官网，
-              那三样和「有没有新版本」不是一回事，混在一起会把更新按钮挤下去。
-            */}
-            <button className="linkrow" onClick={p.onOpenAbout}>
-              <span className="linkrow-main">
-                <b>关于 ghx</b>
-                <i>v{p.version} · 作者 · 功能介绍 · 免责声明 · 官方网站</i>
-              </span>
-              <Icon name="chevron" size={13} className="linkrow-arrow" />
-            </button>
-          </div>
+          {/*
+            「关于 ghx」不在这里 —— 它跟着版本号，已经挪到「我的 → 版本」那一组。
+            设置页只留「改了会怎样」的开关，别再分叉出第二条去同一个地方的路。
+          */}
 
           <div style={{ marginTop: 20 }}>
             <button className="btn ghost block" onClick={p.onLock}>
