@@ -191,14 +191,22 @@ export function DownloadSheet(p: Props) {
   }, [phase, native, p.target.size])
 
   /**
-   * 哪些目标只能应用内下载：
-   * - CI 产物必须带令牌，交给浏览器是 401；
-   * - 原生壳里的 APK：交给浏览器就变成「点一下跳进发版页」——
-   *   镜像站没有浏览器会话，安装包根本下不下来。这是用户最常撞的那种。
+   * 哪些目标**只能**应用内下载：只有一个 —— 原生壳里的 APK。
+   *
+   * 交给浏览器就变成「点一下跳进发版页」：镜像站没有浏览器会话，安装包根本下不下来，
+   * 这是用户最常撞的那种。所以这一颗按钮保持禁用。
+   *
+   * CI 产物以前也在这里，结果就是用户说的「交给浏览器切换不了」：一颗灰按钮，
+   * 点不动也不说明为什么。现在放开了 —— 它的地址确实要令牌，浏览器里打开会 401，
+   * 但那是浏览器自己会报出来的错，且用户完全没有风险（不会下到错的东西）。
+   * 面板上把这句话写在按钮下面（见下方的 hint），比禁用它更清楚。
    */
-  const mustInner = p.target.kind === 'artifact' || (p.target.installable && native)
+  const mustInner = p.target.installable && native
   const canInner = native && (p.target.installable || mustInner)
-  /** 网页端根本没有原生通道，产物又只能走原生 —— 这里必须明说，不能装作能下 */
+  /**
+   * 网页端根本没有原生通道，APK 又只能走原生 —— 这里必须明说，不能装作能下。
+   * （产物已经放开：网页端它本来就走 outer，不需要拦。）
+   */
   const blocked = mustInner && !native
   const effectiveMode: DownloadMode = canInner ? (mustInner ? 'inner' : p.mode) : 'outer'
   const busy = phase === 'downloading' || phase === 'installing'
@@ -438,7 +446,15 @@ export function DownloadSheet(p: Props) {
         }
       }
 
-      // 只有安装包才需要调安装器；产物是 zip，交给系统查看器即可
+      /*
+       * 只有安装包才需要调安装器；产物是 zip，下完就停在这里。
+       *
+       * 但「停在这里」不等于「没有出口」：以前这一支只弹一句「已保存」，
+       * 面板上除了「关闭」什么都没有 —— 用户看着「下载完成」，却不知道包在哪、
+       * 怎么打开。而它就在自己私有目录里，一步就能投到公共「下载」并交给系统查看器。
+       * 所以这里不再自动弹任何东西（下个 CI 产物不该突然弹出选择器），
+       * 只是让底部的「用别的应用打开」按钮出现在 done 状态（见下面的按钮分支）。
+       */
       if (!p.target.installable) {
         setPhase('done')
         p.onToast(dir !== 'inner' ? '已下载并另存' : '已保存到 App 的下载目录')
@@ -495,14 +511,19 @@ export function DownloadSheet(p: Props) {
     p.onToast('已清除断点，下次从头下载')
   }
 
-  /** 用别的软件打开：投到公共「下载/ghx」再弹选择器 */
+  /**
+   * 用别的软件打开：投到公共「下载/ghx」再弹选择器。
+   *
+   * 安装包和 CI 产物共用这一条出口 —— 两者都在同一个私有目录里，
+   * 都需要先有一份在公共下载集合中，别的应用才认。
+   */
   async function shareToOther() {
     if (!savedPath) return
     setErr(null)
     try {
       const r = await shareApk(savedPath)
       if (r.needPermission) setErr('系统需要你允许「安装未知应用」。已跳到设置页，允许后回来再点一次。')
-      else p.onToast('已投到「下载/ghx」，选一个应用打开')
+      else p.onToast(r.exported ? '已投到「下载/ghx」，选一个应用打开' : '已打开')
     } catch (e) {
       setErr((e as Error).message)
     }
@@ -579,12 +600,12 @@ export function DownloadSheet(p: Props) {
           </button>
         </div>
         <div className="hint" style={{ marginTop: 6 }}>
-          {blocked
-            ? 'CI 产物要在 App 里下载：浏览器没有令牌，也拿不到跳转后的地址。'
+          {p.target.kind === 'artifact'
+            ? effectiveMode === 'outer'
+              ? '产物地址要带令牌，浏览器里打开多半会 401。真要试就点下面那颗按钮 —— App 不会拦你。'
+              : '产物的地址要带令牌才能取，应用内下载是这条路上最稳的方式。浏览器里打开通常会 401。'
             : mustInner
-              ? p.target.kind === 'artifact'
-                ? '这条只能由 App 下载：浏览器没有令牌，取不到产物'
-                : '安装包固定由 App 下载：浏览器打开加速站只会看到仓库页，包拿不到。下完直接调安装器。'
+              ? '安装包固定由 App 下载：浏览器打开加速站只会看到仓库页，包拿不到。下完直接调安装器。'
               : modeHint(effectiveMode, native, p.target.installable)}
         </div>
 
@@ -693,6 +714,14 @@ export function DownloadSheet(p: Props) {
           </div>
         )}
 
+        {phase === 'done' && savedPath && !savedWhere && (
+          <div className="dl-note">
+            <span className="ellipsis">
+              已存到 App 的下载目录 · 点下面的按钮可以交给别的应用打开
+            </span>
+          </div>
+        )}
+
         {err && <div className="errline">{err}</div>}
 
         <div className="hint" style={{ marginTop: 10, textAlign: 'center' }}>
@@ -734,6 +763,13 @@ export function DownloadSheet(p: Props) {
                 安装
               </button>
             </>
+          ) : phase === 'done' && savedPath ? (
+            /* 产物（zip）下完之后必须有一个「然后呢」：它不是安装包，没有安装器可调，
+               唯一合理出口是交给系统查看器 / 解压软件。 */
+            <button className="btn primary" onClick={() => void shareToOther()}>
+              <Icon name="share" size={14} />
+              打开 / 用其他应用
+            </button>
           ) : (
             <button
               className="btn primary"

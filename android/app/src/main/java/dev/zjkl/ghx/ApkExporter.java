@@ -34,9 +34,19 @@ final class ApkExporter {
 
     /** 把 fileName 从 dir 投到公共下载目录；同名旧条目先删掉，避免堆一堆 (1)(2) */
     static String export(Context ctx, File dir, String fileName) throws IOException {
+        return export(ctx, dir, fileName, "application/vnd.android.package-archive");
+    }
+
+    /**
+     * 同上，但 MIME 由调用方给。
+     *
+     * CI 产物是 zip，写成 APK 的 MIME 会把系统带进安装器，报「无法解析软件包」——
+     * 文件本身没问题，错在类型。列表那一行里点开才看得见这个区别。
+     */
+    static String export(Context ctx, File dir, String fileName, String mime) throws IOException {
         if (ctx == null || dir == null || fileName == null) throw new IOException("参数缺失");
         File src = new File(dir, fileName);
-        if (!src.isFile() || src.length() <= 0) throw new IOException("安装包不存在");
+        if (!src.isFile() || src.length() <= 0) throw new IOException("文件不存在");
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             throw new IOException("当前系统版本不支持免权限写入下载目录");
         }
@@ -46,7 +56,8 @@ final class ApkExporter {
 
         ContentValues cv = new ContentValues();
         cv.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
-        cv.put(MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive");
+        cv.put(MediaStore.Downloads.MIME_TYPE, mime == null || mime.isEmpty()
+                ? "application/vnd.android.package-archive" : mime);
         cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + SUBDIR);
         cv.put(MediaStore.Downloads.IS_PENDING, 1);
 
@@ -109,14 +120,31 @@ final class ApkExporter {
         }
     }
 
-    /** 让第三方应用打开这个 APK：给一个 content:// 加 ACTION_VIEW */
+    /** 让第三方应用打开这个文件：给一个 content:// 加 ACTION_VIEW */
     static Intent viewIntent(Context ctx, String fileName) {
+        return viewIntent(ctx, fileName, "application/vnd.android.package-archive");
+    }
+
+    /** 同上，MIME 由调用方给 —— zip 用 application/zip，系统会去找解压 / 查看类应用 */
+    static Intent viewIntent(Context ctx, String fileName, String mime) {
         Uri uri = publicUri(ctx, fileName);
         if (uri == null) return null;
         Intent i = new Intent(Intent.ACTION_VIEW);
-        i.setDataAndType(uri, "application/vnd.android.package-archive");
+        i.setDataAndType(uri, mime == null || mime.isEmpty()
+                ? "application/vnd.android.package-archive" : mime);
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         return i;
+    }
+
+    /** 按扩展名猜 MIME：只用于「交给别的应用打开」，写错只影响候选列表 */
+    static String mimeOf(String fileName) {
+        String n = fileName == null ? "" : fileName.toLowerCase(java.util.Locale.US);
+        if (n.endsWith(".apk")) return "application/vnd.android.package-archive";
+        if (n.endsWith(".zip")) return "application/zip";
+        if (n.endsWith(".tar.gz") || n.endsWith(".tgz")) return "application/gzip";
+        if (n.endsWith(".json")) return "application/json";
+        if (n.endsWith(".txt") || n.endsWith(".md")) return "text/plain";
+        return "application/octet-stream";
     }
 
     static Uri publicUri(Context ctx, String fileName) {

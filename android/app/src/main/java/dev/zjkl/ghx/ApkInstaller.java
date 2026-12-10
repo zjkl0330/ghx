@@ -108,10 +108,18 @@ final class ApkInstaller {
         }
         File f = new File(path);
         if (!f.isFile() || f.length() <= 0) {
-            r.error = "安装包不存在或为空";
+            r.error = "文件不存在或为空";
             return r;
         }
-        if (!canInstall(act)) {
+        /*
+         * 「安装未知应用」这个开关只跟 APK 有关。
+         *
+         * 这条 share 现在也被 CI 产物（zip）用着 —— 对 zip 去要安装权限，
+         * 用户会看到一句完全不相干的「允许安装未知应用」，然后把下载失败的原因
+         * 归到 App 身上。非 APK 直接按普通文件分享。
+         */
+        boolean apk = f.getName().toLowerCase(Locale.US).endsWith(".apk");
+        if (apk && !canInstall(act)) {
             // 交给别的软件也要用户点「打开」，但系统限制一样存在：先把他送到开关
             act.startActivity(new Intent(
                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -120,8 +128,9 @@ final class ApkInstaller {
             return r;
         }
         try {
-            String uri = ApkExporter.export(act, f.getParentFile(), f.getName());
-            Intent i = ApkExporter.viewIntent(act, f.getName());
+            String mime = ApkExporter.mimeOf(f.getName());
+            String uri = ApkExporter.export(act, f.getParentFile(), f.getName(), mime);
+            Intent i = ApkExporter.viewIntent(act, f.getName(), mime);
             if (i == null) throw new IllegalStateException("导出后找不到条目");
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             Intent chooser = Intent.createChooser(i, "用哪个应用打开 " + f.getName());
