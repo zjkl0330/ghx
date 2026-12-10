@@ -961,6 +961,21 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - **`package.json` 加 `typecheck: tsc -b`**：根 `tsconfig.json` 是空 `files` + 只用 `references`，`npx tsc --noEmit` 在根上什么都不检查、永远 0 错。这个假绿放过了一个 `openHomepage is not defined`，用户点「打开主页」整页白屏。
   - 验收：单测 2177 → 2225（`routes` 41 条含防回流断言、`action-order` 14 条含「三处清单一一对上」与「外链必须走加速站」）；新脚本 `verify-routes.py`（三集合互校）与 `verify-detailacts.py`（真浏览器点 15 个动作、剪贴板拿 `.git`），`verify-userpage.py` 加 6 条顶栏与行为断言。反向验证 5 次全红：撤 `pushTo` 的归一、撤恢复现场的归一、改 `acts.browser` 名、把「打开主页」退回只复制、删掉顶栏按钮。
 
+- **v1.9.7**：修「小窗被当成手表」，并把 CI 上那条 JVM 假红关掉。
+  - `watchFormOf` 原来把**任何** `native` 值都当「原生已断言」，于是 `applyWatchForm`
+    读到 `index.html` 内联脚本猜的裸 `watch`，直接返回手表结论 —— 永远走不到尺寸判断。
+    现在裸 `watch` 只表示「还没结论」。
+  - 尺寸层面：宽高比上界 1.45 → 1.3；新增「宽 ≥ 300 且高 > 宽 + 8 → 不是手表」
+    （320×360 是自由窗口的默认最小尺寸，0.89 的宽高比分不开它和方表）。
+  - `theme.css`：矮窗口那一段的 `:root` 补 `:not([data-form^='watch'])`，整段挪到
+    手表段之后 —— 两段都命中时「更窄的那件事」赢。小窗高度 50 / 46 → 52 / 48。
+  - `ChunkTest.stallAborts` 只复原了 `STALL_MS`，没复原 `STALLED` —— 后者是 static，
+    只在 `startWatchdog` 开头清一次，于是下一条用例的探针被上一轮的「已判死」
+    卡住，白等一个窗口后报出「等了 60 秒没有任何数据」（实际 3 秒）。两样 state
+    现在在同一个 `finally` 里落回去。
+  - 验收：单测 2228；`verify-smallwin`（61）/ `verify-watch`（31）/ `verify-tabdrag`（20）
+    与其余 12 个脚本全绿；CI `success`。
+
 - **v1.9.6**：底栏改成 KernelSU 浮动底栏的比例与手感。
   用户贴了一个 Web 复刻（`zjkl0330.github.io/control`），说「我要他一模一样的底栏但是不能略显突兀」。
   - **比例**：高 58 → 62、内边距 5 → 4、离屏 10 → 16、圆角 27 → 31（全胶囊）；
