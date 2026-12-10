@@ -241,6 +241,45 @@ def main():
         check('进了个人页', s['title'] == f'@{LOGIN}', s['title'])
         check('仓库行有译文（不是英文原文）', any('译:' in d for d in s['descZh']), s['descZh'])
         check('译文带「译」标', s['marks'] >= 1, s['marks'])
+
+        # 顶栏两个外链按钮：复制 + 在浏览器打开。
+        # v1.0.1 之后一度只剩「复制」——「不许把 GitHub 地址丢给浏览器」那条要求
+        # 说的是 README 正文里的链接，这里按的是「用浏览器看」，合并掉就成了没有出口。
+        head = pg.evaluate("""() => {
+          const h = document.querySelector('.uhead')
+          if (!h) return null
+          return {
+            labels: [...h.querySelectorAll('.icon-btn')].map((b) => b.getAttribute('aria-label') || ''),
+            overflow: h.scrollWidth > h.clientWidth + 1,
+            width: h.scrollWidth,
+            box: h.clientWidth,
+          }
+        }""")
+        check('顶栏有「复制主页地址」', any('复制主页地址' in x for x in (head or {}).get('labels', [])), head)
+        check(
+            '顶栏有「在浏览器打开主页」',
+            any('在浏览器打开主页' in x for x in (head or {}).get('labels', [])),
+            head,
+        )
+        check('顶栏没横向溢出', not (head or {}).get('overflow'), head)
+
+        # 「打开主页」这个按钮从 v1.0.1 起名不副实：写着打开、点下去只复制。
+        # 现在它真的打开（走加速站）。用新页面是否出现来判断，不看 toast。
+        opened = []
+        pg.context.on('page', lambda p: opened.append(p))
+        pg.click('button:has-text("打开主页")')
+        pg.wait_for_timeout(1600)
+        target = ''
+        for p in opened:
+            try:
+                target = p.url
+                break
+            except Exception:
+                pass
+        check('「打开主页」真的打开了网页', bool(target), target or '(没有新页面)')
+        check('打开的不是接口地址', 'api.github.com' not in target, target)
+        check('打开的是这个人的主页', LOGIN in target, target)
+
         pg.screenshot(path=f'{OUT}/userpage-132-profile.png')
 
         # 点第一个仓库进主页（有 admin 权限）

@@ -489,6 +489,8 @@ user / notifications / search / profile / settings / tokens / audit
 | 给 `issues` / `pulls` 补一个独立页面 | 它们本来就该是仓库页签（`RepoPage` 按 `tab` 渲染），补独立页面会多一层返回、多一份滚动位置；该做的是进栈前 `withListTab` 归一 |
 | 用「在 GitHub App 中打开」替掉「在浏览器打开」 | 前者走 `github.com`，这批用户恰恰打不开它。没装 App 就等于没有外链出口。要留一条走 `repoPageUrl(mirror, …)` 的 |
 | 觉得 `.git` 克隆地址在手机上没用 | 用法是「这儿找到、粘到电脑上 clone」。丢掉它只省一行代码，用户要多手改一次 |
+| 用 `npx tsc --noEmit` 做类型检查 | 根 `tsconfig.json` 是 `{"files": [], "references": [...]}` —— 空 files + 只用 references，`--noEmit` 在根上**什么都不检查**，永远是 0 错。必须 `tsc -b`（= `pnpm typecheck` = `pnpm build` 的前半段）。这个假绿让一个 `openHomepage is not defined` 混进了构建，用户点「打开主页」直接白屏 |
+| 只跑 tsc 就认为改得对 | tsc 抓的是「名字没了」，抓不到「名字还在但语义反了」。`openHomepage` 被改成只复制之后，按钮还叫「打开主页」—— 类型完全正确，行为完全错。这类要看门禁脚本里的**行为**断言 |
 | 摘要里的体积写死成 MB 数字 | 半年后就是错的；用 `stat -c%s` 现算，文件缺失时写「未产出」而不是留空 |
 
 ## 版本与发布

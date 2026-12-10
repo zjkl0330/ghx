@@ -226,11 +226,25 @@ export function UserPage(p: {
     }
   }
 
-  function openHomepage() {
-    // 硬要求：不再把 GitHub 地址交给浏览器。这里只复制，去不去网页由用户决定
+  function copyHomepage() {
+    // 复制走加速站地址：打不开 github.com 的人拿到官方地址也没用
     void copyText(repoPageUrl(p.mirror, p.login)).then((ok) =>
       p.onToast(ok ? '主页地址已复制' : '复制失败'),
     )
+  }
+
+  /**
+   * 在浏览器里打开这个人的主页 —— **走加速站**，不是 github.com。
+   *
+   * 「GitHub 地址不许丢给浏览器」那条硬要求说的是 **README / 正文里的链接**：
+   * 点一下就把整个界面顶掉，人回不来。这里不一样 —— 用户按的就是「用浏览器看」，
+   * 交出去是意图本身。
+   *
+   * v1.0.1 有过这个按钮，后来被合并成「只复制」，理由是那条硬要求；
+   * 但合并掉之后，没装 GitHub App 的人就没有任何「用浏览器看这个人」的路了。
+   */
+  async function openHomepageInBrowser() {
+    await openExternal(repoPageUrl(p.mirror, p.login))
   }
 
   /** 刷新只刷眼前这一屏：在星标页点刷新，不该顺带重拉这个人的仓库 */
@@ -289,8 +303,15 @@ export function UserPage(p: {
               <button className="icon-btn" onClick={p.onOpenGists} aria-label="这个人的 Gist">
                 <Icon name="file" size={16} />
               </button>
-              <button className="icon-btn" onClick={openHomepage} aria-label="复制主页地址">
+              <button className="icon-btn" onClick={copyHomepage} aria-label="复制主页地址">
                 <Icon name="link" size={16} />
+              </button>
+              <button
+                className="icon-btn"
+                onClick={() => void openHomepageInBrowser()}
+                aria-label="在浏览器打开主页"
+              >
+                <Icon name="external" size={16} />
               </button>
             </div>
 
@@ -346,7 +367,13 @@ export function UserPage(p: {
                   {following ? '已关注' : '关注'}
                 </button>
               )}
-              <button className="btn ghost" onClick={openHomepage}>
+              {/*
+                这个按钮从 v1.0.1 起就名不副实：写着「打开主页」，点下去只是复制地址
+                （当时为了执行「GitHub 地址不许丢给浏览器」，把正文链接的规则套到了这里）。
+                正文链接点一下会把界面顶掉，人回不来，所以不许跳；这里是用户自己按的
+                「用浏览器看」，交出去正是意图。现在真的打开，走加速站。
+              */}
+              <button className="btn ghost" onClick={() => void openHomepageInBrowser()}>
                 <Icon name="external" size={14} />
                 打开主页
               </button>
