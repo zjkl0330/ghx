@@ -82,10 +82,22 @@
    * 与底色对比度 1.03:1 —— 眼睛判定「这里没有东西」，再降 alpha 也没用。
    * 掺白之后才会在滚动内容上留下一层可辨认的薄雾，背后文字轮廓仍然透得出来。
    */
-  --glass-tint: 255, 255, 255;
-  --glass-alpha: 0.075;
+  /*
+   * v1.9.9：tint 换成冷灰，alpha 从 0.075 降到 0.05。
+   *
+   * 真机上「不够透」的根因不在 alpha，而在 tint 的颜色：白 tint + 190% saturate
+   * 会把背后那层深灰的 #0D1117 抠成青灰（量出来 rgb(18,30,38)，饱和度高出一截），
+   * 于是整块胶囊比页面亮不少，加上下面.capsule 内外一圈白边，看着就是「一块灰板敷上去」。
+   *
+   * 冷灰 tint 叠在同一片深色上几乎不改变色相，只把背后内容抬半个亮度台阶 ——
+   * 这是 iOS 深色玻璃真正在做的事：不加白雾，加「一层更亮的同色玻璃」。
+   * saturate 同步降到 150%：它只负责让背后的语言色点、头像别褪色，
+   * 不是用来给整块玻璃上色的（190% 时连中性灰都会被推成青）。
+   */
+  --glass-tint: 226, 233, 245;
+  --glass-alpha: 0.05;
   --glass-blur: 12px;
-  --glass-sat: 190%;
+  --glass-sat: 150%;
   /*
    * 底色改成自上而下的渐变：上缘约 1/5 浓度，下缘全浓度。
    * 内容从上方滚入时先碰到几乎没有底色的区域，再逐渐化进玻璃里，
@@ -267,10 +279,15 @@
    * 模糊把滚过的文字抹开、以及上缘那道渐隐高光，不是靠底色。所以 blur 提到 12px：
    * 模糊本身是浅色主题唯一的边界证据，压到 6px 就只剩一层看不见的膜。
    */
+  /*
+   * v1.9.9：浅色 alpha 0.1 → 0.06，sat 190% → 150%。
+   * 白底上纯白玻璃本来就看不见，0.1 的那层白只是把信息推远；0.06 更接近「什么都没有」，
+   * 边界交给模糊与上缘高光。再低下去（0.04 以下）在灰底页面上会连边都摸不到。
+   */
   --glass-tint: 255, 255, 255;
-  --glass-alpha: 0.1;
+  --glass-alpha: 0.06;
   --glass-blur: 12px;
-  --glass-sat: 190%;
+  --glass-sat: 150%;
   --glass-bg: linear-gradient(
     to bottom,
     rgba(var(--glass-tint), calc(var(--glass-alpha) * 0.22)) 0%,
@@ -299,13 +316,17 @@
   /* 白玻璃上灰得太淡会飘，未选中项压到近黑 */
   --tab-fg: #3d444d;
   --tab-label-shadow: 0 1px 2px rgba(255, 255, 255, 0.85);
-  --tab-active-base: rgba(255, 255, 255, 0.55);
+  /* v1.9.9：0.55 → 0.3。
+     浅色玻璃本身已经很薄，选中药丸再铺 55% 白，就成了整块底栏里唯一的实心块 ——
+     玻璃越透，这一格格白越像贴上去的纸片。0.3 只把这一格托亮一档，
+     边界交给 --glass-active-line 那圈 accent 描边。 */
+  --tab-active-base: rgba(255, 255, 255, 0.3);
   /* 白玻璃上压蓝块会显脏，选中块退回「一层更亮的白」，靠蓝色文字区分。
-     深色那份是白 10%；浅色下白色在白底上等于没有，所以换成 accent 12%
-     —— 同样是「一格格亮起来」，不是换了一套视觉语言。 */
+     深色那份是白 10%；浅色下白色在白底上等于没有，所以掺一点 accent（8%）
+     —— 比例要低：16% 时药丸是一块淡蓝实心片，把背后的文字整块盖住了。 */
   --tab-blob: rgb(var(--accent-rgb));
-  --tab-blob-alpha: 0.16;
-  --tab-pill-bg: rgba(var(--accent-rgb), 0.16);
+  --tab-blob-alpha: 0.08;
+  --tab-pill-bg: rgba(var(--accent-rgb), 0.08);
 }
 
 /* ---- 外观预览 ----
@@ -413,24 +434,28 @@ html[data-tabbar='dock'] .look-preview .tabbar {
  * blur 严格留在 10–16px：低于 10 时背后文字几乎不糊（像没做玻璃），
  * 高于 16 时 3σ 已经超过栏高，字块被平均成一片色斑，轮廓彻底消失。
  * 浅色的 alpha 必须单独给：白玻璃在白页面上本来就吃亏，只能比深色更低。
+ *
+ * v1.9.9 起三档都往下调了一档 —— 标准档从「看着像灰板」变成真正的玻璃，
+ * 原来的「通透」档降级为「几乎没东西」。三个值仍然保持 clear < normal < thick
+ * 的单调关系，设置里那三颗按钮才有意义。
  */
 :root[data-glass='clear'] {
-  --glass-alpha: 0.05;
+  --glass-alpha: 0.03;
   --glass-blur: 10px;
 }
 :root[data-theme='light'][data-glass='clear'] {
-  --glass-alpha: 0.06;
+  --glass-alpha: 0.04;
   --glass-blur: 10px;
 }
 :root[data-glass='thick'] {
-  --glass-alpha: 0.18;
+  --glass-alpha: 0.13;
   --glass-blur: 16px;
-  --glass-sat: 170%;
+  --glass-sat: 145%;
 }
 :root[data-theme='light'][data-glass='thick'] {
-  --glass-alpha: 0.24;
+  --glass-alpha: 0.17;
   --glass-blur: 16px;
-  --glass-sat: 175%;
+  --glass-sat: 150%;
 }
 
 /* ---- 底栏只留图标 ---- */
@@ -1163,9 +1188,15 @@ html[data-theme='light'] .glass-backdrop {
    * 垫成白板（alpha 调到 0.18 也一样白）—— 那是「浅色怎么调都不透」的真正原因。
    */
   background: var(--glass-bg);
+  /*
+   * v1.9.9：投影收一档。
+   * 原来的 0 12px 30px rgba(0,0,0,.26) 会在胶囊下沿堆一圈黑影，黑底上下形成
+   * 「亮玻璃 + 黑鞋底」，反而把玻璃衬成一块贴在页面上的实物。真玻璃贴得近，
+   * 影子短而散：12px→10px、26%→0.16，第二层只留一点点贴边。
+   */
   box-shadow:
-    0 12px 30px rgba(0, 0, 0, 0.26),
-    0 2px 8px rgba(0, 0, 0, 0.14),
+    0 10px 26px rgba(0, 0, 0, 0.16),
+    0 1px 6px rgba(0, 0, 0, 0.1),
     inset 0 1px 0 var(--glass-sheen);
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
@@ -1236,18 +1267,23 @@ html[data-vv-ime='1'] .actionbar {
   border-radius: inherit;
   pointer-events: none;
   /* 颗粒并进这一层：它和顶边高光都是「极淡的一层」，分两个伪元素纯属浪费 */
+  /* 顶边高光只是一道贴边反光。
+   * 原来径向 0.14 + 线性 0.1 铺到 42%，等于在胶囊上半部盖了一层白纱：
+   * 背后透上来的颜色（语言色点、私有标签的红）全被冲淡，玻璃又变回「一块板」。
+   * v1.9.9 砍到 0.07 / 0.05，且线性层只走 18% —— 上缘仍亮一条，内部不再发白。
+   */
   background:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E"),
-    radial-gradient(120% 80% at 14% -34%, rgba(255, 255, 255, 0.14), transparent 50%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.1), transparent 42%);
+    radial-gradient(120% 80% at 14% -34%, rgba(255, 255, 255, 0.07), transparent 50%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05), transparent 18%);
 }
 
-/* 浅色下这层白纱要更薄：底色只剩 20%，再糊一层白就回到实心板 */
+/* 浅色下这层白纱要更薄：底色只剩 6%，再糊一层白就回到实心板 */
 :root[data-theme='light'] .tabbar::before {
   background:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E"),
-    radial-gradient(120% 80% at 14% -34%, rgba(255, 255, 255, 0.05), transparent 50%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.05), transparent 42%);
+    radial-gradient(120% 80% at 14% -34%, rgba(255, 255, 255, 0.03), transparent 50%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.03), transparent 18%);
 }
 
 /*
@@ -2819,6 +2855,23 @@ h1.title {
 .reorder-row .act-txt i {
   color: var(--text-dim);
   opacity: 0.7;
+}
+
+/* 已隐藏的那几行：整体压暗，一眼看出「它不会出现在上面」。
+   只降不透明度、不删 DOM —— 它还得能点「显示」找回自己。
+   眼睛按钮常亮（1 的透明度），因为在灰行里它是唯一要动手的地方。 */
+.reorder-row.hidden .act-ic,
+.reorder-row.hidden .act-txt b {
+  opacity: 0.42;
+}
+
+.reorder-row.hidden .act-txt i {
+  opacity: 1;
+  color: var(--tab-active-fg);
+}
+
+.reorder-row.hidden > .icon-btn:first-of-type {
+  opacity: 1;
 }
 
 .dangerbox {

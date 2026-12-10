@@ -1,13 +1,18 @@
-"""验证「高透液态玻璃导航栏」的四条硬指标。
+"""验证「高透液态玻璃导航栏」的硬指标。
 
 依赖：`npx vite preview --port 4173`，playwright，xvfb。
     xvfb-run -a python3 scripts/verify-glass.py
 
-断言口径（全部读 computed style，不靠截图目测）：
+断言口径：
 1. 底色是透明度极低的渐变（不是实色、不是不透明）；
 2. backdrop-filter 的 blur 落在 10–16px；
 3. 没有边框（分割线）；
-4. 文字与图标都有阴影（和背后模糊层拉开对比）。
+4. 文字与图标都有阴影（和背后模糊层拉开对比）；
+5. **穿透率**：在胶囊背后铺纯黑 / 纯白底板，量胶囊内部被推成什么色。
+   纯黑下应压到 L≈5 以下、纯白下应到 L≈235 以上 —— 也就是背后颜色基本能穿过来。
+   这一条是 v1.9.9 加进来的：真机上「通透度不够」用肉眼和 computed style 都看不出来，
+   只有把背景换成纯色再量，才知道玻璃到底挡掉了多少。0.30 alpha 的旧配方在这里
+   量出 L≈63，玻璃自己发灰、跟背后内容无关，而当时所有别的断言都是绿的。
 另外采一层像素方差，证明底栏区域确实「透出了背后的东西」，不是一块纯色。
 """
 import os
@@ -129,6 +134,75 @@ def variance(pg):
     return var ** 0.5
 
 
+def luma(rgb):
+    """Rec.709 亮度。0–255。"""
+    r, g, b = rgb
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def under(pg, color):
+    """在胶囊背后铺一块纯色板，返回「玻璃内部」与「选中药丸」两处采样。"""
+    pg.evaluate(
+        """(c) => {
+      let d = document.getElementById('probe-under');
+      if (!d) { d = document.createElement('div'); d.id = 'probe-under'; document.body.appendChild(d); }
+      const b = document.querySelector('.tabbar').getBoundingClientRect();
+      Object.assign(d.style, {
+        position: 'fixed', left: '0px', top: (b.top - 6) + 'px', width: '100%',
+        height: (b.height + 12) + 'px', background: c, zIndex: 22, pointerEvents: 'none',
+      });
+    }""",
+        color,
+    )
+    pg.wait_for_timeout(320)
+    shot = pg.screenshot()
+    import io
+
+    from PIL import Image
+
+    im = Image.open(io.BytesIO(shot)).convert('RGB')
+    scale = im.width / pg.viewport_size['width']
+    inner = pg.evaluate(
+        """() => {
+      const t = document.querySelector('.tabbar').getBoundingClientRect();
+      // 只取「纯玻璃」：胶囊左右两端是圆角，最外侧那一列面积太小会被抗锯齿吃掉；
+      // 纵向中线上压着选中药丸（set inset 1px 0，纵向铺满整格），所以纵取 8.5%
+      // （padding 4px + 1px，在图标 svg 之上）；横取正中 —— 那是第 2 格，
+      // 无论当前选中哪一格，这一格都只有图标和字，采样点落在 padding 里。
+      return { x: t.x + t.width * 0.5, y: t.y + t.height * 0.085 };
+    }"""
+    )
+    pill = pg.evaluate(
+        """() => {
+      const b = document.querySelector('.tabbar button.on').getBoundingClientRect();
+      const t = document.querySelector('.tabbar').getBoundingClientRect();
+      return { x: b.x + 10, y: t.y + t.height / 2 };
+    }"""
+    )
+    pick = lambda pt: im.getpixel((int(pt['x'] * scale), int(pt['y'] * scale)))
+    return pick(inner), pick(pill)
+
+
+def clarity(pg, tag, dark_hi=18, light_lo=225):
+    """穿透率：黑底下玻璃要黑、白底下玻璃要白。
+
+    两个方向都要卡：只卡黑底的话，把 tint 换成纯白 + 高 saturate 仍然能过
+    （白底上依然白），但那正是一块发灰的板。
+    """
+    on_black, _ = under(pg, '#000000')
+    on_white, _ = under(pg, '#ffffff')
+    lb, lw = luma(on_black), luma(on_white)
+    print(f'[{tag}] 黑底玻璃 rgb{on_black} L={lb:.1f} · 白底玻璃 rgb{on_white} L={lw:.1f}')
+    assert lb <= dark_hi, (
+        f'[{tag}] 纯黑背景下玻璃被抬到 L={lb:.1f}（rgb{on_black}）—— 这不是玻璃，是一层灰纱。'
+        f'实测对照：alpha 0.05→15、0.075→15、0.13→19、0.18→23、0.35→35、0.60→53，'
+        f'阈值 18 卡在「肉眼开始觉得整条底栏发灰」的那一档。往 --glass-alpha / tint 上找，别去调 blur'
+    )
+    assert lw >= light_lo, f'[{tag}] 纯白背景下玻璃只有 L={lw:.1f}，白不过来'
+    pg.evaluate("document.getElementById('probe-under')?.remove()")
+    pg.wait_for_timeout(200)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     with sync_playwright() as p:
@@ -166,6 +240,7 @@ def main():
         sd = variance(pg)
         assert sd > 2.0, f'底栏像素几乎纯色（σ={sd:.2f}），背后内容没透出来'
         print(f'[light/float] 底栏区域像素 σ={sd:.2f}（纯色板应接近 0）')
+        clarity(pg, 'light/float')
         pg.screenshot(path=f'{OUT}/glass-light-082.png')
 
         # ── 深色 ──
@@ -174,6 +249,7 @@ def main():
         check(pg, 'dark/float')
         sd = variance(pg)
         print(f'[dark/float] 底栏区域像素 σ={sd:.2f}')
+        clarity(pg, 'dark/float')
         pg.screenshot(path=f'{OUT}/glass-dark-082.png')
 
         # ── 贴底通栏（渐变淡出最明显的一档）──
