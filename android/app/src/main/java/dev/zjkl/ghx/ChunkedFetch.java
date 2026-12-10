@@ -197,6 +197,18 @@ final class ChunkedFetch {
         if (t != null) t.interrupt();
     }
 
+    /**
+     * 给 JVM 测试用：把「已判死」标记落回 false。
+     *
+     * STALLED 是 static，正常路径上由 {@link #startWatchdog} 开头清一次。测试里
+     * 刻意用一条不说话的线路验证判死，那个 true 会一直挂到下一次 fetch 起看门狗
+     * 为止 —— 中间任何一次探针都会在 150ms 后撞上「重试直接放弃」的分支，
+     * 干等到窗口用完，报出和实际耗时不符的错。生产代码不该调它。
+     */
+    static void resetStalledForTest() {
+        STALLED.set(false);
+    }
+
     /** 给人看的一句话，界面会原样显示出来 */
     private static String stallText() {
         return "等了 " + Math.max(1, STALL_MS / 1000) + " 秒没有任何数据，这条线路没有响应";

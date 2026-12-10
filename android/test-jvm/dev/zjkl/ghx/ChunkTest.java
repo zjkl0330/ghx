@@ -408,7 +408,9 @@ public final class ChunkTest {
          *
          * CI 上就是这样挂的：stallAborts 结束 3.17 秒后 resumeChunked 在
          * chunked()：578 的 STALLED 分支抛错 —— 3 秒正是 800ms 被抬到下限的值。
-         * 本地跑不出来是因为时序刚好绕开了，不是代码没问题。
+         *
+         * 另一半在同一处：STALLED 标记本身也是 static，同样要在 finally 里落回去，
+         * 否则后面每条用例的探针都要先白等一个窗口。见下面 finally 里的注释。
          */
         ChunkedFetch.STALL_MS = 800;
         try {
@@ -422,6 +424,17 @@ public final class ChunkTest {
             took = System.currentTimeMillis() - t0;
         } finally {
             ChunkedFetch.STALL_MS = old;
+            /*
+             * STALLED 也要在这里落回去。
+             *
+             * 它是 static，而且**整个进程只被 startWatchdog 开头的 STALLED.set(false) 清一次** ——
+             * 这一条用例刻意留下的 true，会一直挂到下一次 fetch 起看门狗为止。
+             * 上一条用例改了 STALL_MS，resetFlag 就用改过的值再等一遍：CI 上
+             * resumeChunked() 的探针于是干等 3 秒（代码把窗口抬到 3 秒下限），
+             * 报出「等了 60 秒没有任何数据」—— 日志里那句话和实际耗时对不上，
+             * 看起来像探针真的超时了，其实是被上一条用例的残留判死了。
+             */
+            ChunkedFetch.resetStalledForTest();
         }
         ok("线路不说话了 → 看门狗 800ms 判死", msg != null && msg.contains("没有任何数据"), msg);
         // 测试里把窗口压到 800ms，但代码给它留了 3 秒下限（防止荒谬值把正常线路误杀），
