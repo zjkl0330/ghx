@@ -43,6 +43,15 @@ export function RepoPage(p: {
   onOpenPull: (n: number) => void
   onOpenDir: (path: string) => void
   onOpenFile: (path: string) => void
+  /**
+   * 整个仓库的提交历史。
+   *
+   * 以前这条只有「进到子目录或文件之后」才有 —— 那颗 clock 按钮长在 CodePage 上，
+   * 而根目录这一屏是 RepoPage 自己画的，于是**整库历史在界面上没有任何入口**，
+   * 只有 README 里恰好写了 `/commits` 链接才进得去。路由与页面早就支持空 path
+   * （`CommitsPage` 的标题会从「文件历史」变成「提交历史」），缺的只是这颗按钮。
+   */
+  onHistory: () => void
   onOpenRefs: () => void
   onOpenHome: () => void
   onOpenReadme: () => void
@@ -143,6 +152,13 @@ export function RepoPage(p: {
         onBack={p.onBack}
         right={
           <>
+            {/* 只在代码页签给：Issues / PR / 发行版 / 动作 各有自己的列表与筛选，
+                配一颗「提交历史」会让人以为它在筛当前页签 */}
+            {p.tab === 'code' && (
+              <button className="icon-btn" onClick={p.onHistory} aria-label="提交历史">
+                <Icon name="clock" size={17} />
+              </button>
+            )}
             <button className="icon-btn" onClick={p.onSearch} aria-label="在这个仓库里搜索">
               <Icon name="search" size={16} />
             </button>

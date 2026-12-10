@@ -4252,6 +4252,8 @@ export default function App() {
           onOpenFile={(path) => pushTo({ kind: 'code', owner: route.owner, repo: route.repo, path })}
           onOpenRefs={() => pushTo({ kind: 'refs', owner: route.owner, repo: route.repo })}
           onOpenHome={() => pushTo({ kind: 'code', owner: route.owner, repo: route.repo, path: '' })}
+          // 不带 ref：不传 sha 拿到的就是默认分支，和「浏览」页的请求同键、共用缓存
+          onHistory={() => pushTo({ kind: 'commits', owner: route.owner, repo: route.repo })}
           onNewFile={() => pushTo({ kind: 'edit', owner: route.owner, repo: route.repo, path: '', isNew: true })}
           onOpenReadme={() => {
             if (routeRepo) setDetailRepo(routeRepo)

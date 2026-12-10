@@ -109,7 +109,15 @@ export function CodePage(p: {
   /** 在当前目录新建文件：把目录带到编辑器里预填，省得手敲 `docs/` 前缀 */
   onNewFile: (dir: string) => void
   onPickRef: () => void
-  /** 看这个文件的提交历史；目录根上不给入口 */
+  /**
+   * 看提交历史。传空串 = 整个仓库的历史，传路径 = 只看动过这个路径的提交。
+   *
+   * 以前只给了文件与子目录，根目录那颗按钮被 `p.path !== ''` 挡掉了 ——
+   * 于是「整个仓库的提交历史」在界面上没有任何入口，只有 README 里
+   * 恰好写了 `/commits` 链接才进得去。而 `CommitsPage` 本来就支持空 path
+   * （标题会从「文件历史」变成「提交历史」），路由里 `path` 也是可选的，
+   * 挡的只有这颗按钮。现在根目录也有 —— 那也是「仓库主页」最该有的一颗。
+   */
   onHistory: (path: string) => void
   /**
    * md / 纯文本：默认渲染成文档，而不是逐行源码。
@@ -329,11 +337,13 @@ export function CodePage(p: {
         onBack={p.onBack}
         right={
           <>
-            {p.path !== '' && (
-              <button className="icon-btn" onClick={() => p.onHistory(p.path)} aria-label="提交历史">
-                <Icon name="clock" size={17} />
-              </button>
-            )}
+            <button
+              className="icon-btn"
+              onClick={() => p.onHistory(p.path)}
+              aria-label={p.path ? '这个路径的提交历史' : '提交历史'}
+            >
+              <Icon name="clock" size={17} />
+            </button>
             <button className="icon-btn" onClick={p.onPickRef} aria-label="切换分支">
               <Icon name="branch" size={17} />
             </button>

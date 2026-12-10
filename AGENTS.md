@@ -961,6 +961,22 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - **`package.json` 加 `typecheck: tsc -b`**：根 `tsconfig.json` 是空 `files` + 只用 `references`，`npx tsc --noEmit` 在根上什么都不检查、永远 0 错。这个假绿放过了一个 `openHomepage is not defined`，用户点「打开主页」整页白屏。
   - 验收：单测 2177 → 2225（`routes` 41 条含防回流断言、`action-order` 14 条含「三处清单一一对上」与「外链必须走加速站」）；新脚本 `verify-routes.py`（三集合互校）与 `verify-detailacts.py`（真浏览器点 15 个动作、剪贴板拿 `.git`），`verify-userpage.py` 加 6 条顶栏与行为断言。反向验证 5 次全红：撤 `pushTo` 的归一、撤恢复现场的归一、改 `acts.browser` 名、把「打开主页」退回只复制、删掉顶栏按钮。
 
+- **v1.9.8**：仓库提交历史补上「整库」入口。
+  - 路由、`CommitsPage`、`Link` 分页、`DiffView` 全都在，`routeTitle` 也分得清
+    「提交历史 / xxx 的历史」—— **唯独入口漏了**：clock 按钮长在 `CodePage` 上，
+    而根目录那一屏是 `RepoPage` 自己画的，于是整库历史在界面上点不到，
+    只有 README 里恰好写了 `/commits` 链接才进得去。注释当时还写着「目录根上不给入口」。
+  - 现在 `RepoPage` 在代码页签的头部给一颗时钟（`tab === 'code'` 才给：
+    其他页签各有自己的列表与筛选，配一颗会让人以为它在筛当前页签）。
+  - 顺手修「返回丢页」：翻 3 页 → 点开一条 → 返回，列表退回第 1 页，还得再翻。
+    列表与页码改用 `useKeptState`（key 带 owner/repo/path/ref），
+    并用 `booted` 闩保证「有缓存就不重拉」，滚动位置走 `useKeptScroll`。
+  - 新增 `scripts/verify-commits.py`（22 条）：入口在不在、整库请求不带 `path=`、
+    分页与到底提示、sha 不重复、详情 diff、返回不丢页、子目录变「文件历史」且带 `path=`。
+    反向验证一次：把 `tab === 'code'` 改 `false` → 第一项立刻红。
+  - 验收：单测 2228；routes / features（78）/ backcontext / restore / smallwin（61）/
+    watch（31）/ dock（14）/ detailacts 全绿。
+
 - **v1.9.7**：修「小窗被当成手表」，并把 CI 上那条 JVM 假红关掉。
   - `watchFormOf` 原来把**任何** `native` 值都当「原生已断言」，于是 `applyWatchForm`
     读到 `index.html` 内联脚本猜的裸 `watch`，直接返回手表结论 —— 永远走不到尺寸判断。

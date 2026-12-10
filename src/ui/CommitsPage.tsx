@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { GitHubClient } from '../lib/api'
 import {
   commitTitle,
@@ -17,6 +17,7 @@ import { MarkdownView } from './MarkdownView'
 import { parseMarkdown } from '../lib/markdown'
 import type { LinkContext } from '../lib/mdlink'
 import { Icon } from './icons'
+import { useKeptScroll, useKeptState } from './useKept'
 
 /** 提交历史。带 path 时就是「这个文件的历史」 */
 export function CommitsPage(p: {
@@ -28,10 +29,20 @@ export function CommitsPage(p: {
   onBack: () => void
   onOpenCommit: (sha: string) => void
 }) {
-  const [list, setList] = useState<CommitItem[]>([])
+  /*
+   * 列表与「下一页」都留在会话缓存里（`useKeptState`）。
+   *
+   * 这页有个很强的用法：翻几页 → 点开一条看 diff → 返回。
+   * 之前返回是**重新挂载**，list 回到空、next 回到 null，于是重新拉第 1 页：
+   * 翻了 3 页才找到的提交，回来只剩 30 条，还得再翻一遍。
+   * key 带上 owner/repo/path/ref，换个仓库或换个路径不会串。
+   */
+  const key = `commits:${p.owner}/${p.repo}:${p.ref ?? ''}:${p.path ?? ''}`
+  const [list, setList] = useKeptState<CommitItem[]>(`${key}:list`, [])
   /** 下一页页码；null 表示已经到底 */
-  const [next, setNext] = useState<number | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [next, setNext] = useKeptState<number | null>(`${key}:next`, null)
+  const scrollRef = useKeptScroll<HTMLDivElement>(key)
+  const [loading, setLoading] = useState(list.length === 0)
   const [more, setMore] = useState(false)
   const [moreError, setMoreError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -82,12 +93,23 @@ export function CommitsPage(p: {
     }
   }, [p.client, p.owner, p.repo, p.path, p.ref, next, more])
 
+  /*
+   * 首屏：缓存里有就直接用，不再打一次网络。
+   *
+   * `booted` 是「这一挂载已经做过决定」的闩，不是「拉过」的标记 ——
+   * 从详情返回时组件会重新挂载，闩重置，于是又走一遍这个判断：
+   * 这时 list 已经从缓存读回来了，直接不拉。用户点右上角刷新才真的重拉。
+   */
+  const booted = useRef(false)
   useEffect(() => {
+    if (booted.current) return
+    booted.current = true
+    if (list.length > 0) return
     void load()
-  }, [load])
+  }, [load, list.length])
 
   return (
-    <div className="page">
+    <div className="page" ref={scrollRef}>
       <PageHeader
         title={p.path ? '文件历史' : '提交历史'}
         sub={p.path ? `${p.owner}/${p.repo} · ${p.path}` : `${p.owner}/${p.repo}`}
