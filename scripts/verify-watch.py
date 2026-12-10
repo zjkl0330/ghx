@@ -318,7 +318,10 @@ def run_phone(pw, browser):
     add_account(pg)
     m = metrics(pg)
     check('手机不被误判成手表', m['form'] == 'phone', m['form'])
-    check('手机底栏保持 58px', m['barHeightVar'] == '58px', m['barHeightVar'])
+    # 断的是「手机没被当成手表收窄」，不是某个具体像素：手表那档是 46px，
+    # 手机正常档只要明显高于它就算过（底栏高度会随设计调整，见 theme.css 的 --tabbar-h）
+    check('手机底栏保持正常高度（≥56px，没被手表规则收窄）',
+          float(m['barHeightVar'].replace('px', '')) >= 56, m['barHeightVar'])
     check('手机列表行高度 ≥ 50px', m['row'] and m['row']['h'] >= 50, m['row'])
     check('手机无未捕获异常', not errors, errors[:2])
     pg.screenshot(path=f'{OUT}/watch-phone-control.png')

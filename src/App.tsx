@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
 import { App as CapacitorApp } from '@capacitor/app'
 import { Clipboard } from '@capacitor/clipboard'
 import { Capacitor } from '@capacitor/core'
@@ -473,6 +474,30 @@ export default function App() {
   const [translateStore, setTranslateStore] = useState<TranslationStore | null>(null)
 
   const [tab, setTab] = useState<Tab>('repos')
+  /*
+   * 底栏滑块的拖动。
+   *
+   * 三样东西分开存，是因为它们的更新频率差三个数量级：
+   * - tabNavRef / tabDragRef：每帧读写，绝不能进 React 的渲染路径；
+   * - tabDragOrigin：只在松手那一刻 setState 一次，作为吸附动画的起点；
+   * - tabClickLock：一个时间戳，挡住 pointerup 之后浏览器补发的那次 click
+   *   （不然「拖到隔壁再松手」会先切换一次、再被 click 切一次）。
+   */
+  const tabNavRef = useRef<HTMLElement | null>(null)
+  const tabDragRef = useRef<{
+    id: number
+    startX: number
+    startY: number
+    base: number
+    /** 第一格的 left：滑块的可行范围是 [min, min + (n-1)*tw]，不是 [0, …] ——
+     *  少减这 4px 的 padding，拖到最后一格会差一格边 */
+    min: number
+    tw: number
+    x: number
+    moved: boolean
+  } | null>(null)
+  const tabClickLock = useRef(0)
+  const [tabDragOrigin, setTabDragOrigin] = useState<number | null>(null)
   /**
    * 当前是不是手表形态。
    *
@@ -1478,6 +1503,16 @@ export default function App() {
   useEffect(() => {
     applyAppearance(appearance)
   }, [appearance])
+
+  /*
+   * 底栏要按页签数量算宽度（每格最多 96px，见 theme.css 的 .tabbar）。
+   * 变量挂在 root 上而不是 nav 上：玻璃背后那层压暗层是 nav 的兄弟节点，
+   * 它得读同一个数，否则会比胶囊宽出一截、在边缘露一圈暗角。
+   */
+  useLayoutEffect(() => {
+    // 用 layout effect 而不是 effect：晚一帧会先按「3 个页签」画一次，再跳到 5 个的宽度
+    document.documentElement.style.setProperty('--tab-count', String(tabs.length))
+  }, [tabs.length])
 
   /** 字体同理：首屏内联脚本先打上 data-font，这里接管后续切换 */
   useEffect(() => {
@@ -3594,6 +3629,118 @@ export default function App() {
     if (repos.length > 0) setPipelineRepo(repos[0])
   }, [onPipelines, pipelineRepo, repos])
 
+  /**
+   * 底栏点了某一格。
+   *
+   * 点击与拖动松手共用这一条 —— 原来 pipelines 的特判写在 onClick 里，
+   * 拖动松手如果另写一遍，迟早有一处漏掉（流水线是二级页，走 go 会切到空页签）。
+   */
+  function enterTab(next: Tab) {
+    if (next === 'pipelines') openPipelines(pipelineRepo ?? repos[0] ?? null)
+    else go(next)
+  }
+
+  /*
+   * 底栏拖动切换。
+   *
+   * 参考的是 KernelSU 浮动底栏那套手感：按住滑块横向拖，松手吸附到最近一格，
+   * 拖过两端时整条胶囊被拉出去几像素再弹回（橡皮筋）。
+   *
+   * 四个约束：
+   * 1. 每帧只改 DOM，不 setState —— 这个组件一次渲染要重算几百行列表，拖动必卡；
+   * 2. 6px + 横向为主才算拖 —— 竖着划是滚页面，不能因为手指抖两下就把页签划走；
+   * 3. iOS 档不接管 —— 那一档没有滑块，拖了没有任何反馈，等于把点击吞掉；
+   * 4. **不用 setPointerCapture** —— 它会把随后的 click 也重定向到 nav，
+   *    按钮从此点不动（踩过：加了 capture 后三个页签全点不着）。
+   *    改成在 window 上挂一次性的 pointermove / pointerup。
+   */
+  function tabPointerDown(e: ReactPointerEvent<HTMLElement>) {
+    if (appearance.tabbar === 'ios' || e.button !== 0) return
+    const nav = tabNavRef.current
+    const hit = (e.target as HTMLElement).closest('button')
+    if (!nav || !hit || !nav.contains(hit)) return
+    const btns = Array.from(nav.querySelectorAll<HTMLButtonElement>('button'))
+    const idx = btns.indexOf(hit as HTMLButtonElement)
+    // 只有一格时不接管：拖也没地方去，还会把点击的 :active 提前打断
+    if (idx < 0 || btns.length < 2) return
+    const b = btns[idx]
+    const d = {
+      id: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      /*
+       * 滑块的 left 是 0，按钮的 offsetLeft 已经含了 padding —— 两者同基准，
+       * 直接把 offsetLeft 当 translateX 用。不要减 padding：减了就会在
+       * 第一格与最后一格各差 4px（看起来像滑块没对齐）。
+       */
+      base: b.offsetLeft,
+      min: b.offsetLeft - idx * b.offsetWidth,
+      tw: b.offsetWidth,
+      x: b.offsetLeft,
+      moved: false,
+    }
+    tabDragRef.current = d
+    nav.setAttribute('data-press', '1')
+
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== d.id) return
+      const dx = ev.clientX - d.startX
+      const dy = ev.clientY - d.startY
+      if (!d.moved) {
+        if (Math.abs(dx) < 6 || Math.abs(dx) <= Math.abs(dy)) return
+        d.moved = true
+        // 一旦确认是拖动，就不要再演「按下」那一套：图标放大是给点击的反馈，
+        // 拖起来以后它在原地涨着，滑块却走了，像两个东西各干各的
+        nav.removeAttribute('data-press')
+        nav.setAttribute('data-drag', '1')
+      }
+      const n = nav.querySelectorAll('button').length
+      const max = d.min + (n - 1) * d.tw
+      const raw = d.base + dx
+      d.x = Math.min(max, Math.max(d.min, raw))
+      // 直接写样式：这一行是拖动帧率的全部开销
+      const pill = nav.querySelector<HTMLElement>('.tab-dragpill')
+      if (pill) {
+        pill.style.width = `${d.tw}px`
+        pill.style.transform = `translateX(${d.x}px)`
+      }
+      /*
+       * 越界橡皮筋：整条胶囊最多被拉出去 4px。
+       * 系数 0.12 是「手感比例」—— 手指划出去 30px，底栏只动 3.6px，
+       * 再多就会像底栏自己在跑，而不是被拖到头。
+       */
+      const over = raw < d.min ? raw - d.min : raw > max ? raw - max : 0
+      nav.style.setProperty('--panel-x', `${Math.max(-4, Math.min(4, over * 0.12))}px`)
+      ev.preventDefault()
+    }
+
+    const end = (ev: PointerEvent) => {
+      if (ev.pointerId !== d.id) return
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+      tabDragRef.current = null
+      nav.removeAttribute('data-press')
+      nav.removeAttribute('data-drag')
+      nav.style.removeProperty('--panel-x')
+      if (!d.moved) return
+      // pointerup 之后浏览器会把 click 补发到松手那一格，锁 400ms 挡住重复切换
+      tabClickLock.current = performance.now() + 400
+      const i = Math.max(0, Math.min(tabs.length - 1, Math.round((d.x - d.min) / d.tw)))
+      const key = tabs[i]
+      /*
+       * 先把落点交给融球（它从 originX 接着滑），再切页签 ——
+       * 两个 setState 在同一批里，渲染一次，动画起点就是手指松开的位置。
+       */
+      setTabDragOrigin(d.x + d.tw / 2)
+      if (key && key !== tab) enterTab(key)
+    }
+
+    window.addEventListener('pointermove', move, { passive: false })
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
+  }
+
   function go(next: Tab) {
     /*
      * 切页签等于「重新开始这一页」：热门/星标留下的搜索词与筛选不跟过去。
@@ -4591,13 +4738,21 @@ export default function App() {
         <>
           {/* 玻璃背后的压暗层：让底栏静息时也有可采样的明暗过渡，见 theme.css */}
           <div className="glass-backdrop" aria-hidden="true" />
-          <nav className="tabbar with-goo">
+          <nav
+            className="tabbar with-goo"
+            ref={tabNavRef}
+            onPointerDown={tabPointerDown}
+          >
           <TabMetaball
             key={tabs.join('|')}
             index={Math.max(0, tabs.indexOf(tab))}
             animate={appearance.motion !== 'calm'}
             duration={motionProfile(appearance.motion).goo}
+            originX={tabDragOrigin}
+            onOriginUsed={() => setTabDragOrigin(null)}
           />
+          {/* 拖动时才显形：指针事件里直接改它，不走 React */}
+          <div className="tab-dragpill" aria-hidden="true" />
           {tabs.map((key) => {
             const def = TAB_DEFS.find((t) => t.key === key)
             if (!def) return null
@@ -4608,8 +4763,9 @@ export default function App() {
                 className={on ? 'on' : ''}
                 aria-current={on ? 'page' : undefined}
                 onClick={() => {
-                  if (key === 'pipelines') openPipelines(pipelineRepo ?? repos[0] ?? null)
-                  else go(key)
+                  // 刚拖完松手时浏览器会补发一次 click，挡住它，否则一次拖动切两下
+                  if (performance.now() < tabClickLock.current) return
+                  enterTab(key)
                 }}
               >
                 <Icon name={def.icon} size={22} />

@@ -338,6 +338,34 @@ alpha（`a*22-8`）→ 阈值 0.386 以上的像素留下。**融合是阈值线
 新增 tab、改底栏内边距、加 dock 变体都不用动 JS：位置全来自 `offsetLeft/Width`
 的真实布局。但要保证 `.tabbar` 仍是 `TabMetaball` 的直接父级。
 
+### 底栏拖动：三条边界与一个不生效的滤镜
+
+v1.9.6 照 KernelSU 的浮动底栏补了「按住滑块横拖」。实现分两条路：
+
+- **拖动中**用 `.tab-dragpill`（一块 div），`pointermove` 里直接写
+  `style.transform` —— 每帧 setState 会把整个 App 重渲染（几百行列表），必卡；
+- **松手**把落点 `originX` 交给 `TabMetaball`，它从手指位置接着做吸附动画，
+  形状始终是同一块，看不出交接。
+
+四条踩过的坑：
+
+| 坑 | 现象 | 正确做法 |
+|---|---|---|
+| `nav.setPointerCapture()` | 三个页签全都点不动 —— 捕获把随后的 **click 也重定向到 nav**，按钮收不到 | 不捕获，在 window 上挂一次性的 `pointermove` / `pointerup` |
+| 滑动范围写成 `[0, (n-1)*tw]` | 拖到最后一格差 4px（正好是 padding） | 范围是 `[第一格 offsetLeft, + (n-1)*tw]` |
+| 给 `.tabbar` 常驻 `transform` | 玻璃采样失准、正文从底栏里透出来（v1.x 的老坑） | 只在 `[data-drag='1']` 时挂，松手立刻摘掉 |
+| 胶囊占满可用宽度 | 3 个页签时每格 114px，滑块成了 2:1 的宽条，像一块灰补丁 | 每格限宽 96px（`--tab-count × 96 + 8`），页签少时胶囊自己收窄 |
+
+**关于参考站的 `backdrop-filter: url(#ksu-lens)`**：那行在 Chromium 里
+`CSS.supports` 返回 true、computed 值也原样保留，但**不产生任何像素变化**
+（拿黑白竖条纹垫在底栏后面，开关这条声明截出来的两张图完全一致）。
+所以没有把它抄进来 —— 多一层位移滤镜只会增加滚动时的 GPU 开销。
+用户看到的「玻璃感」来自模糊本身 + 1px 亮边 + 顶光，不是折射。
+
+拖动的手感参数（都在 `theme.css` / `App.tsx` 里）：6px 且横向为主才算拖、
+越界位移上限 4px、系数 0.12、松手后 400ms 内的 click 一律忽略。
+回归：`scripts/verify-tabdrag.py`（20 条，含「点击仍然生效」与「iOS 档不接管」）。
+
 ### 2. 缓存（`cache.ts`）
 
 GET 默认缓存，TTL 按路径：搜索 5min、`/user/repos` 60s、actions/runs 15s、其他 `/repos/*` 60s。
@@ -932,6 +960,23 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - **v1.9.4（同一批）**：用户页「打开主页」真的打开。这个按钮从 v1.0.1 起就叫「打开主页」，点下去只复制地址 —— 当年把「正文链接不许丢给浏览器」那条规则套到了用户自己按的按钮上。现在拆成 `copyHomepage` / `openHomepageInBrowser`，顶栏补回外链图标按钮（`aria-label` 对比时发现它消失了）。
   - **`package.json` 加 `typecheck: tsc -b`**：根 `tsconfig.json` 是空 `files` + 只用 `references`，`npx tsc --noEmit` 在根上什么都不检查、永远 0 错。这个假绿放过了一个 `openHomepage is not defined`，用户点「打开主页」整页白屏。
   - 验收：单测 2177 → 2225（`routes` 41 条含防回流断言、`action-order` 14 条含「三处清单一一对上」与「外链必须走加速站」）；新脚本 `verify-routes.py`（三集合互校）与 `verify-detailacts.py`（真浏览器点 15 个动作、剪贴板拿 `.git`），`verify-userpage.py` 加 6 条顶栏与行为断言。反向验证 5 次全红：撤 `pushTo` 的归一、撤恢复现场的归一、改 `acts.browser` 名、把「打开主页」退回只复制、删掉顶栏按钮。
+
+- **v1.9.6**：底栏改成 KernelSU 浮动底栏的比例与手感。
+  用户贴了一个 Web 复刻（`zjkl0330.github.io/control`），说「我要他一模一样的底栏但是不能略显突兀」。
+  - **比例**：高 58 → 62、内边距 5 → 4、离屏 10 → 16、圆角 27 → 31（全胶囊）；
+    **每格限宽 96px**，页签少时胶囊自己收窄 —— 占满 350px 时 3 格每格 114px，
+    选中块是一条 2:1 的宽条，像一块灰补丁而不是「一格」。
+  - **选中块**：从「accent 渐变铺满」改成参考站的「一层薄白」—— 深色 `rgba(255,255,255,.18)`
+    + 1px 白 20% 内描边 + 顶光 + 底部内暗，颜色只落在图标与文字上。
+    浅色下白色在白底上等于没有，换成 accent 16% + accent 22% 描边（同样是「亮起来的一格」）。
+  - **拖动**：按住滑块横拖、跟手、松手吸附、两端橡皮筋 4px、按下图标放大 1.12。
+    实现与四个坑见「底栏拖动」一节。
+  - **没有抄的**：参考站的 `backdrop-filter: url(#ksu-lens)`（边缘透镜折射）。实测
+    Chromium 认这条声明但不产生任何像素变化，抄过来只多一层 GPU 开销。
+  - 验收：新增 `scripts/verify-tabdrag.py`（20 条）；metaball / iostabbar / snappy /
+    glass / dock / swipe / watch / features / overflow / motion 全绿。
+    `verify-watch.py` 里那条写死「58px」的断言改成「≥56px」—— 它要断的是
+    「手机没被手表规则收窄」，不是某个具体像素。
 
 - **v1.9.1**（稳定版）：能匿名读的就不花令牌，冷启动的响应落盘，后台不再替用户轮询。
   - **公开只读接口先拿匿名额度发**（`lib/anon.ts` + `GitHubClient.request`）：匿名配额是与令牌那 5000 次**完全分开**的另一份预算，公开仓库的元信息、自述、目录、发行版、分支、语言、公开搜索都能匿名拿到同样的字节。匿名回 404（私有仓库）/ 401 / 403（要登录、被限流）后再换令牌重发一次 —— 多花一次往返，省下一次令牌额度。

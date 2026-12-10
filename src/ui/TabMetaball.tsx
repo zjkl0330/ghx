@@ -40,6 +40,21 @@ interface Props {
   animate: boolean
   /** 一次流动的毫秒数，由动效档位决定（跟手 300 / 标准 430） */
   duration: number
+  /**
+   * 拖动松手时手指停下的中心 x（相对底栏左上角）。不传 / null = 这次不是拖出来的。
+   *
+   * 只在这里「种」一次起点：拖动过程由 App 侧的一块 div 跟手（每帧改一次
+   * transform，不惊动 React），松手时才把落点交给这个组件做吸附动画。
+   * 否则每帧 setState 会把整个 App 重渲染一遍。
+   */
+  originX?: number | null
+  /**
+   * 起点被用掉了。
+   *
+   * 起点是一次性的：不清掉的话，下一次「点」另一个页签会从这个过期的拖动位置
+   * 开始滑，看起来像从屏幕外飞进来。消费完立刻让父级置空。
+   */
+  onOriginUsed?: () => void
 }
 
 /** 读真实布局：offsetLeft/Width 已经把 padding、gap、dock 模式的差异算进去了 */
@@ -53,6 +68,22 @@ function readSlots(nav: HTMLElement | null): Slot[] {
   }))
 }
 
+/**
+ * 一个槽位画成矩形：宽高各内缩 2px，圆角取半高。
+ *
+ * 抽成函数是因为「点击落位」和「拖动跟手」两条路径都要画同一个形状，
+ * 各写一遍迟早有一边忘了内缩，静止时能看出块比格子胖 2px。
+ */
+function putRect(lead: SVGRectElement, s: Slot) {
+  const h = Math.max(2, s.h - 2)
+  const w = Math.max(h, s.w - 2)
+  lead.setAttribute('x', String(s.cx - w / 2))
+  lead.setAttribute('y', String(s.cy - h / 2))
+  lead.setAttribute('width', String(w))
+  lead.setAttribute('height', String(h))
+  lead.setAttribute('rx', String(h / 2))
+}
+
 const clamp01 = (t: number) => (t < 0 ? 0 : t > 1 ? 1 : t)
 
 /**
@@ -62,13 +93,12 @@ const clamp01 = (t: number) => (t < 0 ? 0 : t > 1 ? 1 : t)
  */
 const easeFlow = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
 
-export function TabMetaball({ index, animate, duration }: Props) {
+export function TabMetaball({ index, animate, duration, originX, onOriginUsed }: Props) {
   const svgRef = useRef<SVGSVGElement>(null)
   const leadRef = useRef<SVGRectElement>(null)
   /** 上一次画到的中心。连点或中途改尺寸时从这里续，而不是跳回旧格子 */
   const curX = useRef(0)
   const prevIndex = useRef(index)
-
   useLayoutEffect(() => {
     /*
      * 容器从 SVG 的父节点取，而不是让父级传 ref 进来。
@@ -84,23 +114,17 @@ export function TabMetaball({ index, animate, duration }: Props) {
     const slots = readSlots(nav)
     if (!slots.length) return
 
-    const put = (cx: number, cy: number, w: number, h: number) => {
-      lead.setAttribute('x', String(cx - w / 2))
-      lead.setAttribute('y', String(cy - h / 2))
-      lead.setAttribute('width', String(w))
-      lead.setAttribute('height', String(h))
-      lead.setAttribute('rx', String(h / 2))
-    }
-
     /** 一帧都不动画的落位：初次挂载、精简动效、兼容模式、尺寸变化 */
     const land = (i: number) => {
       const s = slots[Math.min(Math.max(i, 0), slots.length - 1)]
       if (!s) return
-      const h = Math.max(2, s.h - 2)
-      put(s.cx, s.cy, Math.max(h, s.w - 2), h)
+      putRect(lead, s)
       curX.current = s.cx
       nav.dataset.goo = 'on'
     }
+
+    // 起点是一次性的：这次渲染用掉就通知父级清空（拖动松手才给，点击永远没有）
+    if (originX != null) onOriginUsed?.()
 
     // 三处降级：用户选了「精简动效」、兼容模式（渲染进程崩过）、系统开了「减少动态效果」
     const safe = document.documentElement.dataset.safe === '1'
@@ -114,8 +138,13 @@ export function TabMetaball({ index, animate, duration }: Props) {
       const to = slots[Math.min(Math.max(index, 0), slots.length - 1)]
       const h = Math.max(2, to.h - 2)
       const baseW = Math.max(h, to.w - 2)
-      /** 起点用「上次画到哪儿」，中途连点才不会从旧格子重新出发 */
-      const fromCx = curX.current || to.cx
+      /*
+       * 起点三选一：
+       * - originX：这次是拖动松手，从手指离开的地方接着滑；
+       * - curX：中途连点，从「上次画到哪儿」续，不跳回旧格子；
+       * - to.cx：首次挂载或尺寸变化，没有历史。
+       */
+      const fromCx = originX ?? (curX.current || to.cx)
       const t0 = performance.now()
       // 兜底 1ms：calm 档理论上进不来动画分支，但除零会出 NaN 把整块抹掉
       const span = to.cx - fromCx
@@ -143,7 +172,7 @@ export function TabMetaball({ index, animate, duration }: Props) {
         const pinch = Math.sin(Math.PI * t) ** 1.2
         const w = Math.max(h, baseW - (baseW - h) * pinch)
 
-        put(x, to.cy, w, h - SQUEEZE_Y * pinch)
+        putRect(lead, { cx: x, cy: to.cy, w, h: h - SQUEEZE_Y * pinch })
         curX.current = x
 
         if (t < 1) raf = requestAnimationFrame(frame)

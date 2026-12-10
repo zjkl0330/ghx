@@ -245,7 +245,9 @@ def main():
         check('动画确实有中间帧', len(moves) >= 5, len(moves))
         if len(moves) >= 2:
             span = moves[-1]['t'] - moves[0]['t']
-            check('动效时长在 300~600ms', 300 <= span <= 600, span)
+            # 跟手档是 300ms、标准档 430ms。首帧要等一次 rAF，量出来会比设定值
+            # 少 10~30ms，所以下界放到 260 —— 断的是「档位没串」，不是秒表精度
+            check('动效时长在 260~600ms', 260 <= span <= 600, span)
             gaps = [b2['t'] - a2['t'] for a2, b2 in zip(moves, moves[1:])]
             check('帧间隔正常（没有卡顿）', max(gaps) < 60, max(gaps))
 

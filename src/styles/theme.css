@@ -112,11 +112,26 @@
     rgba(255, 255, 255, 0.05) 24%,
     rgba(255, 255, 255, 0) 58%
   );
-  --glass-active-top: rgba(var(--accent-rgb), 0.42);
-  --glass-active-bottom: rgba(var(--accent-rgb), 0.24);
-  --glass-active-line: rgba(var(--accent-rgb), 0.55);
-  --glass-active-glow: rgba(var(--accent-rgb), 0.2);
-  --tab-active-fg: #eaf3ff;
+  /*
+   * 选中块改回「一层薄白」而不是「一块蓝」。
+   *
+   * 参考站的 KernelSU 底栏选中块是 rgba(255,255,255,.10) + 1px 内描边 +
+   * 顶边高光，颜色只落在图标与文字上 —— 看上去像「玻璃后面被照亮的一格」，
+   * 而不是一个按钮。ghx 之前用 accent 渐变铺满，饱和度一高就变成色块，
+   * 跟页面上那些白卡片不是一套语言。
+   *
+   * 白 10% 在深色底上刚好能看见；浅色主题那份在下面单独给（白色在白底上等于没有）。
+   */
+  --glass-active-top: rgba(255, 255, 255, 0.1);
+  --glass-active-bottom: rgba(255, 255, 255, 0.06);
+  /* 描边用白而不是 accent：参考站那圈亮边是「玻璃厚度」，不是主题色 */
+  --glass-active-line: rgba(255, 255, 255, 0.2);
+  --glass-active-glow: rgba(0, 0, 0, 0.18);
+  --glass-active-sheen: rgba(255, 255, 255, 0.34);
+  --glass-active-inner: rgba(0, 0, 0, 0.08);
+  /* 选中文字：accent 的浅色版（#a7c7f2）。不用纯白 —— 纯白在 10% 白块上
+     跟未选中的 #97a1ad 拉不开差距，反而看不出选中；也不用纯蓝（对比度只有 4.3:1） */
+  --tab-active-fg: rgb(var(--accent-fg-rgb));
   --tab-fg: #97a1ad;
   /* 微弱即可：底栏背后的正文已被模糊过，阴影只用来拉开一点点对比 */
   --tab-label-shadow: 0 1px 2px rgba(0, 0, 0, 0.38);
@@ -125,9 +140,14 @@
    * 融球选中块。场叠加要求填充是**实色**：阈值判定读的是 alpha，
    * 半透明填充（0.42）在 a*22-8 里会被整块抹掉，所以透明度交给容器
    * 的 opacity 统一压，形状那一步只看 alpha 够不够。
+   *
+   * 现在填白色、整层压到 0.10：滑块是「亮起来的一格玻璃」，不是蓝色墨水。
    */
-  --tab-blob: rgb(var(--accent-rgb));
-  --tab-blob-alpha: 0.38;
+  --tab-blob: #ffffff;
+  --tab-blob-alpha: 0.18;
+  /* 拖动中的跟手滑块：SVG 那层靠整层 opacity 压，这里必须直接是最终色
+     （opacity 会把描边一起压到 0.1，描边就没了） */
+  --tab-pill-bg: rgba(255, 255, 255, 0.18);
 
   /*
    * 动效标度。所有 transition 都读这三个时长 + 一条缓动，
@@ -147,13 +167,23 @@
   --mo-ease: cubic-bezier(0.22, 0.9, 0.28, 1);
 
   --radius: 10px;
-  /* 底栏高度：只留图标时收窄到 50px，页面让位也跟着它走 */
-  --tabbar-h: 58px;
+  /*
+   * 底栏尺寸：照 KernelSU 的浮动底栏（FloatingBottomBar）那套比例。
+   *   bar 高 64dp、内边距 4dp、圆角 = 半高（全胶囊）、离屏 28dp
+   * ghx 的顶栏与卡片都比它矮一档，所以三大件各收一点：62 / 4 / 16。
+   * 一律取偶数：底栏要按 DPR 取整，奇数会在 2x 屏上出现 0.5px 的游丝。
+   * 只留图标时高度收窄到 50px，页面让位也跟着它走。
+   */
+  --tabbar-h: 62px;
   /* 胶囊的圆角与离屏距离。玻璃背后的压暗层要跟它用同一组数，否则形状对不上 */
-  --tabbar-radius: 27px;
-  --tabbar-gap: 10px;
-  /* 胶囊左右各留多少 —— 压暗层、模糊层都按这个内缩 */
-  --tabbar-inset: 12px;
+  --tabbar-radius: 31px;
+  --tabbar-gap: 16px;
+  /*
+   * 胶囊左右各留多少 —— 压暗层、模糊层都按这个内缩。
+   * 从 12 收到 20：参考站是 28（100vw - 56），但 ghx 最多 5 个中文页签，
+   * 再窄每格就压到 66px 以下，「流水线」三个字会顶边。
+   */
+  --tabbar-inset: 20px;
   /*
    * 系统栏内边距。两个来源取最大值：
    * - env(safe-area-inset-*)：iOS 与部分 Chromium 版本会给；
@@ -261,16 +291,21 @@
   /* 选中项退回浅灰药丸（不是蓝块），图标与文字用品牌蓝 —— 白玻璃上压一块蓝会显脏 */
   --glass-active-top: rgba(15, 23, 42, 0.075);
   --glass-active-bottom: rgba(15, 23, 42, 0.035);
-  --glass-active-line: rgba(15, 23, 42, 0.1);
+  --glass-active-line: rgba(var(--accent-rgb), 0.22);
   --glass-active-glow: rgba(15, 23, 42, 0.1);
+  --glass-active-sheen: rgba(255, 255, 255, 0.55);
+  --glass-active-inner: rgba(15, 23, 42, 0.06);
   --tab-active-fg: rgb(var(--accent-rgb));
   /* 白玻璃上灰得太淡会飘，未选中项压到近黑 */
   --tab-fg: #3d444d;
   --tab-label-shadow: 0 1px 2px rgba(255, 255, 255, 0.85);
   --tab-active-base: rgba(255, 255, 255, 0.55);
-  /* 白玻璃上压蓝块会显脏，选中块退回「一层更亮的白」，靠蓝色文字区分 */
-  --tab-blob: #e9eff8;
-  --tab-blob-alpha: 0.82;
+  /* 白玻璃上压蓝块会显脏，选中块退回「一层更亮的白」，靠蓝色文字区分。
+     深色那份是白 10%；浅色下白色在白底上等于没有，所以换成 accent 12%
+     —— 同样是「一格格亮起来」，不是换了一套视觉语言。 */
+  --tab-blob: rgb(var(--accent-rgb));
+  --tab-blob-alpha: 0.16;
+  --tab-pill-bg: rgba(var(--accent-rgb), 0.16);
 }
 
 /* ---- 外观预览 ----
@@ -440,8 +475,15 @@ html[data-tabbar='dock'] .glass-backdrop {
   height: calc(160px + var(--safe-bottom));
 }
 
+html[data-tabbar='dock'] .tab-dragpill {
+  /* 通栏的 padding 是 5px（不是胶囊的 4px），不跟一下会高 1px */
+  top: 5px;
+  bottom: calc(5px + var(--safe-bottom));
+}
+
 html[data-tabbar='dock'] .actionbar {
-  bottom: calc(64px + var(--safe-bottom));
+  /* 通栏底栏高度 + 8px 气口。写死 64 在 --tabbar-h 改成 62 之后会只剩 2px */
+  bottom: calc(var(--tabbar-h) + 8px + var(--safe-bottom));
 }
 
 /* ---- 背景氛围光 ---- */
@@ -1005,13 +1047,13 @@ textarea {
    * 从「完全清晰」跳到「完全模糊」，比颜色硬边更刺眼。这一层铺在正文与底栏之间，
    * 自己再糊一遍，并用 mask 让模糊从底栏内部往上逐渐消失，于是文字是「化」进玻璃的。
    *
-   * mask 的全显范围只覆盖底栏本身（132px 的 44% ≈ 58px），往上 28% 渐隐；
+   * mask 的全显范围只覆盖底栏本身（132px 的 47% ≈ 62px，跟着 --tabbar-h 走），往上 25% 渐隐；
    * 同时把原来的压暗渐变压成同一个形状，两者边界一致，不会出现两种不同的过渡。
    */
   -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 2px)) saturate(var(--glass-sat));
   backdrop-filter: blur(calc(var(--glass-blur) + 2px)) saturate(var(--glass-sat));
-  -webkit-mask-image: linear-gradient(to top, #000 0 44%, rgba(0, 0, 0, 0) 72%);
-  mask-image: linear-gradient(to top, #000 0 44%, rgba(0, 0, 0, 0) 72%);
+  -webkit-mask-image: linear-gradient(to top, #000 0 47%, rgba(0, 0, 0, 0) 72%);
+  mask-image: linear-gradient(to top, #000 0 47%, rgba(0, 0, 0, 0) 72%);
 }
 
 /*
@@ -1029,7 +1071,11 @@ html:not([data-tabbar='dock']) .glass-backdrop {
   right: var(--tabbar-inset);
   bottom: calc(var(--tabbar-gap) + var(--safe-bottom));
   height: var(--tabbar-h);
-  max-width: calc(var(--content-max, 100%) - var(--tabbar-inset) * 2);
+  /* 跟胶囊同一组上限，否则压暗层会比胶囊宽出一截，边缘露一圈暗角 */
+  max-width: min(
+    calc(var(--content-max, 100%) - var(--tabbar-inset) * 2),
+    calc(var(--tab-count, 3) * 96px + 8px)
+  );
   border-radius: var(--tabbar-radius);
   -webkit-mask-image: none;
   mask-image: none;
@@ -1085,15 +1131,28 @@ html[data-theme='light'] .glass-backdrop {
      会让 backdrop-filter 采样失准，玻璃退化成纯半透明，正文直接从底栏里透出来。
      用 auto margin 居中，效果一样但不碰 transform。 */
   margin-inline: auto;
+  /*
+   * 宽度不是「占满可用宽度」，而是跟着页签数量走：每格最多 96px。
+   *
+   * 参考站的胶囊是 4 格 × 81px、高 56 —— 滑块接近方形。ghx 默认 3 个页签，
+   * 占满 350px 时每格 114px、高 54，滑块成了一条 2:1 的宽条，看起来像
+   * 「一大块灰补丁」而不是「一格」。所以给每格一个上限，页签少时胶囊自己收窄
+   * （仍然居中），5 格时再回落到可用宽度的上限。
+   */
   width: min(
     calc(100% - var(--tabbar-inset) * 2),
-    calc(var(--content-max, 100%) - var(--tabbar-inset) * 2)
+    calc(var(--content-max, 100%) - var(--tabbar-inset) * 2),
+    calc(var(--tab-count, 3) * 96px + 8px)
   );
   height: var(--tabbar-h);
-  padding: 5px;
+  /* 4px 是参考站的内边距：选中块与胶囊边缘之间只剩这一道缝，
+     整条底栏才像「一块玻璃里嵌了一个滑块」，而不是「玻璃上贴了一排按钮」。 */
+  padding: 4px;
   display: flex;
   align-items: stretch;
-  gap: 2px;
+  /* 不留 gap：滑块宽度 = 一格，格与格之间由滑块自己分隔。
+     留 gap 的话滑块会比格子窄，滑到中间时两侧各露出 1px 缝隙，像脱开了。 */
+  gap: 0;
   border-radius: var(--tabbar-radius);
   /*
    * 不画边框。
@@ -1111,6 +1170,11 @@ html[data-theme='light'] .glass-backdrop {
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
   z-index: 24;
+  /* 横向手势归滑块（拖动切换），纵向仍交给页面：底栏贴边时手指往上滑要能滚正文。
+     user-select 关掉是因为长按拖动会先选中标签文字，滑块跟着手走了，文字却在高亮。 */
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
   /* 这里原来有 isolation: isolate。当时以为它会再造一层 backdrop root，
      但按 Filter Effects 2，触发条件里没有 isolation（只有 filter / opacity<1 / mask /
      clip-path / backdrop-filter / mix-blend-mode / 对应的 will-change）。
@@ -1280,10 +1344,16 @@ html[data-vv-ime='1'] .actionbar {
  */
 .tabbar.with-goo button.on::before {
   background: none;
+  /*
+   * 三条内阴影，照参考站那枚滑块的配方：
+   * 1px 内描边（玻璃厚度的暗边）+ 顶边高光（受光面）+ 底部 6px 内暗（底面在暗处）。
+   * 原来第三条是「4px 外发光」，那是把它当按钮画；参考站没有外发光 ——
+   * 滑块是嵌在玻璃里的一格，光应该从内侧来。
+   */
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
     inset 0 0 0 1px var(--glass-active-line),
-    0 4px 16px var(--glass-active-glow);
+    inset 0 1px 0 var(--glass-active-sheen),
+    inset 0 -6px 12px var(--glass-active-inner);
   transition: opacity var(--mo-quick) linear;
 }
 
@@ -1313,6 +1383,91 @@ html[data-vv-ime='1'] .actionbar {
 
 .tab-goo g {
   fill: var(--tab-blob);
+}
+
+/*
+ * 拖动中的「跟手滑块」。
+ *
+ * 为什么不复用上面那层 SVG：拖动是每帧一次的高频动作，SVG 那条路要把坐标写进
+ * 属性再让滤镜重算一遍，帧率撑不住；而且 App 每帧 setState 会把整个页面重渲染。
+ * 这里换成一块 div，pointermove 里直接写 transform —— 不惊动 React，只走合成层。
+ *
+ * 松手以后这块立刻藏起来，把落点交给 TabMetaball 从 originX 出发做吸附动画，
+ * 两者外观必须一模一样：同样的内缩、同样的描边与内阴影，切换那一下才看不出来。
+ */
+.tab-dragpill {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 0;
+  width: 0;
+  border-radius: 999px;
+  background: var(--tab-pill-bg);
+  box-shadow:
+    inset 0 0 0 1px var(--glass-active-line),
+    inset 0 1px 0 var(--glass-active-sheen),
+    inset 0 -6px 12px var(--glass-active-inner);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  transition: opacity var(--mo-quick) linear;
+}
+
+.tabbar[data-drag='1'] .tab-dragpill {
+  opacity: 1;
+  transition: none;
+}
+
+/* 拖动期间让 SVG 滑块与它那圈描边让位 —— 它们不跟着手指走 */
+.tabbar[data-drag='1'] .tab-goo,
+.tabbar[data-drag='1'] button.on::before {
+  opacity: 0;
+}
+
+/*
+ * 拖动中把「上一格」的选中色也收回来。
+ *
+ * 滑块已经离开那一格，蓝色文字却还留在原地 —— 屏幕上同时有两处在说
+ * 「我是选中的」。参考站在深色下这一点不明显（它的强调色只比正文亮一档），
+ * ghx 的蓝饱和度高，一眼就能看出矛盾。松手定下新页签后颜色再跟上。
+ */
+.tabbar[data-drag='1'] button.on {
+  color: var(--tab-fg);
+  font-weight: 400;
+}
+
+/* 拖动中手指可能正压在某一格上，别让那一下 scale(.95) 把图标甩出去 */
+.tabbar[data-drag='1'] button:active {
+  transform: none;
+}
+
+/*
+ * 拖动：滑块跟手，整条胶囊在两端被「拉」出去几像素再弹回。
+ *
+ * 参考站是给容器挂 transform: translateX(--panel-x)。ghx 的底栏带
+ * backdrop-filter，静止时绝不能带 transform（见 .tabbar 里的那段注释：
+ * 部分 WebView 会让玻璃采样失准）。所以这里只在 [data-drag='1'] 时挂，
+ * 松手立刻摘掉 —— 失准最多持续一次拖动，而且那时人眼盯着滑块。
+ */
+.tabbar[data-drag='1'] {
+  transform: translateX(var(--panel-x, 0px));
+}
+
+/*
+ * 按下：被按住的那一格图标轻轻涨开。
+ *
+ * 参考站是整条 bar scale(1.012,.982)、里面所有 tab 放大 1.14。ghx 已有
+ * button:active scale(.95)（跟手档的门禁锁着 0.95 这个值），两个一起用会互相抵消。
+ * 所以保留按钮那一下收缩，只把「图标涨开」补上 —— 净效果是按下时图标先撑、
+ * 整格再微缩，手指能感到反应，又不会把玻璃容器缩放（那会让模糊重采样）。
+ */
+.tabbar button svg {
+  transition: transform var(--mo-quick) var(--mo-ease);
+}
+
+.tabbar[data-press='1'] button.on svg {
+  transform: scale(1.12);
 }
 
 .tabbar button:active {
@@ -1462,7 +1617,9 @@ html[data-tabbar='ios'] .look-preview .tabbar {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(80px + var(--safe-bottom));
+  /* 底栏顶边（height + gap）再让 6px。写死 80 在 --tabbar-h 改成 62、gap 改成 16
+     之后只剩 2px 缝，操作条会像是长在胶囊上 */
+  bottom: calc(var(--tabbar-h) + var(--tabbar-gap) + 6px + var(--safe-bottom));
   background: var(--surface);
   border-top: 1px solid var(--line);
   padding: 10px 16px;
