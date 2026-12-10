@@ -25,7 +25,10 @@ from playwright.sync_api import sync_playwright
 BASE = 'http://127.0.0.1:4173/'
 OUT = '/workspace/ghx/docs/screenshots'
 OWNER = 'zjkl0330'
-FEED_URL = re.compile(r'.*komi-store-backend-data.*cached-data/feed/android\.json')
+# 三个目录源（feed / most-popular / new-releases）都拦。只拦 feed 那一个的话，
+# 另外两个仍然真的联网；沙箱出口对 raw 是间歇性 503，偶尔通了就混进一百多条真实数据，
+# 卡片位置一变，下面「点 localsend」的定位就会漂。
+FEED_URL = re.compile(r'.*komi-store-backend-data.*cached-data/.*\.json')
 
 
 def app(i, full, name):
@@ -81,6 +84,8 @@ LOCALSEND = {
     'created_at': '2025-06-01T08:00:00Z', 'default_branch': 'main',
     'permissions': {'admin': True, 'maintain': True, 'push': True, 'pull': True},
 }
+
+
 
 
 def handle(route):
@@ -177,6 +182,7 @@ def main():
         pg.on('pageerror', lambda e: errors.append(str(e)))
         pg.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
         pg.route('**/api.github.com/**', handle)
+        pg.route(FEED_URL, handle)
         pg.route(re.compile(r'.*\.(png|jpg|jpeg|svg|webp)(\?.*)?$'), lambda r: r.abort())
         pg.goto(BASE)
         pg.wait_for_timeout(600)

@@ -31,7 +31,11 @@ from playwright.sync_api import sync_playwright
 BASE = 'http://127.0.0.1:4173/'
 OUT = '/workspace/ghx/docs/screenshots'
 OWNER = 'zjkl0330'
-FEED_URL = re.compile(r'.*komi-store-backend-data.*cached-data/feed/android\.json')
+# 三个目录源（feed / most-popular / new-releases）都要拦。
+# 只拦 feed 那一个的话，另外两个仍然真的联网：沙箱出口对 raw 是间歇性 503，
+# 偶尔通了就会混进来一百多条真实数据，卡片数从 14 跳到 148 —— 下面「筛选之后
+# 应该更少」这种断言会莫名其妙地红。
+FEED_URL = re.compile(r'.*komi-store-backend-data.*cached-data/.*\.json')
 
 FAIL = []
 
@@ -102,6 +106,7 @@ ISSUES = [{
     'comments': 0, 'created_at': '2026-11-18T10:00:00Z',
     'updated_at': '2026-11-18T10:00:00Z', 'body': '正文', 'html_url': '',
 }]
+
 
 
 def handle(route):
@@ -185,6 +190,15 @@ def main():
         errs = []
         pg.on('pageerror', lambda e: errs.append(str(e)))
         pg.route('**/api.github.com/**', handle)
+        '''
+        商店目录也得拦下来。
+
+        handle() 里一直有 `FEED_URL → FEED_BODY` 这个分支，但只有 api.github.com
+        那条 route 调得到它 —— feed 在 raw.githubusercontent 上，于是那段是死代码，
+        脚本一直在偷偷依赖真实网络。沙箱出口被 raw 限流（503）之后，商店入口不出现、
+        列表只有一行，[6] 段就以「列表滚不起来」的名义红，看着像滚动位置没保住。
+        '''
+        pg.route(FEED_URL, handle)
         pg.route(re.compile(r'.*\.(png|jpg|jpeg|svg|webp)(\?.*)?$'), lambda r: r.abort())
         pg.goto(BASE)
         pg.wait_for_timeout(600)
@@ -197,7 +211,15 @@ def main():
         pg.wait_for_selector('button[aria-label="APK 商店"]', timeout=15000)
         pg.click('button[aria-label="APK 商店"]')
         pg.wait_for_selector('.shop-card:not(.shop-skel)', timeout=10000)
-        pg.locator('.shop-card:not(.shop-skel)', has_text='localsend').first.click()
+        # 弹层从底部升起的动画（160ms）与卡片行入场都跑完再点：动画期间元素位置在变，
+        # Playwright 的「稳定」判定会一直不满足，30 秒后报超时 —— 看起来像点不动，
+        # 其实是点得太早。
+        pg.wait_for_timeout(600)
+        card = pg.locator('.shop-card:not(.shop-skel)', has_text='localsend').first
+        # 目录只有一条时弹层很矮，卡片落在滚动区下沿之外，先滚进来（跟手指滑一下一致）
+        card.scroll_into_view_if_needed()
+        pg.wait_for_timeout(200)
+        card.click()
         pg.wait_for_timeout(900)
         check('商店里点应用能打开详情', where(pg)['h3'] == 'localsend', where(pg)['h3'])
         esc(pg, 900)
@@ -207,10 +229,25 @@ def main():
 
         # ── 6. 商店：筛好的条件与滚动位置，进详情回来还在 ──
         print('\n[6] 商店：搜索词、滚动位置，进详情再退回都还在')
+        '''
+        「过滤生效」的判据别写成「结果数 < len(APPS)」。
+
+        目录是三个源合并去重的（feed / 最热门 / 新发行），这里的 mock 让三个源都回
+        同一份，合并后仍是 14 条；但真实数据里三个源各有一批独有的，搜索 'proj' 时
+        匹配到的条数完全可能超过这一个源的长度。要证的是「筛了、且筛得对」：
+        数量比筛之前少，而且留下的每一张都能在标题里看到关键词。
+        '''
+        n_all = pg.evaluate("document.querySelectorAll('.shop-card:not(.shop-skel)').length")
         pg.locator('.sheet .search input').first.fill('proj')
         pg.wait_for_timeout(600)
         n_before = pg.evaluate("document.querySelectorAll('.shop-card:not(.shop-skel)').length")
-        check('搜索词能过滤清单', 0 < n_before < len(APPS), f'{n_before}/{len(APPS)}')
+        hits = pg.evaluate(
+            "() => [...document.querySelectorAll('.shop-card:not(.shop-skel)')]"
+            ".map(e => e.innerText.toLowerCase())"
+        )
+        check('搜索词能过滤清单',
+              0 < n_before < n_all and all('proj' in t for t in hits),
+              f'{n_before}/{n_all} · 全部命中={all("proj" in t for t in hits)}')
         # 目标值要落在内容高度以内：筛到 32 张卡时最多只能滚 32px，
         # 写死 260 会让 scrollTop 被夹回 <80，看起来像「列表滚不动」。
         pg.evaluate("""() => {
