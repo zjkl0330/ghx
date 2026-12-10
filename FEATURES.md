@@ -404,13 +404,13 @@ for t in $TAGS; do git show $t:src/ui/RepoDetailSheet.tsx | grep -o "action('[A-
 
 ---
 
-## 16. 门禁清单（104 个 verify 脚本 + 2225 条单测）
+## 16. 门禁清单（107 个 verify 脚本 + 2235 条单测）
 
 前后端都有一层，改完必须全绿。
 
 ```bash
 npx tsc -b                 # 注意：不是 tsc --noEmit（根 tsconfig 是空 files + references，--noEmit 永远 0 错）
-npx vitest run             # 2225 条 / 110 文件
+npx vitest run             # 2235 条 / 110 文件
 npx vite build
 bash scripts/test-chunked.sh   # 原生下载层（JVM 真跑，含限速与 503）
 python3 scripts/check-npe-guards.py
@@ -422,7 +422,9 @@ xvfb-run -a python3 scripts/verify-routes.py
 xvfb-run -a python3 scripts/verify-detailacts.py
 xvfb-run -a python3 scripts/verify-features.py
 xvfb-run -a python3 scripts/verify-userpage.py
-# …… 其余 90 多个按改动面挑着跑，全部清单：ls scripts/verify-*.py
+xvfb-run -a python3 scripts/verify-glass.py        # 底栏玻璃的像素级穿透率
+xvfb-run -a python3 scripts/verify-dlartifact.py   # 产物能不能切「交给浏览器」、下完有没有出口
+# …… 其余 100 来个按改动面挑着跑，全部清单：ls scripts/verify-*.py
 ```
 
 **门禁也要维护**。改了 UI 之后脚本红了，先判断是哪一边错：
