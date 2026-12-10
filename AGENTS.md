@@ -1392,8 +1392,8 @@ WebView 前端（1 MB）+ Capacitor 与 AndroidX 的 dex（约 3.4 MB）。
 
 | 动作 | 消亡史 | 为什么要有 |
 |---|---|---|
-| `browser` 在浏览器打开 | v1.0.x 有 → v1.3.9 加「在 GitHub App 中打开」时被替掉 | 替代品走 `github.com`，而**这批用户打不开 github.com**。没装 GitHub App 的人于是没有任何「用浏览器看一眼」的路。现在它走 `repoPageUrl(mirror, …)`，站点的翻页能力由 mirrors 自己挑 |
-| `clone` 复制克隆地址 | v0.5.3 有 → v0.6.4 换成「复制仓库地址」 | 当时的理由是「App 里没终端，`.git` 地址没地方用」。真实用法是「手机上找到仓库，粘到电脑 / Termux 里 clone」。网页地址自己会补 `.git`，反过来要多一步手改 —— 两个都留 |
+| `browser` 在浏览器打开 | v0.5.3 起叫 `open`「打开仓库」 → **v1.1.0** 全站「打开网页」统一改「复制地址」时一并删掉（v1.3.8 的「在 GitHub App 中打开」填了这个空，但走 `github.com`） | 替代品走 `github.com`，而**这批用户打不开 github.com**。没装 GitHub App 的人于是没有任何「用浏览器看一眼」的路。现在它走 `repoPageUrl(mirror, …)`，站点的翻页能力由 mirrors 自己挑 |
+| `clone` 复制克隆地址 | v0.5.3 有 → **v0.6.5** 换成「复制仓库地址」（commit `295b07d`） | 当时的理由是「App 里没终端，`.git` 地址没地方用」。真实用法是「手机上找到仓库，粘到电脑 / Termux 里 clone」。网页地址自己会补 `.git`，反过来要多一步手改 —— 两个都留 |
 
 `scripts/verify-detailacts.py` 在真实浏览器里走一遍：15 个动作都在、点「在浏览器打开」
 确实发起跳转、点「复制克隆地址」剪贴板拿到 `.git` 结尾的地址。
@@ -1431,6 +1431,19 @@ git grep -h -o -P "kind: '\K[a-z-]+" $t -- src/lib/routes.ts | sort -u
 - 真丢了并已补回：`issues`/`pulls` 白屏、详情面板 `browser` / `clone`、用户页「在浏览器打开主页」
 - 改名：`onUpdateHint` → `onUpdateMode`；「关于」从设置移到「我的 · 版本」
 - 有意删、不补：自动换线路（用户要求）、「正在选择线路…」文案、内置加速站列表
+
+本轮（v1.9.4）实跑的集合差数字，可直接用来复核有没有退化：
+
+| 项 | 历史并集 | 当前 | 历史有现在没有 |
+|---|---|---|---|
+| `Route.kind` | 24 | 24 | 0 |
+| `SheetName` | 26 | 26 | 0 |
+| 详情动作 key（`action('x'` / `acts.x`） | 15 | 15 | 0（`open` 改名 `browser`，不是丢） |
+| `aria-label` | 49 | 49 | 0 |
+| `DETAIL_ACTIONS` | 13 | 15 | 0（`browser` / `clone` 是补回来的） |
+| UI 中文文案 | 466 | 452 | 16，全部可解释 |
+
+那 16 条：`12 秒没数据会自动换线`（v1.9.2 有意删）、`komi-store 精选 · 点开装 APK`（v0.9.4 把商店从榜单流收进顶栏）、`Star 排行`（正则误判 —— 文案后面紧跟 `{starList.length > …}` 的 JSX 表达式，实际还在），其余是 `C++` / `Enter` / `72%` 这类被同一条正则顺带抓到的 CSS 与英文，不是 UI 文案。
 
 **这个方法的盲区**：只抽得到「名字」，抽不到「语义反了」。`openHomepage` 名字一直在、
 类型一直对，实际只复制不打开 —— 集合差看不出来，只有行为门禁（`verify-*.py` 点一下看
