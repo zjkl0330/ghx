@@ -9,9 +9,19 @@
 
 export const ACTION_ORDER_KEY = 'ghx.repo.actionorder'
 
-/** 15 个操作，顺序即默认顺序 */
+/**
+ * 被隐藏的操作。
+ *
+ * 和顺序分开存：顺序是「排成什么样」，隐藏是「看见哪些」。
+ * 合成一个对象存会让「恢复默认顺序」顺手把隐藏也清了 —— 那是用户没要求的动作。
+ * 同理，隐藏也要单独一个「全部显示」。
+ */
+export const ACTION_HIDDEN_KEY = 'ghx.repo.actionhidden'
+
+/** 16 个操作，顺序即默认顺序 */
 export const DETAIL_ACTIONS = [
   'star',
+  'history',
   'edit',
   'archive',
   'visibility',
@@ -49,6 +59,50 @@ export function normalizeActionOrder(raw: unknown): DetailActionId[] {
     if (!seen.has(id)) out.push(id)
   }
   return out
+}
+
+/**
+ * 隐藏清单归一化。
+ *
+ * 认不出 / 重复的直接丢掉：隐藏是不可见状态，一个拼错的 id 让某行凭空消失、
+ * 而用户找不到「它在哪儿被藏了」，比多显示一行难受得多。
+ */
+export function normalizeActionHidden(raw: unknown): DetailActionId[] {
+  const out: DetailActionId[] = []
+  const seen = new Set<string>()
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (typeof item !== 'string' || !KNOWN.has(item) || seen.has(item)) continue
+      seen.add(item)
+      out.push(item as DetailActionId)
+    }
+  }
+  return out
+}
+
+export function parseActionHidden(raw: string | null | undefined): DetailActionId[] {
+  if (!raw) return []
+  try {
+    return normalizeActionHidden(JSON.parse(raw))
+  } catch {
+    return []
+  }
+}
+
+export function serializeActionHidden(hidden: DetailActionId[]): string {
+  return JSON.stringify(normalizeActionHidden(hidden))
+}
+
+/** 隐藏 / 取消隐藏一项。返回新数组；没变化时返回同一引用。 */
+export function toggleActionHidden(
+  hidden: DetailActionId[],
+  id: DetailActionId,
+): DetailActionId[] {
+  const i = hidden.indexOf(id)
+  if (i < 0) return [...hidden, id]
+  const next = [...hidden]
+  next.splice(i, 1)
+  return next
 }
 
 export function parseActionOrder(raw: string | null | undefined): DetailActionId[] {
@@ -95,6 +149,22 @@ export function readActionOrder(): DetailActionId[] {
 export function writeActionOrder(order: DetailActionId[]): void {
   try {
     globalThis.localStorage?.setItem(ACTION_ORDER_KEY, serializeActionOrder(order))
+  } catch {
+    /* 写不进去也不影响本次会话 */
+  }
+}
+
+export function readActionHidden(): DetailActionId[] {
+  try {
+    return parseActionHidden(globalThis.localStorage?.getItem(ACTION_HIDDEN_KEY))
+  } catch {
+    return []
+  }
+}
+
+export function writeActionHidden(hidden: DetailActionId[]): void {
+  try {
+    globalThis.localStorage?.setItem(ACTION_HIDDEN_KEY, serializeActionHidden(hidden))
   } catch {
     /* 写不进去也不影响本次会话 */
   }

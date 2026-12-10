@@ -16,7 +16,7 @@
     · 漏 `ACTION_META` → 排序态崩在 `meta.label` 上。
 
 断言：
-  · 面板里 15 个动作全部渲染出来；
+  · 面板里 16 个动作全部渲染出来（v1.9.9 起多了「提交历史」）；
   · 「在浏览器打开」的副标题写的是加速站域名（空配置时是 github.com），
     不是写死 github.com；
   · 点「复制克隆地址」拿到的地址以 `.git` 结尾；
@@ -55,7 +55,7 @@ USER = {
 }
 
 EXPECTED = [
-    'Star', '编辑简介与话题', '归档仓库', '仓库主页', '项目自述',
+    'Star', '提交历史', '编辑简介与话题', '归档仓库', '仓库主页', '项目自述',
     '工作流', '发行版', '复刻', '复制仓库地址', '在浏览器打开',
     '复制克隆地址', '在 GitHub App 中打开', '下载源码 ZIP', '删除仓库',
 ]
@@ -91,6 +91,21 @@ def handle(route):
         body = {'resources': {'core': {'limit': 5000, 'remaining': 4900, 'reset': 1793800000}}}
     elif path.endswith('/releases') or path.endswith('/releases/latest'):
         body = []
+    elif path.endswith('/commits'):
+        # 提交历史页要的是数组。以前这里落到下面的 `body = REPO`，
+        # 页面直接崩成「l.map is not a function」—— mock 给错类型，
+        # 看着像 App 坏了，其实是门禁自己的坑。
+        body = [
+            {
+                'sha': 'a' * 40,
+                'commit': {
+                    'message': 'fix: 底栏玻璃按主题色调透',
+                    'author': {'name': 'zjkl', 'date': '2026-12-08T09:00:00Z'},
+                },
+                'author': {'login': OWNER, 'avatar_url': ''},
+                'parents': [{'sha': 'b' * 40}],
+            }
+        ]
     elif path.startswith('/repos/'):
         body = REPO
     else:
@@ -130,7 +145,9 @@ def main():
         ctx = browser.new_context(viewport={'width': 390, 'height': 844})
         pg = ctx.new_page()
         errs = []
+        seen_urls = []
         pg.on('pageerror', lambda e: errs.append(str(e)))
+        pg.on('request', lambda r: seen_urls.append(r.url))
         pg.route('**/*', handle)
         pg.goto(BASE, wait_until='domcontentloaded')
         pg.wait_for_timeout(1200)
@@ -192,7 +209,61 @@ def main():
         ok(bool(clone), f'复制出 .git 结尾的地址（{clone or "没有"}）')
         ok(clone == f'https://github.com/{OWNER}/ghx.git', '地址拼写正确')
 
-        print('[D] 无脚本错误')
+        print('[D] 提交历史：从操作面板直接进得去')
+        pg.click('.actrow:has-text("提交历史")')
+        pg.wait_for_timeout(1200)
+        body = pg.inner_text('body')
+        ok('提交历史' in body, '跳到了提交历史页')
+        # 整库历史不带 path=，看的是仓库本身
+        hist = [u for u in seen_urls if '/commits' in u]
+        print('    请求:', hist[-1] if hist else '(无)')
+        ok(bool(hist), '发起了 /commits 请求')
+        if hist:
+            ok('path=' not in hist[-1], f'是整库历史（不带 path=）：{hist[-1].split("?")[-1]}')
+            ok('/repos/' in hist[-1] and hist[-1].rstrip('/').split('?')[0].endswith('/commits'),
+               '请求打在仓库的 commits 端点')
+
+        print('[E] 隐藏 / 显示操作')
+        # 不用 go_back：这是单页应用，history 里只有一条，返回会掉到 about:blank。
+        # 重载回「仓库列表 → 详情面板」这条稳定路径。
+        pg.reload(wait_until='domcontentloaded')
+        pg.wait_for_timeout(1500)
+        pg.click('.rows .row')
+        pg.wait_for_timeout(900)
+        pg.click('.acts-foot .linkbtn')
+        pg.wait_for_timeout(500)
+        ok(pg.locator('.reorder-bar').count() > 0, '进了排序态')
+        ok(pg.locator('.acts.reorder .actrow').count() == len(EXPECTED) + 1, '排序列出全部动作（含当前仓库不可用的）')
+        pg.click('.actrow:has-text("复刻") .icon-btn')
+        pg.wait_for_timeout(400)
+        ok(pg.locator('.actrow.hidden:has-text("复刻")').count() == 1, '藏起来的那行在排序态里留着（灰着）')
+        pg.click('.reorder-bar .btn.ghost')
+        pg.wait_for_timeout(500)
+        shown = pg.eval_on_selector_all('.actrow .act-txt b', 'els => els.map(e => e.textContent.trim())')
+        print('    隐藏后:', shown)
+        ok(not any('复刻' in x for x in shown), '正常态里「复刻」消失了')
+        ok(any('提交历史' in x for x in shown), '其它操作不受影响')
+        foot = pg.inner_text('.acts-foot')
+        ok('已隐藏 1 项' in foot, f'页脚提示藏了几项：{foot!r}')
+
+        # 刷新后仍然藏着（存到 localStorage，不是会话态）
+        pg.reload(wait_until='domcontentloaded')
+        pg.wait_for_timeout(1500)
+        pg.click('.rows .row')
+        pg.wait_for_timeout(900)
+        shown2 = pg.eval_on_selector_all('.actrow .act-txt b', 'els => els.map(e => e.textContent.trim())')
+        ok(not any('复刻' in x for x in shown2), '重开 App 后依然是隐藏状态')
+
+        pg.click('.acts-foot .linkbtn')
+        pg.wait_for_timeout(500)
+        pg.click('.reorder-bar .linkbtn:has-text("全部显示")')
+        pg.wait_for_timeout(400)
+        pg.click('.reorder-bar .btn.ghost')
+        pg.wait_for_timeout(500)
+        shown3 = pg.eval_on_selector_all('.actrow .act-txt b', 'els => els.map(e => e.textContent.trim())')
+        ok(any('复刻' in x for x in shown3), '「全部显示」把它放回来了')
+
+        print('[F] 无脚本错误')
         ok(not errs, f'没有 pageerror（{errs[:2]}）')
 
         browser.close()

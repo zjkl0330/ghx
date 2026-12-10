@@ -5,9 +5,12 @@ import {
   DEFAULT_ACTION_ORDER,
   DETAIL_ACTIONS,
   moveAction,
+  normalizeActionHidden,
   normalizeActionOrder,
+  parseActionHidden,
   parseActionOrder,
   serializeActionOrder,
+  toggleActionHidden,
 } from '../action-order'
 
 describe('操作顺序解析', () => {
@@ -80,10 +83,54 @@ describe('动作表与渲染侧必须一一对上', () => {
     expect(missing).toEqual([])
   })
 
+  it('有「提交历史」这项，且真的接到了路由', () => {
+    expect(DETAIL_ACTIONS).toContain('history')
+    expect(new RegExp('acts\\.history\\s*=').test(sheet)).toBe(true)
+    expect(sheet).toContain('p.onOpenHistory()')
+  })
+
   it('排序面板的「全部 N 项」说的是实数', () => {
     const m = /列出全部 (\d+) 项/.exec(sheet)
     expect(m, '注释里没写项数了').not.toBe(null)
     expect(Number(m![1])).toBe(DETAIL_ACTIONS.length)
+  })
+})
+
+describe('隐藏操作', () => {
+  it('没存过就是「一个都没藏」', () => {
+    expect(parseActionHidden(null)).toEqual([])
+    expect(parseActionHidden('')).toEqual([])
+    expect(parseActionHidden('不是 JSON')).toEqual([])
+  })
+
+  it('未知 id 丢掉、重复的只留一次', () => {
+    expect(normalizeActionHidden(['zip', 'star', 'zip', '不存在的操作'])).toEqual(['zip', 'star'])
+  })
+
+  it('不是数组时返回空 —— 一个拼错的 id 不能把某行凭空藏掉', () => {
+    expect(normalizeActionHidden({ zip: true })).toEqual([])
+    expect(normalizeActionHidden('zip')).toEqual([])
+  })
+
+  it('切换是双向的，且不动原数组', () => {
+    const a = toggleActionHidden([], 'zip')
+    expect(a).toEqual(['zip'])
+    expect(toggleActionHidden(a, 'star')).toEqual(['zip', 'star'])
+    expect(toggleActionHidden(a, 'zip')).toEqual([])
+    // 原数组没被就地改
+    expect(a).toEqual(['zip'])
+  })
+
+  it('删仓库这项也能藏 —— 藏起来只是不显示，权限与二次确认都不变', () => {
+    expect(toggleActionHidden([], 'delete')).toEqual(['delete'])
+  })
+
+  it('顺序与隐藏互不影响：恢复默认顺序不会顺手全显示', () => {
+    // 两条偏好分两个 key 存，恢复默认只写 order
+    expect(DEFAULT_ACTION_ORDER).not.toContain('__hidden__')
+    const src = readFileSync(resolvePath(__dirname, '../action-order.ts'), 'utf8')
+    expect(src).toContain("ACTION_ORDER_KEY = 'ghx.repo.actionorder'")
+    expect(src).toContain("ACTION_HIDDEN_KEY = 'ghx.repo.actionhidden'")
   })
 })
 

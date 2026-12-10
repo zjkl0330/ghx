@@ -15,7 +15,10 @@ import { linkifyUrls } from '../lib/mdlink'
 import {
   DEFAULT_ACTION_ORDER,
   moveAction,
+  readActionHidden,
   readActionOrder,
+  toggleActionHidden,
+  writeActionHidden,
   writeActionOrder,
   type DetailActionId,
 } from '../lib/action-order'
@@ -38,6 +41,12 @@ interface Props {
   onOpenHome: () => void
   onOpenReadme: () => void
   onOpenWorkflows: () => void
+  /**
+   * 提交历史（整库）。
+   * 以前这条只在仓库页的代码页签上有入口，详情面板里没有 —— 而这个面板
+   * 是「关于这个仓库能做什么」的清单，翻历史正属于这一类。
+   */
+  onOpenHistory: () => void
   onOpenReleases: (tag?: string) => void
   onOpenForks: () => void
   /**
@@ -83,6 +92,7 @@ function relTime(iso: string): string {
 /** 排序面板要显示全部操作，包括当前仓库看不到的那些（非自己的仓库也能先排好） */
 const ACTION_META: Record<DetailActionId, { label: string; icon: IconName }> = {
   star: { label: 'Star / 取消 Star', icon: 'star' },
+  history: { label: '提交历史', icon: 'clock' },
   edit: { label: '编辑简介与话题', icon: 'dots' },
   archive: { label: '归档 / 取消归档', icon: 'archive' },
   visibility: { label: '转为私有 / 公开', icon: 'globe' },
@@ -118,6 +128,8 @@ export function RepoDetailSheet(p: Props) {
   const [copyFallback, setCopyFallback] = useState(false)
   /** 操作顺序：纯本地偏好，不分账号 */
   const [order, setOrder] = useState<DetailActionId[]>(() => readActionOrder())
+  /** 被藏起来的操作：纯本地偏好，和顺序分开存（「恢复默认顺序」不该顺手把隐藏也清了） */
+  const [hidden, setHidden] = useState<DetailActionId[]>(() => readActionHidden())
   const [arranging, setArranging] = useState(false)
   /** 上游对比结果（只在 fork 仓库上取）：落后 / 领先多少提交 */
   const [upstream, setUpstream] = useState<CompareResult | null>(null)
@@ -339,6 +351,20 @@ export function RepoDetailSheet(p: Props) {
     },
   )
 
+  /**
+   * 提交历史。
+   *
+   * 不带路径 = 整个仓库的历史。这里不按权限分支：任何能看见这个仓库的人
+   * 都能读它的提交（私有库另有令牌把关，读不到会在列表里报错，不是入口的问题）。
+   */
+  acts.history = action(
+    'history',
+    'clock',
+    '提交历史',
+    '这个仓库最近改了什么，点开看每条改动的文件',
+    async () => p.onOpenHistory(),
+  )
+
   if (canAdmin) {
     acts.edit = action('edit', 'dots', '编辑简介与话题', p.repo.description ?? '还没写简介', async () => {
       setDesc(p.repo.description ?? '')
@@ -533,6 +559,12 @@ export function RepoDetailSheet(p: Props) {
     setOrder(next)
     writeActionOrder(next)
     p.onToast('已恢复默认顺序')
+  }
+
+  function toggleHidden(id: DetailActionId) {
+    const next = toggleActionHidden(hidden, id)
+    setHidden(next)
+    writeActionHidden(next)
   }
 
   return (
@@ -806,9 +838,23 @@ export function RepoDetailSheet(p: Props) {
         )}
 
         {arranging && (
-          /* 控制条放在列表顶上：13 行铺满一屏时，底部的「完成」会被推到屏幕外 */
+          /* 控制条放在列表顶上：16 行铺满一屏时，底部的「完成」会被推到屏幕外 */
           <div className="reorder-bar">
-            <span>点箭头调整，改完自动保存</span>
+            <span>
+              箭头调顺序，眼睛控制显示 · 自动保存
+            </span>
+            {hidden.length > 0 && (
+              <button
+                className="linkbtn"
+                onClick={() => {
+                  setHidden([])
+                  writeActionHidden([])
+                  p.onToast('已全部显示')
+                }}
+              >
+                全部显示
+              </button>
+            )}
             <button className="linkbtn" onClick={resetOrder}>
               恢复默认
             </button>
@@ -819,20 +865,34 @@ export function RepoDetailSheet(p: Props) {
         )}
 
         {arranging ? (
-          /* 排序态：列出全部 15 项，包括当前仓库看不到的权限项 —— 用户是在排「自己的习惯」，
-             不该因为此刻点开的是别人的仓库就少排几项 */
+          /* 排序态：列出全部 16 项，包括当前仓库看不到的权限项 —— 用户是在排「自己的习惯」，
+             不该因为此刻点开的是别人的仓库就少排几项。被藏起来的那些也照列（灰着），
+             否则藏完就再也找不回来，只能清缓存。 */
           <div className="acts reorder">
             {order.map((id, i) => {
               const meta = ACTION_META[id]
+              const off = hidden.includes(id)
               return (
-                <div className="actrow reorder-row" key={id}>
+                <div className={`actrow reorder-row${off ? ' hidden' : ''}`} key={id}>
                   <span className="act-ic">
                     <Icon name={meta.icon} size={15} />
                   </span>
                   <span className="act-txt">
                     <b>{meta.label}</b>
-                    {!acts[id] && <i>当前仓库不可用</i>}
+                    {off ? (
+                      <i>已隐藏</i>
+                    ) : (
+                      !acts[id] && <i>当前仓库不可用</i>
+                    )}
                   </span>
+                  <button
+                    className="icon-btn"
+                    aria-label={off ? `显示「${meta.label}」` : `隐藏「${meta.label}」`}
+                    aria-pressed={!off}
+                    onClick={() => toggleHidden(id)}
+                  >
+                    <Icon name={off ? 'eyeOff' : 'eye'} size={14} />
+                  </button>
                   <button
                     className="icon-btn"
                     aria-label={`上移「${meta.label}」`}
@@ -856,7 +916,7 @@ export function RepoDetailSheet(p: Props) {
         ) : (
           <div className="acts">
             {order
-              .filter((id) => acts[id])
+              .filter((id) => acts[id] && !hidden.includes(id))
               .map((id) => (
                 <Fragment key={id}>{acts[id]}</Fragment>
               ))}
@@ -866,7 +926,7 @@ export function RepoDetailSheet(p: Props) {
         {!arranging && (
           <div className="acts-foot">
             <button className="linkbtn" onClick={() => setArranging(true)}>
-              调整操作顺序
+              {hidden.length > 0 ? `调整操作顺序 · 已隐藏 ${hidden.length} 项` : '调整操作顺序'}
             </button>
           </div>
         )}

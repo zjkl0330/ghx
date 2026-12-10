@@ -4914,6 +4914,10 @@ export default function App() {
             setPipelineRepo(detailRepo)
             leaveDetailFor({ kind: 'actions', owner: detailRepo.owner, repo: detailRepo.name })
           }}
+          /* 不带 ref：拿默认分支，和仓库页那颗时钟、浏览页共用同一份缓存键 */
+          onOpenHistory={() =>
+            leaveDetailFor({ kind: 'commits', owner: detailRepo.owner, repo: detailRepo.name })
+          }
           onOpenHome={() =>
             leaveDetailFor({
               kind: 'repo',
