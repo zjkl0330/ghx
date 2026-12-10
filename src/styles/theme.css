@@ -6321,10 +6321,11 @@ html[data-desktop='1'] ::-webkit-scrollbar-corner {
 }
 
 @media (orientation: landscape) and (max-height: 620px) {
-  /* 高度 / 圆角 / 离屏距离都走变量：压暗层读的是同一组数，改一处两边跟着变 */
-  :root {
-    --tabbar-h: 46px;
-    --tabbar-radius: 21px;
+  /* 高度 / 圆角 / 离屏距离都走变量：压暗层读的是同一组数，改一处两边跟着变。
+     和矮窗口那一段一样排除手表：表盘横过来也只有 46px 的高度富余。 */
+  :root:not([data-form='watch']):not([data-form='watch-round']):not([data-form='watch-square']) {
+    --tabbar-h: 48px;
+    --tabbar-radius: 24px;
     --tabbar-gap: 6px;
   }
 
@@ -8984,143 +8985,22 @@ html[data-motion='snappy'] .file-row:active {
   }
 }
 
-/* ─────────────── 矮窗口（安卓小窗 / 分屏 / 横屏手机） ─────────────── */
-
 /*
- * 安卓自由窗口与分屏里，窗口可能只有 320×360。
- * 竖屏小窗以前完全落在响应式规则之外 —— 横屏那条只认 orientation，于是固定头部
- * （账号栏 50 + 搜索 34 + 分段 30 + 间距）吃掉 128px，接近窗口的三分之一，
- * 列表只剩一行半。这一节只做两件事：把固定头部压扁、让弹层头部吸住。
+ * 顺序说明（这两段谁在后面，谁赢）：
  *
- * 阈值 520：覆盖 320×360 / 360×400 / 411×450 / 640×360 / 800×420，
- * 不碰正常竖屏（≥ 640 高）与平板横屏（1280×800）。
- */
-@media (max-height: 520px) {
-  /* 底栏从 58 收到 50；横屏另有 46 的规则，写在后面单独保留 */
-  :root {
-    --tabbar-h: 50px;
-  }
-
-  .topbar {
-    padding: 6px 12px 5px;
-    gap: 7px;
-  }
-
-  .search {
-    margin: 2px 12px 0;
-    height: 32px;
-  }
-
-  .segrow,
-  .seg {
-    margin: 6px 12px 0;
-  }
-
-  .app.with-tabs > .page {
-    padding-bottom: calc(var(--tabbar-h) + 14px + var(--safe-bottom));
-  }
-
-  .tabbar button {
-    font-size: 9.5px;
-  }
-
-  /*
-   * 弹层多让 6vh 给内容，抓手收细。
-   * 92vh 在 400 高的窗口里是 368px，顶部仍留 32px 露出遮罩 —— 点一下就能关，
-   * 不必非得找到右上角那个叉。
-   */
-  .sheet {
-    max-height: calc(92vh - var(--kb, 0px));
-    /* 必须归零：sticky 贴的是 padding box 的顶边，留着 10px 内边距就会在
-       头部上方留一条缝，滚动的行从缝里透出来（截图里能看到上一行的一半）。 */
-    padding-top: 0;
-  }
-
-  .grab {
-    height: 3px;
-    margin-bottom: 8px;
-  }
-
-  /*
-   * 头部吸附。
-   *
-   * 以前整块 .sheet 一起滚，13 个操作翻到下面时标题与关闭按钮都不在屏幕上了：
-   * 小窗里遮罩只剩顶上一条，想关只能按系统返回。sticky + 同色背景把头部钉住，
-   * 下面滚上来的行从它背后过去。
-   *
-   * 顶部 padding 从 .sheet 挪到这里：滚动容器带 padding 时 sticky 会停在 padding
-   * 内边缘，上面留一条 10px 的缝，滚动的行会从缝里透出来。
-   */
-  .sheet-head {
-    position: sticky;
-    top: 0;
-    z-index: 3;
-    background: var(--surface);
-    padding-top: 10px;
-    padding-bottom: 6px;
-    box-shadow: 0 1px 0 var(--line);
-  }
-
-  /*
-   * 头部下沿给 10px 渐隐。
-   * 吸附之后，下面滚上来的行会被头部硬切一半（截图里「发行版」只剩下半行），
-   * 一条纯色边看着像渲染坏了；渐变让切口糊掉，不额外占高度。
-   */
-  .sheet-head::after {
-    content: '';
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: -16px;
-    height: 16px;
-    background: linear-gradient(
-      to bottom,
-      var(--surface) 0%,
-      var(--surface) 38%,
-      transparent 100%
-    );
-    pointer-events: none;
-  }
-
-  /* 行也收一点，把省下的高度还给内容 */
-  .row {
-    padding: 9px 14px;
-  }
-}
-
-/*
- * 焦点框不能用浏览器默认的黑框。
+ * 「矮」和「像手表」共用同一个信号 —— 屏幕小。320×360 的小窗命中 max-height:520，
+ * 227×227 的表盘也命中；这两段写在同一个文件里时，谁在后面谁生效。
+ * 手表段原来是夹在前面的，于是表盘上的底栏被矮窗口压成 50px（横屏 46px），
+ * 而 `html[data-form^='watch'] .tabbar { height: var(--tabbar-h) }` 算的是 34，
+ * 实测盒子 50 —— 差的正好是一个被覆盖。
  *
- * 键盘或返回键把焦点落回列表行时，Chromium 会画一个 2px 纯黑 outline —— 浅色下
- * 像给整行套了个黑边（小窗截图里一眼就能看到），深色下又几乎看不见。
- * 换成品牌蓝、向内收，既保留「焦点在哪」的提示，也不破坏观感。
+ * 现在两段都挪到文件末尾、手表段在后：同时命中时「更窄的那件事」赢。
+ * 表盘放不下一排 48px 的图标，电话小窗也用不着 34px 的微型胶囊。
+ *
+ * 小窗这一档另外排除了手表（` :root:not([data-form^='watch'])`），
+ * 320×360 这种「又小又方」的视口因此不会再被当成表盘 —— 2026-08 从这里
+ * 冒出来过一次：底栏只剩 34px、整段手表样式套在电话窗口上，弹层也变成全屏。
  */
-.row:focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: -2px;
-}
-
-/* 横屏小窗保持 46px 底栏（写在后面，盖掉上面的 50） */
-@media (max-height: 520px) and (orientation: landscape) {
-  :root {
-    --tabbar-h: 46px;
-  }
-}
-
-/* 极矮（≤ 400，如 320×360）：弹层几乎全屏，标题再小一档 */
-@media (max-height: 400px) {
-  .sheet {
-    max-height: calc(96vh - var(--kb, 0px));
-  }
-
-  .page-title {
-    font-size: 18px;
-  }
-
-  .row {
-    padding: 8px 14px;
-  }
-}
 
 /* ─────────────────── 手表（Wear OS / 安卓 11+） ─────────────────── */
 
@@ -10356,5 +10236,152 @@ html[data-form^='watch'] .about-ava {
   .readerdoc-body {
     padding-left: 24px;
     padding-right: 24px;
+  }
+}
+
+/* ─────────────── 矮窗口（安卓小窗 / 分屏 / 横屏手机） ─────────────── */
+
+/*
+ * 安卓自由窗口与分屏里，窗口可能只有 320×360。
+ * 竖屏小窗以前完全落在响应式规则之外 —— 横屏那条只认 orientation，于是固定头部
+ * （账号栏 50 + 搜索 34 + 分段 30 + 间距）吃掉 128px，接近窗口的三分之一，
+ * 列表只剩一行半。这一节只做两件事：把固定头部压扁、让弹层头部吸住。
+ *
+ * 阈值 520：覆盖 320×360 / 360×400 / 411×450 / 640×360 / 800×420，
+ * 不碰正常竖屏（≥ 640 高）与平板横屏（1280×800）。
+ */
+@media (max-height: 520px) {
+  /*
+   * 底栏从 62 收到 52；横屏另有 48 的规则（见文件末尾那条 landscape）。
+   *
+   * 这两条只该作用于手机小窗。表盘（227×227）同样矮，但那一档要的是 34px 的
+   * 一排图标，不是 50px 的胶囊 —— 所以手表段必须排在这一段之后，用它自己的
+   * `--tabbar-h: 34px`（选择器带 html[data-form^='watch']）把这里盖回去。
+   * 只改这一处变量不够：46 那条是媒体查询里的 :root，特异性与手表段持平，
+   * 靠的是顺序，所以手表段整段挪到了文件末尾。
+   */
+  :root:not([data-form='watch']):not([data-form='watch-round']):not([data-form='watch-square']) {
+    --tabbar-h: 52px;
+  }
+
+  .topbar {
+    padding: 6px 12px 5px;
+    gap: 7px;
+  }
+
+  .search {
+    margin: 2px 12px 0;
+    height: 32px;
+  }
+
+  .segrow,
+  .seg {
+    margin: 6px 12px 0;
+  }
+
+  .app.with-tabs > .page {
+    padding-bottom: calc(var(--tabbar-h) + 14px + var(--safe-bottom));
+  }
+
+  .tabbar button {
+    font-size: 9.5px;
+  }
+
+  /*
+   * 弹层多让 6vh 给内容，抓手收细。
+   * 92vh 在 400 高的窗口里是 368px，顶部仍留 32px 露出遮罩 —— 点一下就能关，
+   * 不必非得找到右上角那个叉。
+   */
+  .sheet {
+    max-height: calc(92vh - var(--kb, 0px));
+    /* 必须归零：sticky 贴的是 padding box 的顶边，留着 10px 内边距就会在
+       头部上方留一条缝，滚动的行从缝里透出来（截图里能看到上一行的一半）。 */
+    padding-top: 0;
+  }
+
+  .grab {
+    height: 3px;
+    margin-bottom: 8px;
+  }
+
+  /*
+   * 头部吸附。
+   *
+   * 以前整块 .sheet 一起滚，13 个操作翻到下面时标题与关闭按钮都不在屏幕上了：
+   * 小窗里遮罩只剩顶上一条，想关只能按系统返回。sticky + 同色背景把头部钉住，
+   * 下面滚上来的行从它背后过去。
+   *
+   * 顶部 padding 从 .sheet 挪到这里：滚动容器带 padding 时 sticky 会停在 padding
+   * 内边缘，上面留一条 10px 的缝，滚动的行会从缝里透出来。
+   */
+  .sheet-head {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: var(--surface);
+    padding-top: 10px;
+    padding-bottom: 6px;
+    box-shadow: 0 1px 0 var(--line);
+  }
+
+  /*
+   * 头部下沿给 10px 渐隐。
+   * 吸附之后，下面滚上来的行会被头部硬切一半（截图里「发行版」只剩下半行），
+   * 一条纯色边看着像渲染坏了；渐变让切口糊掉，不额外占高度。
+   */
+  .sheet-head::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -16px;
+    height: 16px;
+    background: linear-gradient(
+      to bottom,
+      var(--surface) 0%,
+      var(--surface) 38%,
+      transparent 100%
+    );
+    pointer-events: none;
+  }
+
+  /* 行也收一点，把省下的高度还给内容 */
+  .row {
+    padding: 9px 14px;
+  }
+}
+
+/*
+ * 焦点框不能用浏览器默认的黑框。
+ *
+ * 键盘或返回键把焦点落回列表行时，Chromium 会画一个 2px 纯黑 outline —— 浅色下
+ * 像给整行套了个黑边（小窗截图里一眼就能看到），深色下又几乎看不见。
+ * 换成品牌蓝、向内收，既保留「焦点在哪」的提示，也不破坏观感。
+ */
+.row:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+/* 横屏小窗保持 48px 底栏（写在后面，盖掉上面的 52）。
+   同样排除手表：表盘上 48px 已经吃掉五分之一屏高。 */
+@media (max-height: 520px) and (orientation: landscape) {
+  :root:not([data-form='watch']):not([data-form='watch-round']):not([data-form='watch-square']) {
+    --tabbar-h: 48px;
+  }
+}
+
+/* 极矮（≤ 400，如 320×360）：弹层几乎全屏，标题再小一档 */
+@media (max-height: 400px) {
+  .sheet {
+    max-height: calc(96vh - var(--kb, 0px));
+  }
+
+  .page-title {
+    font-size: 18px;
+  }
+
+  .row {
+    padding: 8px 14px;
   }
 }

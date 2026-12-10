@@ -302,9 +302,14 @@
            */
           var vw = window.innerWidth || document.documentElement.clientWidth || 0
           var vh = window.innerHeight || document.documentElement.clientHeight || 0
-          if (vw > 0 && vh > 0 && vw <= 340 && vh <= 400) {
+          /*
+           * 320 宽、比宽高出一截的视口是安卓自由窗口的默认最小尺寸（320×360），
+           * 不是表盘 —— 宽高比 0.89 正好落在手表区间里，光看比例分不开。
+           */
+          var isMinWindow = vw >= 300 && vh > vw + 8
+          if (vw > 0 && vh > 0 && vw <= 340 && vh <= 400 && !isMinWindow) {
             var vratio = vw / vh
-            if (vratio >= 0.68 && vratio <= 1.45) root.dataset.form = 'watch'
+            if (vratio >= 0.68 && vratio <= 1.3) root.dataset.form = 'watch'
           }
         } catch (e) {}
       })()

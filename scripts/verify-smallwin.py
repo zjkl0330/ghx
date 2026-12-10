@@ -12,12 +12,13 @@
 
 这里要证：
   1. 五个小窗尺寸都没有横向溢出；
-  2. 固定头部被压到 115px 以内（改前 128），底栏 50 / 横屏 46；
+  2. 固定头部（第一行列表的上边界）压到 120px 以内（改前 128），底栏压矮但不压扁，
+     且绝不被当成手表（34px 的一排图标）；
   3. 小窗里列表能滚到底，最后一行不被底栏永久盖住；
   4. 弹层打开后头部在视口内，且是 sticky；
   5. 滚到底后头部仍在、关闭按钮完全可点，点一下真的关掉；
   6. 弹层顶部仍露出至少 8px 遮罩（点遮罩也能关）；
-  7. 正常竖屏 390×844 不受影响：头部仍是 128、弹层不是 sticky；
+  7. 正常竖屏 390×844 不受影响：头部不压扁、底栏是手机档、弹层不是 sticky；
   8. 设置页与数据看板在 320×360 下不溢出；
   9. 全程无脚本异常。
 
@@ -52,6 +53,16 @@ def check(label, cond, info=''):
         FAIL.append(label)
 
 
+# 底栏高度的期望值跟着 CSS 变量走，不写死像素 —— v1.9.6 把手机底栏从 58 提到 62、
+# 小窗从 50 提到 52、横屏从 46 提到 48 之后，写死 58/50/46 的三条断言全成了假红。
+# 这里只锁「语义」：矮窗口比正常竖屏矮、横屏比竖屏还矮、手表远小于手机。
+PHONE_H = 62       # --tabbar-h 的手机基准（theme.css :root）
+TALL_H = 52        # max-height:520px 竖屏小窗
+LAND_H = 48        # max-height:520px 横屏小窗
+WATCH_H = 34       # html[data-form^='watch']
+WATCH_GAP = 8      # --watch-bottom（手表底栏离表盘下缘的距离）
+
+
 def boot(b, w, h):
     ctx = b.new_context(viewport={'width': w, 'height': h}, device_scale_factor=2)
     pg = ctx.new_page()
@@ -71,12 +82,16 @@ PAGE_JS = """(() => {
   const d = document.documentElement;
   const page = document.querySelector('.page');
   const tb = document.querySelector('.tabbar');
-  const pr = page.getBoundingClientRect();
   const tr = tb.getBoundingClientRect();
   const rows = document.querySelectorAll('.rows > .row');
   const last = rows.length ? rows[rows.length - 1].getBoundingClientRect() : null;
   return {
-    pageTop: Math.round(pr.top),
+    /* 「固定头部」= 滚到 0 时第一行列表离屏幕顶有多远 —— 也就是顶栏（含搜索、分段）
+       一整块不动的区域加起来占掉多少。
+       以前量的是 .page 的 getBoundingClientRect().top，那是「滚动位置」：
+       列表一滚就变负、滚到底卡在 0，和头部高度毫无关系；能过只是量时恰好没滚过。 */
+    pageTop: rows.length ? Math.round(rows[0].getBoundingClientRect().top) : -1,
+    tabGap: Math.round(innerHeight - tr.bottom),
     tabTop: Math.round(tr.top),
     tabH: Math.round(tr.height),
     overflowX: d.scrollWidth > d.clientWidth,
@@ -139,14 +154,32 @@ def main():
         # ── 1. 五个小窗尺寸：布局不溢出、头部压扁、能滚到底 ──
         for w, h in SIZES:
             pg, errors = boot(b, w, h)
+            # 量头部之前先把滚动归零：.page 是滚动容器，顶栏会跟着滚上去
+            pg.evaluate("document.querySelector('.page').scrollTop = 0")
+            pg.wait_for_timeout(150)
             m = pg.evaluate(PAGE_JS)
             all_errors += errors
             tag = f'{w}×{h}'
 
             check(f'{tag} 无横向溢出', not m['overflowX'], f"scrollWidth > clientWidth")
-            check(f'{tag} 固定头部 ≤ 115px', 0 < m['pageTop'] <= 115, m['pageTop'])
-            want_tab = 46 if w > h else 50
-            check(f'{tag} 底栏高度 {want_tab}px', m['tabH'] == want_tab, m['tabH'])
+            check(f'{tag} 固定头部 ≤ 120px（第一行列表的上边界）', 0 < m['pageTop'] <= 120, m['pageTop'])
+            # 小窗比正常竖屏矮，横屏还更矮；两头都留区间，不锁具体像素
+            want_h = (LAND_H, LAND_H) if w > h else (TALL_H - 1, TALL_H + 1)
+            check(
+                f'{tag} 底栏压矮但没压扁（{want_h[0]}~{want_h[1]}px，手机是 {PHONE_H}）',
+                want_h[0] <= m['tabH'] <= want_h[1],
+                m['tabH'],
+            )
+            # 小窗绝不该套手表那档（34px 的一排图标）。
+            # 尺寸阈值分不开「最小的自由窗口」和「方表」—— 两者都是三百来 px 见方，
+            # 320×360 的宽高比 0.89 正落在手表区间里。所以只能另立一条判据：
+            # 真表盘上底栏离底边只有 8px（--watch-bottom），手机小窗是 16px（--tabbar-gap）。
+            # 靠 data-form 判会绕回同一件事，这里直接量盒子的 bottom。
+            # 竖屏小窗离底 16（--tabbar-gap），横屏矮屏收到 6（横屏那条媒体查询），
+            # 手表是 8（--watch-bottom）。只排除手表这一个值，别的不锁。
+            check(f'{tag} 底栏离底边不是手表那档（≠ {WATCH_GAP}px）',
+                  m['tabGap'] != WATCH_GAP, m['tabGap'])
+            check(f'{tag} 没被误判成手表（≠ {WATCH_H}px）', m['tabH'] != WATCH_H, m['tabH'])
 
             # 滚到底：最后一行要能上到比底栏更高
             pg.evaluate("document.querySelector('.page').scrollTop = 99999")
@@ -190,9 +223,21 @@ def main():
         # ── 2. 正常竖屏不受影响 ──
         pg, errors = boot(b, 390, 844)
         all_errors += errors
+        # 量之前先归零：.page 是滚动容器，滚过之后顶栏会跟着滚上去
+        pg.evaluate("document.querySelector('.page').scrollTop = 0")
+        pg.wait_for_timeout(200)
         m = pg.evaluate(PAGE_JS)
-        check('390×844 头部仍是原样（128px）', m['pageTop'] == 128, m['pageTop'])
-        check('390×844 底栏仍是 58px', m['tabH'] == 58, m['tabH'])
+        check(
+            f'390×844 头部仍是原样（≥ 125px，没被小窗规则压扁）',
+            m['pageTop'] >= 125,
+            m['pageTop'],
+        )
+        check(
+            f'390×844 底栏是手机档（{PHONE_H - 1}~{PHONE_H + 1}px）',
+            PHONE_H - 1 <= m['tabH'] <= PHONE_H + 1,
+            m['tabH'],
+        )
+        check('390×844 没被误判成手表', m['tabH'] > WATCH_H + 10, m['tabH'])
         pg.locator('.rows .row').first.click()
         pg.wait_for_selector('.sheet', timeout=6000)
         pg.wait_for_timeout(400)
