@@ -107,9 +107,11 @@ def main():
         open_detail(pg)
         labels = [t.strip() for t in pg.locator('.acts .actrow .act-txt b').all_inner_texts()]
         check('详情里有「在 GitHub App 中打开」', '在 GitHub App 中打开' in labels, labels)
+        # 只要求「在复制仓库地址之后」：v1.9.4 把「复制克隆地址」插进了两者中间，
+        # 再钉「紧邻」就是在断言一个已经不存在的排布。
         check(
-            '就排在「复制仓库地址」后面',
-            labels.index('在 GitHub App 中打开') == labels.index('复制仓库地址') + 1,
+            '排在「复制仓库地址」之后',
+            labels.index('在 GitHub App 中打开') > labels.index('复制仓库地址'),
             labels,
         )
         hint = row(pg).inner_text()

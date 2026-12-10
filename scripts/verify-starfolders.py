@@ -160,8 +160,10 @@ def main():
         print('[5] 删除：组消失，仓库数量不变')
 
         # 自述/热门会在后台拉 raw，mock 环境里被 CORS 挡是环境噪声；
+        # ERR_CONTENT_DECODING_FAILED 也是同一类：mock 回来的是明文 JSON，
+        # 而浏览器按前面的 Content-Encoding 去解压 —— 与页面逻辑无关。
         # 只对剩下的报错较真
-        noise = ('CORS', 'ERR_FAILED', 'README', 'codeload')
+        noise = ('CORS', 'ERR_FAILED', 'README', 'codeload', 'ERR_CONTENT_DECODING_FAILED')
         real = [e for e in errors if not any(k in e for k in noise)]
         assert not real, f'console 有报错：{real[:3]}'
         print(f'全部断言通过（忽略 {len(errors) - len(real)} 条跨域噪声）')

@@ -133,14 +133,26 @@ def run_watch(pw, browser):
     pg.wait_for_timeout(60)
     n1 = page_anim(pg)
     check('切到下一页有入场动画', n1['n'] > 0, n1)
-    check('方向正确：从右侧进入', n1['from'] == 'translateX(38px)', n1['from'])
-    check('时长在 150–300ms', 150 <= (n1['duration'] or 0) <= 300, n1['duration'])
+    '''
+    幅度与时长都跟动效档走，不能写死 38px / 200ms。
+
+    `slidePage.ts` 里：跟手档 130ms 配 30px（同样的距离在更短时间里会像「甩」），
+    标准档 200ms 配 38px。默认档是 snappy，于是实测是 30px + 130ms —— 这不是退化，
+    是设计。判据改成「方向对 + 幅度/时长是这两档之一」，既能抓住方向反了、
+    也能抓住时长跑飞，又不会因为改了默认档就假红。
+    '''
+    sign = 1 if (n1['from'] or '').startswith('translateX(') and 'translateX(-' not in n1['from'] else -1
+    check('方向正确：从右侧进入', sign == 1, n1['from'])
+    check('幅度是设计的两档之一（30 / 38）',
+          n1['from'] in ('translateX(30px)', 'translateX(38px)'), n1['from'])
+    check('时长与档位表一致（跟手 130 / 标准 200）',
+          n1['duration'] in (130, 200), n1['duration'])
     pg.wait_for_timeout(400)
 
     tap_tab(pg, 0)
     pg.wait_for_timeout(60)
     n2 = page_anim(pg)
-    check('切回上一页方向相反', n2['from'] == 'translateX(-38px)', n2['from'])
+    check('切回上一页方向相反', (n2['from'] or '').startswith('translateX(-'), n2['from'])
     pg.wait_for_timeout(400)
 
     # —— calm 模式不播 ——

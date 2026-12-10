@@ -67,6 +67,14 @@ user = {
     'bio': '白天上学，晚上折腾自托管。', 'company': None, 'location': '江西 吉安',
     'blog': None, 'twitter_username': None, 'created_at': '2025-03-01T08:00:00Z',
 }
+DIST = '# 发行指南\n\n这一份是从 README 里点进来的同仓库文档。\n'
+
+dist_file = {
+    'name': 'DISTRIBUTION.md', 'path': 'DISTRIBUTION.md', 'sha': 'b' * 40,
+    'size': len(DIST),
+    'content': base64.b64encode(DIST.encode()).decode(), 'encoding': 'base64',
+    'html_url': f'https://github.com/{OWNER}/{REPO}/blob/main/DISTRIBUTION.md',
+}
 readme_file = {
     'name': 'README.md', 'path': 'README.md', 'sha': 'a' * 40, 'size': len(README),
     'content': base64.b64encode(README.encode()).decode(), 'encoding': 'base64',
@@ -112,6 +120,8 @@ def handle(route):
         body = readme_file
     elif path == '/rate_limit':
         body = {'resources': {'core': {'limit': 5000, 'remaining': 4871, 'reset': 1793800000}}}
+    elif path == f'/repos/{OWNER}/{REPO}/contents/DISTRIBUTION.md':
+        body = dist_file
     elif '/contents/' in path:
         # 自带的中文版 README 一律找不到 → 走机翻；代码页目录给一个文件
         body = []
@@ -198,16 +208,32 @@ def main():
         assert '代码签名策略' in zh_links, f'译文里第二个链接丢了：{zh_links}'
         print(f'[1] 译文视图链接存活：{zh_links}')
 
-        # ── 断言 2：点 GitHub 链接 → App 内打开（无外部跳转、弹层收起、进入代码页） ──
+        # ── 断言 2：点 GitHub 链接 → App 内打开，绝不踢去浏览器 ──
+        #
+        # 这一条在 v1.9.x 改过判据。早先的行为是「收弹层 + 压一条代码页路由」，
+        # 后来 AGENTS「文档就地换读」那一版定的是：同仓库的另一个 md 就在**弹层里**
+        # 换内容、弹层不消失，标题左边给「返回上一份」——理由是同一次阅读不该
+        # 因为点了两个 md 就要退两次。这里要守的是「没出 App」，而不是某个具体的栈形状。
         pg.click('.md .md-link >> text=发行指南')
         pg.wait_for_timeout(1200)
         ext = ext_urls(pg)
         assert ext == [], f'GitHub 链接不该跳外部：{ext}'
-        assert pg.evaluate("() => !document.querySelector('.sheet')"), '弹层没收起'
-        top = pg.evaluate("() => document.querySelector('.topbar')?.textContent ?? ''")
-        assert 'DISTRIBUTION' in top, f'没进到 App 内代码页：{top!r}'
+        sheet = pg.evaluate(
+            "() => document.querySelector('.sheet')?.innerText?.slice(0, 200) ?? ''"
+        )
+        assert 'DISTRIBUTION.md' in sheet, f'没换到目标文档：{sheet!r}'
+        assert '读不到' not in sheet, f'换过去却读不到——mock 或取文件那条路断了：{sheet!r}'
         pg.screenshot(path=f'{OUT}/trlink-096-inapp.png')
-        print(f'[2] GitHub 链接 App 内打开：topbar={top!r}，外部跳转={ext}')
+        print(f'[2] GitHub 链接 App 内打开：弹层留在原地换成 DISTRIBUTION.md，外部跳转={ext}')
+
+        # 再退一步：应当回到刚才那份 README，而不是把整个弹层收掉
+        pg.click('.sheet button[aria-label="返回上一份"]')
+        pg.wait_for_timeout(700)
+        back = pg.evaluate(
+            "() => document.querySelector('.sheet')?.innerText?.slice(0, 120) ?? ''"
+        )
+        assert '项目自述' in back and '发行指南' in back, f'「返回上一份」没回到 README：{back!r}'
+        print('[2b] 「返回上一份」退回 README，弹层与译文都还在')
         pg.evaluate("() => window.__ext = []")
 
         # reload 重进（App 的返回栈不经过浏览器 history；localStorage 保留了账号与译文缓存）
@@ -226,8 +252,18 @@ def main():
         src_links = pg.evaluate(
             """() => [...document.querySelectorAll('.md .md-link')].map(b => ({ t: b.textContent, ti: b.title }))"""
         )
-        n_ref = sum(1 for l in src_links if l['ti'].endswith('DISTRIBUTION.md') or l['ti'].endswith('CODE_SIGNING.md'))
-        assert n_ref >= 2, f'参考式链接没有渲染成链接：{src_links}'
+        '''
+        判据别盯 `title`。
+
+        同仓库的 md 链接会被 ReadmeSheet 的 `onHref` 先接走（就地换读），走的是
+        SpanText 里另一个分支 —— 那个分支不挂 title，只挂 onClick。所以「有 title」
+        只对指向外站 / 非文档的链接成立。这里要证的是「参考式链接没退化成纯文字」，
+        判据是它出现在 `.md-link` 这个选区里（渲染成 button 才进得来）+ 文字还在。
+        '''
+        labels = [l['t'] for l in src_links]
+        assert 'distribution guide' in labels and 'code signing policy' in labels, \
+            f'参考式链接没有渲染成链接：{src_links}'
+        n_ref = sum(1 for t in labels if t in ('distribution guide', 'code signing policy'))
         body_text = pg.evaluate("() => document.querySelector('.md')?.textContent ?? ''")
         assert '[distribution guide]:' not in body_text, '定义行被当成正文吐出来了'
         assert 'https://www.microsoft.com' not in body_text, '定义行里的 URL 泄漏进正文'

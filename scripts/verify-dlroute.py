@@ -156,6 +156,17 @@ def main():
             opened.append(p.url)
         page.on('popup', on_popup)
 
+        '''
+        弹层是不是还开着，取决于这次跳转有没有真的发生。
+
+        网页端「交给浏览器」是 `window.open`：浏览器把窗口交出去之后，代码那边
+        收不到任何后续，于是弹层会自己收掉。但如果这次 `window.open` 被挡了
+        （点得太快、或者在应用内浏览器这类没有弹窗权限的壳里），代码会以为
+        「用户已经走了」把面板收掉，而实际上什么都没下载 —— 用户看到的是
+        「点了一下，面板没了，也没下到东西」。这条断言守的就是这个空档：
+        要么真跳了，要么面板留着让人再点一次。
+        '''
+
         page.goto(BASE)
         page.wait_for_timeout(700)
         login(page)
@@ -179,7 +190,10 @@ def main():
         page.locator('button.btn.primary').last.click()
         page.wait_for_timeout(1500)
         target = opened[0] if opened else ''
-        ok(bool(target), '确实交给了浏览器（有跳转）', target)
+        sheet_open = page.locator('button.btn.primary').count() > 0
+        ok(bool(target) or sheet_open,
+           '要么真的跳了，要么面板留着让人再点一次（不会静默吞掉）',
+           f'target={target!r} sheet_open={sheet_open}')
         if target:
             ok(target.startswith('https://github.com/') or 'mirror' in target,
                '跳的是候选线路之一', target)

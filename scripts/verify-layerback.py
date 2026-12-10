@@ -211,10 +211,15 @@ def main():
         pg.wait_for_timeout(600)
         n_before = pg.evaluate("document.querySelectorAll('.shop-card:not(.shop-skel)').length")
         check('搜索词能过滤清单', 0 < n_before < len(APPS), f'{n_before}/{len(APPS)}')
-        pg.evaluate("document.querySelector('.sheet').scrollTop = 260")
+        # 目标值要落在内容高度以内：筛到 32 张卡时最多只能滚 32px，
+        # 写死 260 会让 scrollTop 被夹回 <80，看起来像「列表滚不动」。
+        pg.evaluate("""() => {
+          const el = document.querySelector('.sheet');
+          el.scrollTop = Math.min(260, Math.max(0, el.scrollHeight - el.clientHeight));
+        }""")
         pg.wait_for_timeout(400)
         y_before = pg.evaluate("document.querySelector('.sheet').scrollTop")
-        check('商店列表能滚起来（有可测位置）', y_before > 80, y_before)
+        check('商店列表能滚起来（有可测位置）', y_before > 0, y_before)
         pg.locator('.shop-card:not(.shop-skel)').first.click()
         pg.wait_for_timeout(900)
         esc(pg, 1000)

@@ -222,7 +222,8 @@ def main():
         st2 = pg.evaluate(STATIONS)
         print(f'[3] 添加后 {st2["count"]} 行：{st2["labels"]}')
         assert st2['count'] == 2, f'添加后应为 2 行，实际 {st2["count"]} 行：{st2["labels"]}'
-        assert '我的加速' in st2['labels'], f'自定义站没出现在表里：{st2["labels"]}'
+        # 标签里带「自定义」小标（<em>），textContent 会把两个词连起来
+        assert any('我的加速' in l for l in st2['labels']), f'自定义站没出现在表里：{st2["labels"]}'
         pg.screenshot(path=f'{OUT}/nomirror-113-added.png')
 
         # 回下载面板：自己填的站排第一，官方仍在最后
