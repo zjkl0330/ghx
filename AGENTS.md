@@ -10,10 +10,15 @@
 
 ## 30 秒上手
 
+> **改功能之前先看 [`FEATURES.md`](./FEATURES.md)**。它把「现在有哪些功能、每条由谁保证它还在」
+> 列成了表，还标出了 10 处没有门禁的死角。删或替换任何东西之前，先在它里面搜一遍 ——
+> 很多功能不是被删掉的，是被替换掉的，替代品往往能力更窄。
+
 ```bash
 cd /workspace/ghx
 npx tsc -b                 # 类型检查（noUnusedLocals 开着，未用变量会报错）
 npx vitest run             # 单测，必须全绿
+python3 scripts/verify-features-doc.py   # FEATURES.md 与代码是否还一致
 pnpm build                 # vite 构建到 dist/
 
 # 预览端口必须是 4173：scripts/verify-*.py 里硬编码了这个地址，
