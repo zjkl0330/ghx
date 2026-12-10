@@ -961,6 +961,55 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - **`package.json` 加 `typecheck: tsc -b`**：根 `tsconfig.json` 是空 `files` + 只用 `references`，`npx tsc --noEmit` 在根上什么都不检查、永远 0 错。这个假绿放过了一个 `openHomepage is not defined`，用户点「打开主页」整页白屏。
   - 验收：单测 2177 → 2225（`routes` 41 条含防回流断言、`action-order` 14 条含「三处清单一一对上」与「外链必须走加速站」）；新脚本 `verify-routes.py`（三集合互校）与 `verify-detailacts.py`（真浏览器点 15 个动作、剪贴板拿 `.git`），`verify-userpage.py` 加 6 条顶栏与行为断言。反向验证 5 次全红：撤 `pushTo` 的归一、撤恢复现场的归一、改 `acts.browser` 名、把「打开主页」退回只复制、删掉顶栏按钮。
 
+- **v1.9.9**：底栏真的透、产物下载有出口、操作清单能藏也能翻历史。
+  用户装 1.9.8 之后一条消息里报了六件事，下面是逐条的落地。
+  - **底栏通透度**：「按现在这个主题色要像展示的那样透」。问题不在 alpha —— 在 tint
+    的颜色。白 tint + `saturate(190%)` 会把背后那片 `#0D1117` 抠成**青灰**
+    （真机截图量出 `rgb(18,30,38)`，色相偏了 8 个单位），整块比页面亮一截，
+    再加上 `::before` 铺到 44% 的白纱和 `0 12px 30px/26%` 的黑鞋底，读起来就是
+    「一块灰板敷在页面上」。改法：tint 换冷灰 `226,233,245`、alpha `0.075 → 0.05`、
+    sat `190% → 150%`、白纱 `0.14/0.1` → `0.07/0.05` 且只走 18%、投影收到 `0.16`。
+    浅色 alpha `0.1 → 0.06`，选中药丸 `0.55` 白 → `0.3` 白 + accent 8%
+    （原来是一块淡蓝实心片，把背后文字整块盖住）。三档 `clear / normal / thick`
+    同步下移一档，保持 `clear < normal < thick` 的单调关系。
+  - **`verify-glass.py` 加了「穿透率」硬指标**：在胶囊背后铺纯黑 / 纯白底板，
+    量玻璃内部被推成什么色。这一条必须是像素级的 —— computed style 里的 `alpha: 0.075`
+    看不出「挡掉了多少」，而当时其余所有断言在旧配方下都是绿的。
+    实测曲线 `0.05→L15 / 0.075→L15 / 0.13→L19 / 0.18→L23 / 0.35→L35 / 0.60→L53`，
+    阈值卡 `L ≤ 18`（再亮就是肉眼能看见的灰纱）。
+    采样点也踩过坑：最初取「第 2、3 格之间的缝」，量到的是文字抗锯齿和投影；
+    取「第一格左侧 1px」量到的是圆角；最后落在**胶囊 padding 内的正中**
+    （纵 8.5%，横 50%），那里既没有药丸也没有图标。
+  - **「下载交给浏览器切换不了」**：`mustInner` 里算了 `kind === 'artifact'`，
+    于是产物那颗按钮永远 `disabled`。产物确实要令牌，但浏览器的 401 是它自己会报的错，
+    用户没有任何风险，禁用它只会让人以为坏了。现在 `mustInner` 只剩
+    「原生壳里的安装包」，产物放开，并在按钮下面写清「多半 401，App 不会拦你」。
+  - **「产物下载完成没有跳转选项」**：`installable === false` 那一支下完只弹一句
+    「已保存」，面板上除了「关闭」什么都没有。现在 `done` 且非安装包时给一颗
+    「打开 / 用其他应用」—— 走同一条 `shareApk`（投到公共「下载/ghx」再弹选择器）。
+    原生侧顺带修了两处**只对 APK 成立**的假设：`ApkInstaller.share` 不再对 zip
+    索要「安装未知应用」权限；`ApkExporter` 的 MIME 由扩展名给，不再一律写成 APK
+    （zip 写成 APK 会让系统拉安装器报「无法解析软件包」）。
+  - **「仓库操作页可以隐藏操作」**：原来只能排序。隐藏清单单独一个 key
+    （`ghx.repo.actionhidden`）保存 —— 和顺序分开，是因为「恢复默认顺序」不该顺手
+    把隐藏也清了。排序态每行多一颗眼睛，藏起来的行留在列表里（灰着）+ 控制条上的
+    「全部显示」，否则藏完就再也找不回来。
+  - **「提交历史在仓库操作里可以直接点开」**：`DETAIL_ACTIONS` 15 → 16 项，
+    `history` 排在 `star` 之后，接到 `leaveDetailFor({kind:'commits'})`。
+  - 新增 `scripts/verify-dlartifact.py`（13 条）。它**分两段判**：真机上「不能切」的
+    根因在源码表达式里，网页端复现不出来，而冒充原生（塞 `window.androidBridge`）
+    会把存储栈带进「Preferences 插件没实现」的崩溃 —— 所以静态段读源码钉
+    `mustInner` 与 `disabled` 表达式，实跑段钉网页端仍该成立的部分。
+  - `verify-detailacts.py` 扩到 30 条：提交历史入口 + 整库请求不带 `path=` +
+    隐藏/显示 + 重开仍隐藏 + 「全部显示」。mock 补了 `/commits`（回对象会让页面崩成
+    `l.map is not a function`，看着像 App 坏了，其实是门禁自己的坑）、
+    `/actions/workflows`、真 zip 的 `/logs`。
+  - 验收：单测 2228 → 2235；`tsc -b` 0 错；`vite build`；JVM chunked ALL PASS；
+    Javac 单编 `ApkInstaller`（带 `-sourcepath`）通过；
+    glass / detailacts / dlartifact / dlroute / commits / smallwin 全绿。
+    反向验证两次：把 `mustInner` 写回旧式 → dlartifact 第一项立刻红；
+    把 tint 改回白 0.6 → glass 的穿透率断言红（L53 > 18）。
+
 - **v1.9.8**：仓库提交历史补上「整库」入口。
   - 路由、`CommitsPage`、`Link` 分页、`DiffView` 全都在，`routeTitle` 也分得清
     「提交历史 / xxx 的历史」—— **唯独入口漏了**：clock 按钮长在 `CodePage` 上，

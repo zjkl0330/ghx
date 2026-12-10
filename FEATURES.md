@@ -30,7 +30,8 @@
 | 位置 | 必须同时存在几处 | 漏一处看到什么 |
 |---|---|---|
 | 新增 `Route.kind` | ① `routes.ts` 联合 ② `App.tsx` 的 `route?.kind === 'x'` 分支 ③ 生成侧（`mdlink` / `clipboard-link`） | 整屏空白，返回键要按两下 |
-| 新增仓库详情动作 | ① `DETAIL_ACTIONS` ② `ACTION_META` ③ `acts.xxx = action(...)` ④ 注释里的项数 | 不出现 / 排序态白屏 / 显示「当前仓库不可用」 |
+| 新增仓库详情动作 | ① `DETAIL_ACTIONS` ② `ACTION_META` ③ `acts.xxx = action(...)` ④ 注释里的项数 ⑤ 排序态的隐藏开关自动带上（走 `order.map`，不用改） | 不出现 / 排序态白屏 / 显示「当前仓库不可用」 |
+| 改下载模式的强制规则 | ① `mustInner` 表达式（`src/ui/DownloadSheet.tsx`） ② 那颗按钮的 `disabled` ③ `verify-dlartifact.py` 的静态段 | 按钮变灰、点不动，且不说原因 —— 用户会当成坏了 |
 | 新增弹层 | ① `SheetName` ② `App.tsx` 的 `{sheet === 'x' && ...}` ③ 进来的入口 | 定义了但没人能打开 |
 | 新增设置项 | ① `SettingsPage` 的 Props 回调 ② 实际渲染 ③ 落盘与冷启动读回 | 改了重启就没了 |
 | 改 UI 文案 / 按钮名 | ① 组件 ② 门禁脚本里断言它的那句 | 测试还在断言旧文案，改完就红 —— 这时**先想清楚**是测试该改还是功能丢了 |
@@ -99,7 +100,7 @@
 | `batchpick` | 批量动作选择（归档 / 取消归档 / 加话题） | 多选后操作条 | 检 |
 | `visibility` | 批量执行 + 逐条回执 | 同上 | 检 |
 | `mirrors` | 加速站管理（加、删、测速） | 设置 | 检 |
-| `download` | 统一下载面板（测速选线、进度、ETA） | 更新 / 附件 / ZIP | 检 |
+| `download` | 统一下载面板（测速选线、进度、ETA） | 更新 / 附件 / ZIP / 产物 | 检（`verify-dlroute` / `verify-dlartifact`） |
 | `zipConfirm` | 源码 ZIP 二次确认 | 仓库页 chip | 检 |
 | `dlHistory` | 下载记录 | 设置 → 本机数据 | 检 |
 | `update` | 检查更新 + 通道切换 | 我的 / 设置 | 检 |
@@ -142,14 +143,18 @@
 
 ---
 
-## 4. 仓库详情：15 个动作（`src/lib/action-order.ts`）
+## 4. 仓库详情：16 个动作（`src/lib/action-order.ts`）
 
-**顺序默认本地、不分账号**，用户可在弹层里自己拖排序、一键恢复默认。
+**顺序与隐藏都是本地偏好、不分账号**。排序态里每行三颗按钮：眼睛（显示 / 隐藏）、
+上移、下移；控制条上有「全部显示」「恢复默认」「完成」。
+隐藏清单单独存一个 key（`ghx.repo.actionhidden`）——「恢复默认顺序」不该顺手把隐藏也清了。
+被藏起来的动作**仍然列在排序态里**（灰着），否则藏完就再也找不回来。
 三处清单必须对齐（`__tests__/action-order.test.ts` 有断言）。
 
 | id | 名字 | 说明 | 保证 |
 |---|---|---|---|
 | `star` | Star / 取消 Star | 多账号模式下交给选择面板 | 检 |
+| `history` | 提交历史 | 整库历史；`leaveDetailFor({kind:'commits'})`，不带 `ref` 与 `path` | 检 |
 | `edit` | 编辑简介与话题 | 中文逗号 / 顿号都能当分隔符 | 检 |
 | `archive` | 归档 / 取消归档 | 归档后只读，可撤销 | 检 |
 | `visibility` | 转为私有 / 公开 | **会永久失去 star 与 watcher**，强制二次确认 | 检 |
@@ -320,7 +325,7 @@
 | 冷启动快照 | 仓库列表与热门榜单落盘，打开即有内容 | 检 |
 | 后台不轮询 | 前台 + 可见 + 过了最小间隔三条件同时成立才轮询 | 检 |
 | 加速站 | 包里不预置任何第三方，自己加、自己测速 | 检 |
-| 网络超时与重试 | 12 秒无数据判死；写操作不自动重试（有副作用） | 检 |
+| 网络超时与重试 | 12 秒无数据判死**并报错**（不换线路，见下面「自动换线路」那一行）；写操作不自动重试（有副作用） | 检 |
 | 204 无体 | `NULL_BODY_STATUS` 显式绕开，不信 `res.body` | 检 |
 
 ---
@@ -458,6 +463,8 @@ xvfb-run -a python3 scripts/verify-userpage.py
 | v1.9.3 | 补回 `issues` / `pulls` 白屏；接回 `milestoneExists` |
 | v1.9.4 | 补回详情面板 `browser` / `clone`；用户页「打开主页」真的打开；`typecheck` 改 `tsc -b` |
 | v1.9.5 | 建立本清单；新增 `scripts/verify-features-doc.py` 让清单与代码不会漂；CI 桌面版不再被 APK 失败连坐 |
+| v1.9.8 | 补「整库提交历史」入口（`RepoPage` 头部时钟）；返回不丢已翻的页 |
+| v1.9.9 | 底栏玻璃按主题色调透（冷灰 tint / alpha 0.05 / 白纱减半）；产物的「交给浏览器」放开；产物下完给「打开 / 用其他应用」；操作清单可隐藏；动作表加 `history`（15 → 16）；热门榜在两份额度都到头时说「等一分钟」而不是甩 GitHub 原文 |
 
 **下次更新这里时**：改了 `routes.ts` / `backnav.ts` / `action-order.ts` 任何一处，
 先跑 `python3 scripts/verify-features-doc.py`，它会告诉你哪张表缺行。
