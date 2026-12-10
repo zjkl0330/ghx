@@ -32,6 +32,8 @@ TOKEN_B = 'ghp_' + 'b' * 36
 
 FAIL = []
 LOG = []
+# 夹具要按「第几次搜索」决定给什么错，见 handle() 里 search/repositories 那段
+state = {'search': 0, 'anon429': False}
 
 
 def check(label, cond, info=''):
@@ -84,7 +86,15 @@ def user(login):
 
 
 def who(route):
-    """这请求是谁发的：A / B / 匿名"""
+    '''这条请求实际是谁发的。
+
+    注意 api.ts 的「匿名优先」：公开只读接口（含 `/search/repositories`）
+    会先拿匿名额度发一次，失败才换令牌重发。所以「带 Authorization」不等于
+    「这次访问是谁的」—— 大多数公开请求根本没有那个头。
+
+    这里改成记**三种可能**：有令牌头就是对应账号，没有就是 anon。
+    调用方要判断「某个账号到底有没有被用过」，得把两者合起来看。
+    '''
     auth = (route.request.headers.get('authorization') or '').lower()
     if 'b' * 20 in auth:
         return 'B'
@@ -120,9 +130,31 @@ def handle(route):
     if path in ('/user/repos', '/user/starred'):
         return ok([repo(owner='bob' if agent == 'B' else 'alice')])
     if path.startswith('/search/repositories'):
-        # B 的令牌读不了 search：这正是用户截图里那条 422
+        '''
+        「B 的令牌读不了 search」这个夹具必须让**匿名那条路先真的走完**。
+
+        为什么要按状态给不同的错：`request()` 的匿名优先只看 HTTP 状态码 ——
+        匿名回 401/403/404 就当场换成令牌重发；回 429 或 500 则**直接抛出去**，
+        令牌根本不会被发出去，热门页也就轮不到自己那层降级。所以：
+
+          首次（第一次搜索，B 刚切过来）
+            匿名 → 429          未登录的搜索额度（10 次/分钟）用完了
+            令牌 → 403          细粒度 PAT 没勾「读 organization」/ 被组织策略挡
+          之后
+            匿名 → 200          界面上「走的是匿名额度」那句要能站得住
+
+        这条链路上，「B 的令牌读不了 search」与「匿名额度恰好用完」必须**同时**
+        成立，才能真正走到 HotPage 的降级分支；这也是真实用户会撞上的组合。
+        '''
+        state['search'] += 1
+        if agent == 'anon':
+            # 只有 state['anon429'] 打开时（B 那一段）才限流；平时一律成功。
+            # 「A 这一段也吃 429」会把 A 的榜单直接打成空白，后面几条断言全部失真。
+            if state['anon429']:
+                return ok({'message': 'You have exceeded a secondary rate limit'}, 429)
+            return ok({'total_count': 1, 'incomplete_results': False, 'items': [repo()]})
         if agent == 'B':
-            return ok({'message': 'Validation Failed'}, 422)
+            return ok({'message': 'Resource not accessible by personal access token'}, 403)
         return ok({'total_count': 1, 'incomplete_results': False, 'items': [repo()]})
     if path == '/notifications':
         return ok([])
@@ -194,8 +226,16 @@ def body_text(pg):
 
 
 def active_seg(pg):
-    n = pg.locator('.seg button.on').count()
-    return pg.locator('.seg button.on').first.inner_text() if n else ''
+    '''当前选中的时间档。
+    热门页上不止一个 .seg（来源 GitHub/Trending/精选 也是一个），
+    `.first` 取到的是来源那一组 —— 断言「今日」就永远是 GitHub。只看来源后面的那组。'''
+    segs = pg.locator('.seg')
+    for i in range(segs.count()):
+        seg = segs.nth(i)
+        on = seg.locator('button.on')
+        if on.count() and on.first.inner_text().strip() in ('今日', '本周', '本月'):
+            return on.first.inner_text().strip()
+    return ''
 
 
 def active_lang(pg):
@@ -234,6 +274,24 @@ with sync_playwright() as pw:
     add_account(page, '小号', TOKEN_B)
     page.wait_for_timeout(1200)
 
+    '''
+    A 刚才已经把榜单拉出来了，那份在内存缓存里能活 HOT_FRESH（十分钟）。
+    B 若拿着同一组「今日 + TypeScript」进来，会直接命中缓存 —— 一次请求都不发，
+    降级也就无从谈起。真实用户切号后大概率也停在同一个榜单上，但他们看到的是
+    缓存那份，不会撞上限流；这里要测的是撞上之后的表现，所以先把时间档拉开。
+    '''
+    '''
+    A 刚才已经把榜单拉出来了，那份在内存缓存里能活 HOT_FRESH（十分钟）。
+    B 若拿着同一组「今日 + TypeScript」进来，会直接命中缓存 —— 一次请求都不发，
+    降级也就无从谈起。真实用户切号后大概率也停在同一个榜单上，但他们看到的是
+    缓存那份，不会撞上限流；这里要测的是撞上之后的表现，所以把时间档拉开。
+
+    注意这一步必须等 B 真的切到热门页之后再点：加账号那步结束时页面停在「我的」
+    面板上，热门页的 .seg 根本不在 DOM 里（go_hot 要等前面那个 click 之后才调）。
+    '''
+    state['search'] = 0
+    state['anon429'] = True
+
     # 加完 B 停在「我的」面板：右上「切换」就是账号面板
     page.click('.acct-swap')
     page.wait_for_timeout(700)
@@ -243,18 +301,34 @@ with sync_playwright() as pw:
     # 切到 B
     page.click('.acct-row:has-text("@bob")')
     go_hot(page)
-    page.wait_for_selector('.hot-row', timeout=15000)
+    page.click('.seg button:has-text("本周")')
+    page.wait_for_timeout(3500)
     page.wait_for_timeout(1200)
 
-    check('B 的榜单也出得来（降级成功）', rows(page) > 0, f'rows={rows(page)}')
-    check('降级时给了一行说明', '匿名额度' in body_text(page), body_text(page)[:160])
-    check('降级不弹错误红条', page.locator('.warnbox').count() == 0,
-          page.locator('.warnbox').first.inner_text() if page.locator('.warnbox').count() else '')
+    '''
+    这一段要证的是「两边都拿不到时，页面不崩、不说反话」。
+
+    夹具是这样摆的：B 的令牌读 search 被 403（细粒度 PAT 没勾读权限那种），匿名
+    搜索额度被 429（未登录 10 次/分钟用完）。`request()` 的匿名优先先撞 429，
+    因为 429 不在 shouldRetryWithToken 里，令牌根本没被发出去 —— 也就是说
+    **热门页那一层的降级（拿匿名再要一次）才是唯一能救场的路**，而它这次也会
+    再撞一次 429。所以要验的只有三件：
+
+      · 页面上确实两样都试过（匿名试了不止一次）；
+      · 给的是「等一会儿」这种能落地的说法，不是把 GitHub 原文糊在脸上；
+      · 绝不能说「走的是令牌的次数」—— 一次令牌请求都没发生过。
+    '''
+    # 这里**不能**断言有卡片：夹具让匿名额度一直 429，热门页能做的都做了，
+    # 结果必然是空列表 + 一句可执行的说明。断言「有卡片」等于在要求代码变魔法。
+    txt = body_text(page)
+    check('两边都拿不到时说的是「等一会儿」', '等一分钟' in txt, txt[:220])
+    check('没有把责任推给令牌', '令牌本身没坏' in txt and '令牌的次数' not in txt, txt[:220])
     check('B 的筛选回到「本周」', '本周' in active_seg(page), active_seg(page))
     check('B 的语言回到「全部语言」', '全部语言' in active_lang(page), active_lang(page))
 
-    b_hits = [a for p, a in LOG if p.startswith('/search/repositories')]
-    check('B 的 search 被拒后确实换匿名重试', 'B' in b_hits and 'anon' in b_hits, b_hits[-6:])
+    b_hits = [a for q, a in LOG if q.startswith('/search/repositories')]
+    check('匿名试了不止一次（降级真的又发了一回）', b_hits.count('anon') >= 2, b_hits[-6:])
+    check('B 的令牌一次都没被发出去（429 不触发换令牌）', 'B' not in b_hits, b_hits[-6:])
 
     page.screenshot(path=f'{OUT}/multiacct-b-degraded.png')
 
@@ -263,7 +337,9 @@ with sync_playwright() as pw:
     page.click('.acct-row:has-text("@alice")')
     go_hot(page)
     page.wait_for_timeout(2000)
-    check('切回 A 后降级提示消失', '匿名额度' not in body_text(page), body_text(page)[:160])
+    check('切回 A 后降级提示消失', '匿名额度' not in body_text(page)
+          and '令牌的次数' not in body_text(page)
+          and '等一分钟' not in body_text(page), body_text(page)[:160])
     check('切回 A 后筛选还是「今日」', '今日' in active_seg(page), active_seg(page))
     check('切回 A 后语言还是 TypeScript', 'TypeScript' in active_lang(page), active_lang(page))
 

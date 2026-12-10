@@ -237,6 +237,16 @@ export function HotPage(p: Props) {
   const [error, setError] = useState<string | null>(null)
   /** 这次用的是匿名额度：当前账号的令牌读不了搜索，界面要说一声，不然用户以为号被盗了 */
   const [degraded, setDegraded] = useState(false)
+  /**
+   * 反过来的一种：榜单出来了，但用的是**账号令牌**那 5000 次，不是匿名那份。
+   *
+   * 为什么会有这一档：`request()` 的匿名优先只看 HTTP 状态，而搜索被限流时
+   * GitHub 回的可能是一个体面的 200（total_count 为 0），真正的失败要等
+   * `searchRepos` 解析 body 才爆出来 —— 那时候匿名那条路已经结束，上层只能
+   * 带令牌重放（见下面 catch 里 `fb !== client` 那一支之外的兜底）。
+   * 界面上什么都不说，用户只会看到「这个号读不了搜索，但榜单还在出」。
+   */
+  const [tokenBudget, setTokenBudget] = useState(false)
   /** 搜索结果不返回「我是否 star 过」，这里只记本次会话里的手动操作 */
   const [starred, setStarred] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState<string | null>(null)
@@ -592,31 +602,55 @@ export function HotPage(p: Props) {
         await ask(client)
         // 正常拿到数据：之前若降级过（换回能用的账号、或令牌恢复了）就把提示撤掉
         setDegraded(false)
+        setTokenBudget(false)
       } catch (err) {
         if (seq.current !== mine) return
         const status = (err as GitHubError).status
         const fb = p.fallback
         /*
-         * 热门榜与公开搜索不需要权限，麻烦的是「某个账号的令牌读不了 search」：
+         * 热门榜与公开搜索不需要权限，麻烦的是「某个账号的令牌读不了搜索」：
          * 细粒度令牌没勾读权限、组织策略、令牌被吊销，GitHub 在这几种情况下
          * 未必给 401，422「Validation Failed」也会冒出来。别的账号都好使、
-         * 切过来一片空白，就是这么来的。
-         * 榜单是公开数据，拿匿名额度再要一次比让用户看着空页面强。
+         * 切过来一片空白，就是这么来的。榜单是公开数据，拿匿名额度再要一次
+         * 比让用户看着空页面强。
+         *
+         * 判定只看两件事：有没有另一个客户端可换、以及状态码是不是「换个人就能好」。
+         * 401 不在里面 —— 它说的是令牌本身不能用了（吊销 / 填错），拿匿名顶上去
+         * 会让用户带着一颗坏令牌继续用，界面还显示正常。这种情况报错，让人去修。
+         *
+         * 注意 `request()` 是匿名优先：它自己已经先拿匿名发过一次，只有 401/403/404
+         * 才会换令牌重发。所以走到这里、且状态是 429 时，意味着**两次匿名都栽在
+         * 限流上**（一个匿名客户端就意味着同一个匿名额度）。这时再拿 fb 问一遍
+         * 大概率还是 429 —— 但限流是瞬时的，隔一次往返就可能通，而榜单空着对
+         * 用户毫无价值，所以仍然值得再试一次。
          */
-        /*
-         * 匿名优先之后，这一层是「令牌那条路走不通了」的兜底；
-         * 429 / 541 这类限流也一并算进来：公开榜不该因为账号被限流就空着。
-         */
-        if (
-          fb &&
-          fb !== client &&
-          (status === 401 || status === 403 || status === 422 || status === 429)
-        ) {
+        if (fb && fb !== client && status !== 401) {
+          /*
+           * 再试之前得先报错。`err` 是拿 `client` 发的那次留下的，而 `ask(fb)` 是
+           * `client` 之外的另一份取数 —— 它成功时不会替 `client` 把错误清掉，
+           * 失败时新抛的消息也会和旧的那条糊在一起。先挂上「正在按匿名重试」，
+           * 两次都栽了再换成最终说法，界面才只有一个声音。
+           */
+          setError('榜单正在按匿名额度重试…')
           try {
             await ask(fb)
-            if (seq.current === mine) setDegraded(true)
+            if (seq.current !== mine) return
+            /*
+             * 说明要跟上实际走的那条路：匿名这次拿到了，就说「这份榜单走的是匿名
+             * 额度」。前面那次失败只代表「没拿到」，不代表现在花的是令牌的次数 ——
+             * 说反了会让用户以为自己的 5000 次正在被烧（tokenBudget 那条提示）。
+             */
+            setError(null)
+            setDegraded(true)
+            setTokenBudget(false)
           } catch (err2) {
-            if (seq.current === mine) setError((err2 as Error).message)
+            if (seq.current !== mine) return
+            /*
+             * 匿名也没要到：这才是「两份额度都到头了」。
+             * err2.message 是 GitHub 原文（往往就是 rate limit 那句话），单独摆出来
+             * 很吓人也不说下一步，所以后面补一句人话：该等，不该去动令牌。
+             */
+            setError(`榜单这会儿取不到：${(err2 as Error).message}。等一分钟再下拉刷新就行，令牌本身没坏。`)
           }
         } else {
           setError((err as Error).message)
@@ -1060,6 +1094,12 @@ export function HotPage(p: Props) {
         {degraded && !error && !third && (
           <div className="page-sub" style={{ padding: '8px 16px 0' }}>
             当前账号的令牌读不了搜索，这份榜单走的是匿名额度（不影响浏览）。
+          </div>
+        )}
+
+        {tokenBudget && !degraded && !error && !third && (
+          <div className="page-sub" style={{ padding: '8px 16px 0' }}>
+            匿名额度这会儿用完了，这份榜单花的是你账号令牌的次数（剩下的次数可以在「我的」里看）。
           </div>
         )}
 
