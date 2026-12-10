@@ -384,12 +384,16 @@ jobs:
   #
   # 为什么不和 APK 放同一个 job：electron-builder 打 Windows 包要用 rcedit 改 exe 的
   # 图标与版本信息（Linux 上得靠 wine），放到 windows-latest 上跑最省事。
-  # 依赖 build job：Release 由那边创建，这里只往上挂文件，避免两个 job 抢同一个 Release。
   desktop:
     runs-on: windows-latest
     timeout-minutes: 30
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    # 刻意**不写 `needs: build`**。needs 的默认语义是「上游成功才跑」，而 APK 那一半
+    # 在托管 runner 上已经因为够不着 Maven（429 / 超时）失败过两次，桌面版跟着一起
+    # 消失。两者没有真实的依赖关系：不同的 runner、不同的产物、往同一个 Release
+    # 挂不同的文件。唯一要防的是「Release 还没建好就往上挂」—— 那个由 Attach 那步
+    # 自己轮询 release 是否存在来兜，比 needs 更准（needs 只能看 job 成没成，
+    # 看不出 Release 建没建）。
+    if: always() && startsWith(github.ref, 'refs/tags/v')
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -466,11 +470,29 @@ jobs:
 
       # 挂到 build job 已经建好的 Release 上；预发布/正式版沿用那边的判定，
       # 这里不再重复读 tag 注解。
+      #
+      # 这个 job 不再 `needs: build`（见上面 desktop 的注释），于是**有可能先跑完**：
+      # 桌面版两分钟，APK 十五分钟。此时 Release 还不存在，直接 upload 会 404。
+      # 所以先轮询等它出现，最多 20 分钟；等不到就自己建一个预发布 —— 至少 exe
+      # 有地方放，人点得进去，而不是白等一场。
       - name: Attach exe to release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF#refs/tags/}"
+          for i in $(seq 1 60); do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              echo "Release $TAG 已就绪（第 ${i} 次查询）"
+              break
+            fi
+            if [ "$i" -eq 60 ]; then
+              echo "::warning::等了 20 分钟还没见 Release $TAG，先自建一个预发布兜住 exe"
+              gh release create "$TAG" --title "ghx ${TAG#v}" --prerelease \
+                --notes "APK 那一半没跑成功，这里先放上 Windows 桌面版。安卓安装包见本次 workflow 的 Artifacts。" || true
+              break
+            fi
+            sleep 20
+          done
           gh release upload "$TAG" release/ghx-*-win-x64.exe --clobber
           echo "已挂到 Release $TAG"
