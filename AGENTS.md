@@ -920,6 +920,14 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - 踩坑：动画进行中用 Playwright 截图会拍到「双帧叠影」（前一帧背景 + 当前帧弹层），看着像弹层半透明 —— 实际渲染没这回事，所以 `verify-motion.py` 的截图挪到落定后，动效由 `getAnimations()` / `animation-delay` 数值断言证明。
   - 验收：`verify-motion.py` 17 条，反向验证（抽掉 `.page` / `.sheet` 动画与整块 delay）挂 5 条。
 
+- **v1.9.2–1.9.5**（同一批，起因是用户一句「对比，之前所有的有没有少功能？」）：把 79 个 tag 和当前版本做了一次功能对账，补回三处被迭代吞掉的东西。方法见「功能对账」一节。
+  - **v1.9.2**：删掉下载自动换线路。用户原话「我选了哪个就用哪个」—— 12 秒不动就自己换一条，看着像「网慢」，实际是「App 不听话」。现在线路只由用户选，失败就报失败。
+  - **v1.9.3**：`issues` / `pulls` 两个 `Route.kind` **没有渲染分支** —— 从 md 链接或剪贴板链接进来就是白屏。它们本来就不是独立页面，是 `RepoPage` 的页签，进栈前用 `withListTab` 归一成 `{kind:'repo', tab}`，`pushTo` / `replaceTopTo` / 老存档恢复三处都要过。同一版把 `milestoneExists` 接回列表页（v0.7.0 起是死代码）：筛选里留着一个已删掉的里程碑名，列表会恒空。
+  - **v1.9.4**：详情面板补回「在浏览器打开」（`browser`）与「复制克隆地址」（`clone`），13 → 15 项。`browser` 走 `repoPageUrl(mirror, …)` 而不是 `github.com` —— 替代它的「在 GitHub App 中打开」恰好走 github.com，而这批用户打不开。`clone` 给 `.git` 地址，用途是「手机上找到、粘到电脑上 clone」。
+  - **v1.9.4（同一批）**：用户页「打开主页」真的打开。这个按钮从 v1.0.1 起就叫「打开主页」，点下去只复制地址 —— 当年把「正文链接不许丢给浏览器」那条规则套到了用户自己按的按钮上。现在拆成 `copyHomepage` / `openHomepageInBrowser`，顶栏补回外链图标按钮（`aria-label` 对比时发现它消失了）。
+  - **`package.json` 加 `typecheck: tsc -b`**：根 `tsconfig.json` 是空 `files` + 只用 `references`，`npx tsc --noEmit` 在根上什么都不检查、永远 0 错。这个假绿放过了一个 `openHomepage is not defined`，用户点「打开主页」整页白屏。
+  - 验收：单测 2177 → 2225（`routes` 41 条含防回流断言、`action-order` 14 条含「三处清单一一对上」与「外链必须走加速站」）；新脚本 `verify-routes.py`（三集合互校）与 `verify-detailacts.py`（真浏览器点 15 个动作、剪贴板拿 `.git`），`verify-userpage.py` 加 6 条顶栏与行为断言。反向验证 5 次全红：撤 `pushTo` 的归一、撤恢复现场的归一、改 `acts.browser` 名、把「打开主页」退回只复制、删掉顶栏按钮。
+
 - **v1.9.1**（稳定版）：能匿名读的就不花令牌，冷启动的响应落盘，后台不再替用户轮询。
   - **公开只读接口先拿匿名额度发**（`lib/anon.ts` + `GitHubClient.request`）：匿名配额是与令牌那 5000 次**完全分开**的另一份预算，公开仓库的元信息、自述、目录、发行版、分支、语言、公开搜索都能匿名拿到同样的字节。匿名回 404（私有仓库）/ 401 / 403（要登录、被限流）后再换令牌重发一次 —— 多花一次往返，省下一次令牌额度。
   - **分类写成白名单 + 黑名单双表**：`PUBLIC_GET` 列可匿名的路径，`PERSONAL_GET` 列「看着公开、实际跟人走」的（`/user`、`/user/starred/o/r` 的 star 状态、通知、订阅、collaborators、actions）。个人表优先 —— 宁可多用一次令牌，也不发一个必然失败的匿名请求。`/search/code` 明确不放：匿名本来就要登录。
@@ -1389,3 +1397,41 @@ WebView 前端（1 MB）+ Capacitor 与 AndroidX 的 dex（约 3.4 MB）。
 
 `scripts/verify-detailacts.py` 在真实浏览器里走一遍：15 个动作都在、点「在浏览器打开」
 确实发起跳转、点「复制克隆地址」剪贴板拿到 `.git` 结尾的地址。
+
+## 功能对账：怎么证明「一个没少」（v1.9.4 起的通用方法）
+
+「这次改动有没有把老功能吞掉」不能靠印象，也不能靠把 79 个 tag 逐个 checkout 手点。
+可复制的方法是：**在全部历史提交上抽结构化的标识，做集合差**，只对差出来的那几个
+去人眼确认。
+
+```bash
+TAGS=$(git tag --sort=creatordate)
+# 1) UI 中文文案：JSX 文本节点（>…<）与单引号字符串，只在 .tsx 里抽
+for t in $TAGS; do git grep -o -P "(?<=>)[\x{4e00}-\x{9fa5}][^<>{}]{1,20}(?=<)" $t -- 'src/**/*.tsx'; done
+# 2) 枚举成员：SheetName / Route.kind
+git grep -h -o -P "kind: '\K[a-z-]+" $t -- src/lib/routes.ts | sort -u
+# 3) 回调名：SettingsPage 的 props 列表
+# 4) aria-label / DETAIL_ACTIONS / RepoDetailSheet 的 acts.xxx
+```
+
+**要一起抽的六样**（少了任何一样都会漏判）：
+
+| 抽什么 | 代表 | 历史有、现在没有意味着 |
+|---|---|---|
+| UI 中文文案 | 按钮 / 标题 / toast | 入口被删或被改写 |
+| `SheetName` 成员 | 弹层 | 某个弹层没人能打开了 |
+| `Route.kind` 成员 | 页面 | 某个路由落不到页面（= 白屏，v1.9.3） |
+| `SettingsPage` 回调 | 设置项 | 设置项消失 |
+| `DETAIL_ACTIONS` / `acts.xxx` | 仓库详情动作 | 功能还在库里、按钮没了（v1.9.4） |
+| `aria-label` | 顶栏图标按钮 | 图标按钮消失但**测试和用户都容易忽略**（本轮就是这么发现用户页少了一个按钮的） |
+
+**差出来的每一条都要给出「消亡史」**（哪个版本、被什么换掉、换掉的理由今天还成不成立），
+不能只报「少了」—— 有些是有意删的，有些是改名，有些是真丢了。本轮 79 个 tag 的结论：
+
+- 真丢了并已补回：`issues`/`pulls` 白屏、详情面板 `browser` / `clone`、用户页「在浏览器打开主页」
+- 改名：`onUpdateHint` → `onUpdateMode`；「关于」从设置移到「我的 · 版本」
+- 有意删、不补：自动换线路（用户要求）、「正在选择线路…」文案、内置加速站列表
+
+**这个方法的盲区**：只抽得到「名字」，抽不到「语义反了」。`openHomepage` 名字一直在、
+类型一直对，实际只复制不打开 —— 集合差看不出来，只有行为门禁（`verify-*.py` 点一下看
+真的跳没跳）能拦住。所以集合差 + 行为断言两样都要，缺一都会假绿。
