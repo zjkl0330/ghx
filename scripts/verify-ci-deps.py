@@ -42,3 +42,45 @@ if fail:
 print('✓ desktop 不再被 build 失败连坐')
 print('✓ desktop 只在 tag 上跑，且用 always() 绕过默认的成功门槛')
 print('✓ Attach 自己等 Release 出现（最多 20 分钟），等不到就自建预发布兜住 exe')
+
+
+# 4) 版本号只有一个来源：两个 job 都要自己算 steps.ver，不许直接用 github.ref_name
+#    （带 v，会把 exe 命名成 ghx-1.9.4-win-x64.exe）也不许直接读 package.json
+raw = pathlib.Path('.github/workflows/build-apk.yml').read_text()
+lines = raw.splitlines()
+def job_body(name):
+    start = None
+    for i, ln in enumerate(lines):
+        if ln == f'  {name}:':
+            start = i
+            break
+    if start is None:
+        return ''
+    out = []
+    for ln in lines[start + 1:]:
+        if ln.startswith('  ') and not ln.startswith('   ') and ln.rstrip().endswith(':'):
+            break
+        out.append(ln)
+    return '\n'.join(out)
+
+for job in ('build', 'desktop'):
+    body = job_body(job)
+    if not body:
+        fail.append(f'找不到 job {job}')
+        continue
+    if 'id: ver' not in body:
+        fail.append(f'{job} 没有自己算版本号（缺 id: ver）')
+
+# 注释里提一句不算违规，只看 YAML 的**有效值**：把以 # 开头的行去掉再扫
+effective = '\n'.join(ln for ln in lines if not ln.lstrip().startswith('#'))
+if 'github.ref_name' in effective:
+    fail.append('workflow 里还有 github.ref_name（带 v，会把 exe 命名成 ghx-1.9.5-…）')
+if 'release/ghx-*-win-x64.exe' not in effective:
+    fail.append('Attach 的 exe 通配变了，确认还能匹配到产物')
+
+if fail:
+    print('失败：')
+    for f in fail:
+        print('  -', f)
+    sys.exit(1)
+print('✓ 两个 job 各自算版本号，且都不再用 github.ref_name')

@@ -409,6 +409,21 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      # 版本号**必须和 build job 同一个来源**。早先这里直接用 github.ref_name
+      # （= `v1.9.5`，带 v），安卓那边是从 tag 名剥掉 v —— 两套规则并行，结果
+      # Windows 包叫 ghx-1.9.4-win-x64.exe，里面装的却是 1.9.5 的代码。
+      - name: Resolve version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            V="${GITHUB_REF_NAME#v}"
+          else
+            V="$(node -p "require('./package.json').version")"
+          fi
+          echo "version=${V}" >> "$GITHUB_OUTPUT"
+          echo "resolved version: ${V}"
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -445,7 +460,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ghx-${{ github.ref_name }}-windows
+          name: ghx-${{ steps.ver.outputs.version }}-windows
           path: release/ghx-*-win-x64.exe
           if-no-files-found: error
           retention-days: 30
@@ -455,7 +470,7 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          $ver = '${{ github.ref_name }}'.TrimStart('v')
+          $ver = '${{ steps.ver.outputs.version }}'
           $exe = Get-ChildItem release\ghx-*-win-x64.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           $size = if ($exe) { '{0:N1} MB' -f ($exe.Length / 1MB) } else { '未产出' }
           @(
