@@ -1011,6 +1011,29 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
     反向验证两次：把 `mustInner` 写回旧式 → dlartifact 第一项立刻红；
     把 tint 改回白 0.6 → glass 的穿透率断言红（L53 > 18）。
 
+- **v2.0.0**（正式版）：把 1.8.1 ～ 1.9.10 汇总成第一个「手机 / 手表 / 电脑」三包
+  齐全的版本。
+  - **代码只动了版本号**：`package.json` 2.0.0，`sync-version.mjs` 写进 gradle 的
+    `versionName 2.0.0` / `versionCode 20000`。功能与 1.9.10 那一轮完全一致 ——
+    没有为了凑大版本号去改代码，也没有把待办塞进这一版。上一个正式版是 v1.8.0，
+    之后 1.8.1 ～ 1.9.5 都是预发布，1.9.6 ～ 1.9.10 连 tag 都没打。
+  - **为什么这次能一次出三个包**：不是新做的能力，是 CI 早就分成了 `build`
+    （ubuntu，出 full + mini 两个 APK）与 `desktop`（windows-latest，出 portable
+    exe）两个 job，各自往同一个 Release 挂文件。这轮只是第一次把 tag 推到三样都
+    成功的状态，并验证了整条链路。
+  - **发版结果**（run `48699315413`，build 2m51s / desktop 3m13s，全绿）：
+    APK 20.5 MB、mini 4.4 MB、exe 85.6 MB；两个 APK 证书 SHA-256 都是
+    `fd6a8ea4…`（与历史一致，手机版与手表版可互相覆盖安装）；`versionCode`
+    20000、`versionName` 2.0.0 由 `aapt2 dump badging` 读回确认；exe 的
+    `FileVersion` / `ProductVersion` 都是 2.0.0。
+  - **发版说明写在 tag 注解里**，带 `<!-- release: stable -->`（CI 据此走
+    `Publish stable release`，`Publish prerelease` 为 skipped），`latest` 从
+    v1.8.0 移到 v2.0.0。正文里不写安装包文件名 —— CI 会自动追加带直链的
+    `**下载**` 段，手写就会像 v1.3.9 那样出现两份互相矛盾的说法。
+  - **核验方法留在这儿**，下次发版照抄：`aapt2 dump badging` 读版本、`apksigner
+    verify --print-certs` 读指纹、python `zipfile` 确认 mini 里 0 个 `.ttf` 且
+    `index.html` 有 `data-edition="mini"`、读 exe 的 PE 头与 UTF-16 版本串。
+
 - **v1.9.10**：门面换浅色 —— 截图、README、官网一起改。
   - **门面图全量重生成。** `scripts/shots.py` 重写成「浅色门面图生成器」：12 张 png
     + 官网 3 张 webp 一次出完。三条硬约束写在脚本头部：① 主题偏好用 **init script**
