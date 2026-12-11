@@ -1,6 +1,6 @@
 # ghx 交接文档
 
-> **适用版本 v1.2.3**（2026-11-28 整理）。读者：接手这个项目的人或新模型——手上只有这个仓库，没有历史对话。
+> **适用版本 v1.9.9**（2026-12-11 整理）。读者：接手这个项目的人或新模型——手上只有这个仓库，没有历史对话。
 >
 > 本文件是**现场恢复手册 + 状态快照**。设计细节看 [`AGENTS.md`](../AGENTS.md)，行为守则看 [`RULES.md`](../RULES.md)，待办看 [`ROADMAP.md`](../ROADMAP.md)。
 
@@ -26,7 +26,17 @@
 git clone https://github.com/zjkl0330/ghx.git && cd ghx
 ```
 
-`main` 应为 `c5b6b75`（merge: 并入远端 v1.1.5 的渲染进程兜底与兼容模式）。
+`main` 应为 `cc3bad1`（docs(门面): 截图、README 与官网统一换成浅色）。**不用记这个哈希**：拉完 `git log --oneline -1` 看第一行时间戳是不是新的就够；哈希写成常量必然过期，这一行已经错过三次。
+
+远端仓库同时装着三样「换沙箱后不必再找」的东西，`git clone` 下来就齐了：
+
+| 东西 | 位置 | 数量 |
+|---|---|---|
+| 交接 / 规则 / 功能台账 | `AGENTS.md`、`RULES.md`、`FEATURES.md`、`ROADMAP.md`、`docs/*.md` | 14 个 md |
+| 浏览器验收脚本 | `scripts/verify-*.py` | 107 个 |
+| 门面图 | `docs/screenshots/*.png`、`site/assets/shots/*.webp` | 12 + 3 |
+
+门面图由 `xvfb-run -a python3 scripts/shots.py` 一次重出（浅色、有头 Chromium、mock 数据），改完界面要重出的话不用手搓。
 
 若 `github.com` 的 git 传输报 `GnuTLS recv error (-110)`，见 §7.1；镜像 `gh.zjkl0330.dpdns.org` 的 git 端点要认证（401），**不要指望它拉代码**。
 
@@ -136,13 +146,34 @@ sdk.dir=/opt/android-sdk
 cd /workspace/ghx
 
 npx tsc -b                      # 类型检查
-npx vitest run                  # 单测（1497 / 68 文件）
+npx vitest run                  # 单测（2235 条 / 110 文件，全绿约 9 秒）
+python3 scripts/verify-features-doc.py   # FEATURES.md 里的路由 / 弹层 / 详情动作清单与代码是否仍一致
 pnpm build                      # tsc -b && vite build → dist/
-npx vite preview --port 4173    # 端口必须 4173，33 个验证脚本里 32 个硬编码了它
+npx vite preview --port 4173    # 端口必须 4173，97 个验证脚本里硬编码了它
 
 xvfb-run -a python3 scripts/verify-features.py    # 功能入口盘点
+xvfb-run -a python3 scripts/shots.py              # 重出 README / 官网门面图（12 png + 3 webp，浅色）
 bash scripts/test-chunked.sh                      # 原生纯 Java 逻辑（89 条断言，不需要模拟器）
 ```
+
+**107 个 `verify-*.py` 怎么一口气跑完**（换沙箱后第一次开工值得全跑一遍摸底线，约 29 分钟）：
+
+```bash
+cd /workspace/ghx && pnpm build && (npx vite preview --port 4173 &) && sleep 3
+for f in scripts/verify-*.py; do
+  timeout 300 xvfb-run -a python3 "$f" > "/tmp/vlog-$(basename "$f").txt" 2>&1 \
+    && echo "PASS $(basename "$f")" || echo "FAIL $(basename "$f")"
+done
+```
+
+本沙箱实测 **99 过 / 8 挂**，8 挂全部是环境缺件，与本批改动无关（CI 也不跑这些）：
+
+| 脚本 | 挂的原因 | 怎么补 |
+|---|---|---|
+| `verify-backtotop` `verify-backup` `verify-comments-paging` `verify-multiaccount` `verify-privateimg` `verify-secrets` `verify-timeline` | 脚本第一个 `if` 就写「缺少 GHX_TOKEN」，直接 `return 2` | 给一个真令牌：`GHX_TOKEN=ghp_xxx xvfb-run -a python3 scripts/verify-backup.py` |
+| `verify-desktop` | `FileNotFoundError: node_modules/electron/dist/electron` | `pnpm add -D electron@33` 会触发下载；沙箱里没装过，桌面壳只能用 CI 的 windows runner 验 |
+
+单跑某个脚本时先确认预览服务在 4173 上（`curl -sI localhost:4173`），否则报 `connection refused`，很容易被误当成代码坏了。
 
 打 APK：
 
@@ -155,12 +186,15 @@ JAVA_HOME=/opt/jdk-21.0.2 /opt/gradle-8.11.1/bin/gradle assembleDebug --no-daemo
 
 ---
 
-## 5. 验收闸门（2026-11-29 在本批代码上重跑的结果）
+## 5. 验收闸门（2026-12-11 在本批代码上重跑的结果）
 
 | 闸门 | 命令 | 结果 |
 |---|---|---|
-| 单元测试 | `npx vitest run` | **1604 通过 / 75 文件** |
+| 单元测试 | `npx vitest run` | **2235 通过 / 110 文件** |
 | 类型检查 | `npx tsc -b` | 通过 |
+| 构建 | `pnpm build` | 通过（`index-*.js` 1022 kB / gzip 322 kB，超 500 kB 的告警是历史包袱，不影响产物） |
+| 文档一致性 | `scripts/verify-features-doc.py` | 通过：路由 25 · 弹层 28 · 详情动作 16，§4 的动作顺序与 `DETAIL_ACTIONS` 逐项相同 |
+| 全量浏览器验收 | 107 个 `scripts/verify-*.py` | **99 过 / 8 挂**，8 挂全是环境缺件（缺 `GHX_TOKEN` 或没装 electron），见 §4 |
 | NPE 红线 | `scripts/check-npe-guards.py` | **9 条全过**（Context 先装、用处处判空、插件方法不外抛） |
 | 原生下载接线 | `scripts/check-download-native.py --apk …` | **77 条全过** |
 | 原生纯逻辑 | `scripts/test-chunked.sh` | **89 条全过**（分片 / 通知文案） |
@@ -195,7 +229,7 @@ JAVA_HOME=/opt/jdk-21.0.2 /opt/gradle-8.11.1/bin/gradle assembleDebug --no-daemo
 | 桌面云盘通道 | `scripts/verify-desktop.py` | 追加 3 条：preload 暴露 `davRequest`；经主进程 `net.fetch` 发 PROPFIND 到本地 mock 得 207（跨域不被拦）；`file://` 地址被主进程拒绝 |
 | Windows 桌面壳 | `scripts/verify-desktop.py` | 14 条全过：CDP 连上真实窗口；url 是 `http://127.0.0.1:<随机端口>/` 而不是 `file://`；1100×780 内容区 ≥900×620；`window.ghxDesktop.desktop === true`；页面拿不到 `require` / `process`；`/..%2f..%2fpackage.json` 回 403、首页 200 text/html；无 pageerror |
 
-`scripts/` 下共 **63 个** `.py`，其中 `verify-*.py` **54 个**，覆盖归档、批量、复制、下载、下载历史、分片、字体、游客模式、Markdown、镜像恢复、通知、溢出、发版说明、测速、目录、翻译保活、链接、更新、返回键、星标文件夹、操作排序、下载面板几何、备份、主副密钥、多账号隔离、看板下钻等。
+`scripts/` 下共 **116 个** `.py`，其中 `verify-*.py` **107 个**，覆盖归档、批量、复制、下载、下载历史、分片、字体、游客模式、Markdown、镜像恢复、通知、溢出、发版说明、测速、目录、翻译保活、链接、更新、返回键、星标文件夹、操作排序、下载面板几何、备份、主副密钥、多账号隔离、看板下钻、门面截图等。
 
 **诚实说明**：本批（v1.4.3）重跑了单元测试（1692 / 80 文件）、类型检查、构建、NPE 红线、小窗兼容（61/61）、界面动效（17/17）、键盘让位（19/19）、功能盘点（仓库详情 12/12）、看板下钻（33/33）、仓库详情补全（27/27），新增语言占比（27/27，反向验证挂 4 条）。`verify-backcontext.py` 仍挂在「APK 商店」入口（`raw.githubusercontent.com` 不通，与本批改动无关，stash 对照验过）。改动涉及 `RepoDetailSheet`、`api.ts` 一个方法、`cache.ts` 一条 TTL，以及把 `RepoList` / `UserPage` / `DashboardPage` 里的语言色表换成 `lib/lang-color.ts`。
 **这轮没跑成的三项**：`verify-layerback.py`（37 条里第 6 条「商店列表能滚起来」）、`verify-backkey.py`、`verify-apkstore.py` —— 它们都要点开「APK 商店」入口，而入口的显隐条件是 `storeDone && store !== null`，目录取自 `raw.githubusercontent.com/komi-store/...`。沙箱这会儿 `raw.githubusercontent.com` 不通（`curl` 15s 超时），入口不渲染，脚本在 `wait_for_selector('button[aria-label="APK 商店"]')` 处超时。**不是改动引起的**：把 `theme.css` 与 `RepoDetailSheet.tsx` 的改动 stash 掉、重新构建、跑同一个探针，同样只有「刷新」一个按钮。`verify-backtotop.py` 仍需要真实 `GHX_TOKEN`。上一批（v1.3.9）验过的云盘 21/21、桌面壳 17/17 这批没回头复跑 —— 改动只在看板页与 `theme.css` 的独立小节。
@@ -448,9 +482,9 @@ rm -f /tmp/askpass.sh    # 用完删掉
 | 旧说法 | 现在 |
 |---|---|
 | 「`git push` 不可靠，一切走 `api.github.com`」 | 可用，只是要 `-c http.version=HTTP/1.1`；API 退回兜底 |
-| 「本地与远端 hash 必然分叉」 | 不再分叉，`main` 与远端同为 `c5b6b75` |
-| 「单测 1285」 | **1595** |
-| 「验证脚本 16 个」 | 61 个脚本，其中 `verify-*.py` 52 个 |
+| 「本地与远端 hash 必然分叉」 | 不再分叉，`main` 与远端同源（当前 `cc3bad1`） |
+| 「单测 1285」 | **2235** |
+| 「验证脚本 16 个」 | 116 个脚本，其中 `verify-*.py` 107 个 |
 | 「从会话记录 grep PAT」 | **禁止**，直接向用户要新的 |
 | 「原生逻辑 72 条」 | 89 条 |
 | 版本 0.9.3 / `latest` 指 v0.8.9 | v1.2.0，`latest` 指 v1.2.0 |
