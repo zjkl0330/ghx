@@ -30,6 +30,7 @@ npx vite preview --port 4173
 
 ```bash
 xvfb-run -a python3 scripts/verify-archived.py    # 换你想跑的那个
+xvfb-run -a python3 scripts/shots.py              # 重出 README / 官网的门面图（浅色）
 ```
 
 打 APK（沙箱环境重建过，路径以这一版为准）：
@@ -1009,6 +1010,34 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
     glass / detailacts / dlartifact / dlroute / commits / smallwin 全绿。
     反向验证两次：把 `mustInner` 写回旧式 → dlartifact 第一项立刻红；
     把 tint 改回白 0.6 → glass 的穿透率断言红（L53 > 18）。
+
+- **v1.9.10**：门面换浅色 —— 截图、README、官网一起改。
+  - **门面图全量重生成。** `scripts/shots.py` 重写成「浅色门面图生成器」：12 张 png
+    + 官网 3 张 webp 一次出完。三条硬约束写在脚本头部：① 主题偏好用 **init script**
+    在第一条页面脚本之前写进 `ghx.theme`（打开后 `evaluate` 会先渲染一帧深色，
+    截图时机稍早就把深色拍进去）；② 必须**有头**浏览器，headless 不做
+    `backdrop-filter`；③ CORS 头要**回显 origin**，不能用 `*` —— App 的请求带令牌，
+    属于凭据模式，`allow-origin: *` 会被判成非法值直接失败。
+  - **踩了三个坑，都不是产品 bug**：① mock 里 `if path.startswith('/users/')` 排在
+    `/users/{login}/repos` 前面，把仓库列表回成了用户**对象**，页面 `.map` 崩在
+    「正在读取资料」—— 而请求日志全是 200，比 404 难查得多；② 截图是顺序拍的，
+    `settings_shot` 收尾停在二级页，`user_shot` 找不到底栏；现在统一用
+    `back_to_root()`（按返回 / 点遮罩把页面收回主界面），弹层靠点遮罩关 ——
+    Escape 在浏览器里没有对应事件，App 的「返回」走 Capacitor backButton；
+    ③ 启动遮罩存活一两百毫秒，正常等页面就绪拍不到：把 `setTimeout` 换成空操作
+    （`ready` 后 120ms 与 4 秒兜底两条路都排不上），再用 Web Animations API 把
+    进度条冻在 420ms —— 不冻的话每次落点不同，大概率拍到「条是空的」。
+  - **官网 `site/index.html`**：首屏图框的兜底色 `#0d1117 → var(--bg)`（写死深色会在
+    图解码前露一个黑框）；截图文案改成「下面是浅色主题，深色一套同样齐」。
+    顺带修了两处一直存在的布局问题：`.shot img` 缺 `max-width`、`.shots` 用了
+    `1fr`（最小值是内容的 min-content = 420px），三列被撑到 420 宽、第三张溢出；
+    ≤620px 切到 flex 横滑后 `grid-template-columns` 仍然生效，把一排挤成两列变体。
+    现在固定 `minmax(0, 1fr)`、≤860px 两列、≤620px `grid-template-columns: none`
+    的单排横滑（第一张 70%，右侧露出下一张标题栏）。
+  - **README**：图注补上「截图都是浅色主题，深色一样支持」；用户主页补一句说明这一屏
+    是什么。文案与 1.9.9 的功能一致，没有为了配图去改说法。
+  - 验收：`tsc -b` 0 错；单测 2235；`vite build`；107 个 `verify-*.py` 全绿
+    （含 `verify-features-doc.py`）；官网在 390 / 834 / 1280 三个宽度实拍无溢出。
 
 - **v1.9.8**：仓库提交历史补上「整库」入口。
   - 路由、`CommitsPage`、`Link` 分页、`DiffView` 全都在，`routeTitle` 也分得清

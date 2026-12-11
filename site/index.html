@@ -245,7 +245,9 @@
     border-radius: 22px;
     border: 1px solid var(--line);
     box-shadow: 0 24px 60px rgba(31, 35, 40, 0.18), 0 2px 6px rgba(31, 35, 40, 0.06);
-    background: #0d1117;
+    /* 截图是浅色的，兜底色也必须是白的：写死 #0d1117 的话，图片解码完之前
+     * 会先露出一个黑框，和整页白底撞得很难看 */
+    background: var(--bg);
   }
   .hero-art .frame img {
     display: block;
@@ -313,16 +315,27 @@
   }
 
   /* ---- 截图 ---- */
+  /* 三列固定轨道，一律靠左排。
+   * 早先用 `1fr`，而格子里的内容有固有最小宽度（图 420px），`1fr` 的最小值
+   * 就变成 min-content —— 三列被撑到 420px、第三张溢出容器，到了手机上
+   * 又叠一层 flex 横滑，看起来就是「一列变体 + 右边被切一半」。
+   * 固定 `minmax(0, 1fr)` 明确允许收缩，图片再由 max-width 收窄。 */
   .shots {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    justify-content: start;
     gap: 16px;
     align-items: start;
   }
-  .shot { margin: 0; }
+  .shot { margin: 0; min-width: 0; }
   .shot img {
     display: block;
+    /* 网格/flex 里的图片不会自动收窄：不给 max-width，浏览器按固有宽度
+     * 2000px+ 排版，三列全被顶宽、第三张直接被挤到视口外 —— 看起来就是
+     * 「手机上一列一张、右边还露出一截」。 */
+    max-width: 100%;
     width: 100%;
+    height: auto;
     border-radius: 18px;
     border: 1px solid var(--line);
     background: var(--surface);
@@ -429,6 +442,9 @@
     nav.links { display: none; }
     .top .wrap { gap: 10px; }
     section { padding-top: 44px; }
+    /* 平板竖屏也放不下三列：420px 宽的图挤成 1/3 就只剩 100px 出头，
+     * 界面细节全糊成色块。两列是这一档的下限。 */
+    .shots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
 
   @media (max-width: 620px) {
@@ -440,9 +456,18 @@
       scroll-snap-type: x mandatory;
       padding-bottom: 6px;
       scrollbar-width: none;
+      /* 右侧留 8px 再收回来：不留的话下一张卡着容器边被裁成一条竖线，
+       * 看着像图坏了；留出来才是「那张图还在，往右拨」。 */
+      padding-right: 8px;
+      -webkit-overflow-scrolling: touch;
     }
     .shots::-webkit-scrollbar { display: none; }
-    .shot { flex: 0 0 74%; scroll-snap-align: start; }
+    /* 横滑排里必须把 grid-template-columns 抹掉：上一档（≤860px）给的是
+     * `repeat(2, 1fr)`，改成 flex 后这条仍然生效，浏览器会按它把 flex 行
+     * 当成两列去排 —— 结果是「两列变体 + 一半被挤出容器」，看上去像被切成两栏。
+     * 写 none 而不是 initial，是因为 grid 的初始值就是 none。 */
+    .shots { grid-template-columns: none; }
+    .shot { flex: 0 0 70%; min-width: 0; scroll-snap-align: start; }
     .shot img { border-radius: 16px; }
     .lede { font-size: 14.5px; }
     .legal { padding: 16px 16px 18px; }
@@ -526,7 +551,7 @@
     </div>
     <div class="hero-art">
       <div class="frame">
-        <img src="assets/shots/repos.webp" alt="ghx 的仓库列表界面：简介已机翻成中文，底栏是悬浮的磨砂玻璃胶囊" width="420" height="909" loading="eager">
+        <img src="assets/shots/repos.webp" alt="ghx 的仓库列表界面（浅色）：简介已机翻成中文，底栏是悬浮的磨砂玻璃胶囊" width="420" height="909" loading="eager">
       </div>
     </div>
   </section>
@@ -583,7 +608,7 @@
   <section id="shots" class="wrap">
     <div class="sec-head">
       <h2>界面</h2>
-      <p>原生控件、系统字体，深浅两套主题；手表上会换成另一套更紧的版式。</p>
+      <p>原生控件、系统字体；下面几张是浅色主题，深色一套同样齐 —— 强调色、玻璃、状态栏图标会一起换。</p>
     </div>
     <div class="shots">
       <figure class="shot">

@@ -1,31 +1,72 @@
-"""用真实构建产物截图，GitHub API 与机翻接口全部走本地 mock。
+#!/usr/bin/env python3
+"""生成 README 与官网共用的门面截图（浅色）。
 
-用途：README 里的图不要靠手截 —— 每次改版重跑一遍，尺寸、主题、数据都一致。
-依赖：`npx vite preview --port 4173`，以及 playwright（`pip install playwright`）。
+    npx vite preview --port 4173 &
+    xvfb-run -a python3 scripts/shots.py
 
-    python3 scripts/shots.py
+产物：
+    docs/screenshots/01-repos.png   780×1688  仓库列表
+    docs/screenshots/03-stars.png   同上      星标
+    docs/screenshots/04-hot.png     同上      热门
+    docs/screenshots/05-detail.png  同上      仓库详情弹层
+    docs/screenshots/06-settings.png          设置 / 外观面板
+    docs/screenshots/09-glass-light.png       底栏玻璃压着一行正文
+    docs/screenshots/10-user.png              个人主页
+    docs/screenshots/11-boot.png              启动遮罩
+    docs/screenshots/12-dashboard.png         数据看板（上半）
+    docs/screenshots/13-dashboard-detail.png  数据看板（下半）
+    docs/screenshots/07-tablet.png  820×1180  平板
+    docs/screenshots/08-landscape.png 1024×560 横屏
+    site/assets/shots/{repos,stars,hot}.webp  官网，420×909
 
-产物：docs/screenshots/*.png
+要点：
+- **必须浅色。** 主题偏好存在 localStorage 的 `ghx.theme`，首屏前同步读取；
+  这里用 init script 在页面第一条脚本之前写进去，否则会先渲染一帧深色。
+- **必须跑有头浏览器。** headless shell 不做 `backdrop-filter`，玻璃会拍成色板。
+- 所有请求本地 mock，不碰真实 GitHub。图是**顺序**拍的，每张都假设上一张收尾时
+  的页面状态 —— 中间加步骤时先用 `back_to_root()` 把页面收回主界面。
+- CORS 头要回显具体 origin（不能是 `*`）：App 的请求带令牌，属于凭据模式。
+- 验收脚本的 mock 是为「把某个行为逼出来」，数据不像真账号；门面图要的是一个
+  正常人的仓库列表，两边诉求不同，所以不共用。
 """
-import base64
+
 import json
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
 
+from PIL import Image
 from playwright.sync_api import sync_playwright
 
-OUT = '/workspace/ghx/docs/screenshots'
-BASE = 'http://127.0.0.1:4173/'
+BASE = os.environ.get('BASE', 'http://127.0.0.1:4173/')
+ROOT = '/workspace/ghx'
+SHOTS = f'{ROOT}/docs/screenshots'
+SITE = f'{ROOT}/site/assets/shots'
+
 OWNER = 'zjkl0330'
+# 回带 Origin，用于 CORS 头（见 fulfill）
+ORIGIN = BASE.rstrip('/')
+
+# ---------------------------------------------------------------- 假数据
+
+LANGS = {
+    'TypeScript': '#3178c6',
+    'Go': '#00add8',
+    'Python': '#3572a5',
+    'C++': '#f34b7d',
+    'Kotlin': '#a97bff',
+    'Rust': '#dea584',
+    'Shell': '#89e051',
+}
 
 
-def repo(rid, name, desc, zh, lang, stars, pushed, *, private=False, archived=False, forks=0, fork=False):
+def repo(name, desc, lang, stars, forks, days, private=False, archived=False, owner=None):
+    who = owner or OWNER
     return {
-        'id': rid,
+        'id': abs(hash(name)) % 900000,
         'name': name,
-        'full_name': f'{OWNER}/{name}',
-        'owner': {'login': OWNER, 'avatar_url': ''},
+        'full_name': f'{who}/{name}',
+        'owner': {'login': who, 'avatar_url': ''},
         'private': private,
         'visibility': 'private' if private else 'public',
         'archived': archived,
@@ -34,373 +75,362 @@ def repo(rid, name, desc, zh, lang, stars, pushed, *, private=False, archived=Fa
         'language': lang,
         'stargazers_count': stars,
         'forks_count': forks,
-        'fork': fork,
         'open_issues_count': 2,
-        'pushed_at': pushed,
-        'updated_at': pushed,
-        'created_at': '2026-01-12T08:00:00Z',
+        'pushed_at': f'2026-12-{10 - days:02d}T10:00:00Z',
+        'created_at': '2025-03-01T08:00:00Z',
+        'updated_at': f'2026-12-{10 - days:02d}T10:00:00Z',
         'default_branch': 'main',
+        'topics': [],
+        'license': {'key': 'mit', 'name': 'MIT License', 'spdx_id': 'MIT'},
+        'homepage': '',
+        'subscribers_count': 3,
         'permissions': {'admin': True, 'maintain': True, 'push': True, 'pull': True},
-        '_zh': zh,
     }
 
 
 REPOS = [
-    repo(1, 'ghx', 'Android GitHub console that talks straight to the REST API, so it keeps working when github.com is unreachable.',
-         'Android 上的 GitHub 控制台，直连 REST API —— 网页打不开时也照常可用。', 'TypeScript', 128, '2026-11-04T09:12:00Z', forks=9),
-    repo(2, 'clist-cf', 'Cloudflare Workers build of the file indexer: three storage backends, signed links, no origin server.',
-         '用 Cloudflare Workers 跑的文件索引，三种存储后端，签名直链，不需要源站。', 'TypeScript', 46, '2026-11-03T14:40:00Z', forks=3),
-    repo(3, 'cloud-api', 'Edge gateway for the personal cloud drive: signed upload URLs, range proxy and per-token rate limits.',
-         '个人网盘的边缘网关：签名上传地址、Range 代理，以及按令牌限流。', 'Go', 21, '2026-11-02T11:05:00Z'),
-    repo(4, 'n8n-mirror', 'Keeps two n8n instances in sync and prints a three-layer diff before anything is overwritten.',
-         '让两个 n8n 实例保持一致，覆盖前先给出三层差异对账。', 'Python', 12, '2026-10-30T19:22:00Z'),
-    repo(5, 'esp32-wol', 'ESP32 wake-on-LAN bridge behind a Cloudflare Tunnel, wakes the home PC from anywhere.',
-         '挂在 Cloudflare Tunnel 后面的 ESP32 网络唤醒桥，在外面也能叫醒家里的机器。', 'C++', 88, '2026-10-28T07:55:00Z', forks=11),
-    repo(6, 'cf-console-android', 'Capacitor shell around the Cloudflare Console web app; APKs are built and signed by GitHub Actions.',
-         '把 Cloudflare Console 网页包成 Capacitor 应用，APK 由 GitHub Actions 构建签名。', 'Kotlin', 34, '2026-10-27T21:30:00Z'),
-    repo(7, 'dezirclip', 'Packaging and distribution pipeline for DezirClip desktop builds.',
-         'DezirClip 桌面版的打包与分发流水线。', 'Rust', 9, '2026-10-25T10:12:00Z'),
-    repo(8, 'windhawk-mods', 'Windhawk mods: taskbar tweaks and per-app DPI fixes for Windows 11.',
-         'Windhawk 模块：Windows 11 的任务栏微调与单应用 DPI 修正。', 'C++', 17, '2026-10-22T16:48:00Z'),
-    repo(9, 'dotfiles', 'Windows setup scripts: uv, pnpm, git mirrors, and the small tools I keep reinstalling.',
-         'Windows 环境脚本：uv、pnpm、git 镜像，以及那些装一次丢一次的小工具。', 'PowerShell', 5, '2026-10-20T08:03:00Z'),
-    repo(10, 'trae-checkin', 'Scheduled check-in helper for Trae accounts, one Chrome profile per account.',
-         'Trae 账号的定时签到，一个账号一个 Chrome profile。', 'JavaScript', 3, '2026-10-18T13:37:00Z', private=True),
-    repo(11, 'ghx-preview', 'Design references and the screenshot pipeline for ghx.',
-         'ghx 的设计稿与截图流水线。', None, 0, '2026-10-16T09:20:00Z', private=True),
-    repo(12, 'blog-source', 'Markdown sources for the blog; the build step runs in Actions.',
-         '博客的 Markdown 源文件，构建步骤在 Actions 里跑。', None, 2, '2026-10-12T20:14:00Z'),
-    repo(13, 'obsidian-vault', 'Notes vault plus a very small sync script.',
-         '笔记库，外加一个很小的同步脚本。', None, 0, '2026-10-08T07:41:00Z', private=True, archived=True),
-    repo(14, 'oh-my-zsh', 'Forked to add a Windows path shim; upstream never merged it.',
-         '顺手加了一条 Windows 路径兼容，上游一直没合。', 'Shell', 0, '2026-09-18T05:10:00Z', fork=True),
+    repo('ghx', 'Android 与 Windows 上的 GitHub 控制台，直接调 REST API —— 网页打不开也能用', 'TypeScript', 128, 9, 0),
+    repo('clist-cf', '用 Cloudflare Workers 跑的文件索引，三种存储后端，签名直链', 'TypeScript', 46, 3, 1),
+    repo('cloud-api', '个人网盘的边缘网关：签名上传地址、Range 代理，以及跨域转发', 'Go', 21, 0, 2),
+    repo('n8n-mirror', '让两个 n8n 实例保持一致，覆盖前先给出三层差异对账', 'Python', 12, 0, 3),
+    repo('esp32-wol', '挂在 Cloudflare Tunnel 后面的 ESP32 网络唤醒板，在外面也能开家里的机器', 'C++', 88, 11, 4),
+    repo('cf-console-android', '把 Cloudflare Console 网页包成 Capacitor 应用，APK 由 GitHub Actions 构建', 'Kotlin', 34, 0, 5),
+    repo('dezirclip', 'DezirClip 桌面版的打包与分发流水线', 'Rust', 9, 0, 6),
+    repo('windhawk-mods', 'Windhawk 的几段自用模组：任务栏、开始菜单与资源管理器', 'C++', 7, 0, 7),
+    repo('dotfiles', '配置与脚本，装完机器一条命令拉下来', 'Shell', 5, 0, 8),
+    repo('cf-ddns', 'Cloudflare 动态域名，路由器上跑的一百来行', 'Go', 15, 2, 9),
+    repo('hass-blueprints', 'Home Assistant 的自动化蓝图合集', 'Python', 6, 0, 10, private=True),
+    repo('private-notes', '个人笔记与草稿，不同步到任何云端', 'TypeScript', 0, 0, 11, private=True),
+    repo('esp-home', '家里的传感器固件与 Home Assistant 配置', 'C++', 4, 0, 13, private=True),
+    repo('old-blog', '早年那个静态博客，留档用', 'TypeScript', 3, 0, 12),
 ]
 
+# 星标页与热门页都是别人的仓库，owner 要写对 —— 全挂在自己名下会一眼看出是假数据
 STARS = [
-    repo(101, 'm3e-canvas', 'Sketch Material 3 Expressive screens in the browser and turn them into production code.',
-         '在浏览器里画 Material 3 Expressive 界面，再直接变成可上线的代码。', 'TypeScript', 1009, '2026-11-02T03:00:00Z', forks=111),
-    repo(102, 'psd2live', 'Turn layered PSDs into editable Live2D models, with automatic rigging and no manual mesh work.',
-         '把分层 PSD 变成可编辑的 Live2D 模型，自动绑定，不用手搓网格。', 'Kotlin', 835, '2026-11-03T05:00:00Z', forks=74),
-    repo(103, 'YunX-Desktop', 'YunX（云析）的官方 Windows 桌面端，支持多协议挂载与秒级目录同步。',
-         None, 'Kotlin', 2952, '2026-11-01T10:00:00Z', forks=207),
-    repo(104, 'EhViewer', 'The latest, actively maintained E-Hentai viewer for Android, with a rewritten reader and offline cache.',
-         '目前仍在维护的 E-Hentai 安卓阅读器，重写了阅读器与离线缓存。', 'Kotlin', 630, '2026-08-20T09:00:00Z', forks=11),
-    repo(105, 'HowToGetAlongWithGirls', 'Dating coach skills and references, written as a playbook instead of a lecture.',
-         '恋爱教练技巧与参考资料，写成可执行的手册而不是说教。', 'Shell', 169, '2026-07-01T12:00:00Z', forks=9),
-    repo(106, 'ohmygpt', 'One proxy for every model provider, with request logging and cost accounting.',
-         '一个代理接所有模型供应商，带请求日志与成本核算。', 'Go', 412, '2026-10-11T18:00:00Z', forks=33),
-    repo(107, 'archify', 'Draw architecture diagrams as code and keep them next to the source tree.',
-         '用代码画架构图，让它和源码树待在一起。', 'TypeScript', 0, '2026-09-09T09:00:00Z'),
-    repo(108, 'git-peek', 'Open any remote repository in your editor with a single keystroke.',
-         '一个快捷键，把任意远程仓库拉进编辑器。', 'Rust', 128, '2026-06-14T11:00:00Z', forks=6),
+    repo('localsend', '跨设备互传文件与消息，同一局域网内直连', 'Dart', 60000, 3200, 2, owner='localsend'),
+    repo('immich', '自托管的照片与视频备份，手机相册自动上传', 'TypeScript', 55000, 2800, 3, owner='immich-app'),
+    repo('rustdesk', '开源的远程桌面，可以自建中继', 'Rust', 90000, 7200, 1, owner='rustdesk'),
+    repo('Magisk', '安卓 root 套件', 'Kotlin', 50000, 9000, 5, owner='topjohnwu'),
+    repo('NewPipe', '轻量的 YouTube 前端，不用登录也能订阅', 'Java', 35000, 6000, 4, owner='TeamNewPipe'),
+    repo('sing-box', '通用代理平台，一个内核打通多种协议', 'Go', 25000, 2100, 2, owner='SagerNet'),
+    repo('logseq', '本地优先的知识库，用大纲写笔记', 'Clojure', 33000, 1600, 6, owner='logseq'),
+    repo('AppFlowy', '开源的 Notion 替代品', 'Rust', 61000, 5300, 3, owner='AppFlowy-IO'),
+    repo('FlClash', '多平台代理客户端，规则与订阅都能自己管', 'Dart', 20000, 1200, 1, owner='chen08209'),
+    repo('btop', '终端里的资源监视器', 'C++', 27000, 1100, 7, owner='aristocratos'),
 ]
 
 HOT = [
-    dict(repo(201, 'dsh-superagent-prototype', 'Towards a More Autonomous Agent System',
-              '通往更自主的智能体系统', 'TypeScript', 16143, '2026-11-01T02:00:00Z', forks=402), owner={'login': 'deepseek-ai'}),
-    dict(repo(202, 'craft-anything', 'Craft Anything: understanding how any software works, then crafting it.',
-              '看懂任何软件是怎么做出来的，然后亲手做一个。', 'Rust', 7188, '2026-11-01T04:00:00Z', forks=233), owner={'login': 'storytold'}),
-    dict(repo(203, 'unslop', 'A Claude skill that turns vibecoded, AI-looking UI into a real design system.',
-              '一个 Claude 技能：把「AI 味」很重的界面洗回设计系统。', 'JavaScript', 7172, '2026-10-31T22:00:00Z', forks=424), owner={'login': 'heydamir'}),
-    dict(repo(204, 'Mika', 'An on-device AI agent for Android that operates apps the way a person would.',
-              '在 Android 端侧运行的 AI 智能体，像人一样操作各类 App。', 'Kotlin', 5986, '2026-10-30T14:00:00Z', forks=117), owner={'login': 'wongzun101'}),
-    dict(repo(205, 'pixelfx', '244 pixel art effects, every one a small piece of code, plus a C port for embedded screens.',
-              '244 个像素特效，每一个都是很小的一段代码，另附嵌入式屏幕的 C 移植。', 'JavaScript', 3993, '2026-11-02T06:00:00Z', forks=105), owner={'login': 'patch-gg'}),
-    dict(repo(206, 'totk-pc-recomp', 'Static recompilation of The Legend of Zelda: Tears of the Kingdom for PC.',
-              '《塞尔达传说：王国之泪》的 PC 静态重编译版本。', 'C', 4385, '2026-10-29T20:00:00Z', forks=848), owner={'login': 'valentederah'}),
+    repo('openclaw', '真正能干活的 AI 助手，能自己调用工具把事情做完', 'TypeScript', 394559, 30000, 0, owner='openclaw'),
+    repo('gemini-cli', '开源的 AI 代理，把 Gemini 直接接进终端', 'TypeScript', 88000, 9200, 0, owner='google-gemini'),
+    repo('n8n', '带原生 AI 能力的公平代码工作流自动化平台', 'TypeScript', 152000, 47000, 1, owner='n8n-io'),
+    repo('immich', '高性能的自托管照片与视频管理方案', 'TypeScript', 55000, 2800, 1, owner='immich-app'),
+    repo('localsend', 'AirDrop 的开源跨平台替代品', 'Dart', 60000, 3200, 0, owner='localsend'),
+    repo('rustdesk', '可自建中继的开源远程桌面', 'Rust', 90000, 7200, 2, owner='rustdesk'),
+    repo('ollama', '在本机跑起大模型，一句话装好', 'Go', 145000, 12000, 1, owner='ollama'),
+    repo('frp', '内网穿透用的反向代理，把家里的服务暴露出去', 'Go', 88000, 14000, 3, owner='fatedier'),
+    repo('hurl', '用纯文本跑与测 HTTP 请求', 'Rust', 14000, 500, 1, owner='Orange-OpenSource'),
+    repo('btop', '终端里的资源监视器，CPU、内存、磁盘一屏看完', 'C++', 27000, 1100, 2, owner='aristocratos'),
 ]
 
-# 星标 / 热门里的仓库作者不是我自己，full_name 得按真实 owner 拼，
-# 否则截图里每行都显示 zjkl0330/，一眼假。
-STAR_OWNERS = {
-    'm3e-canvas': 'lnikai',
-    'psd2live': 'tsunehito1',
-    'YunX-Desktop': 'tidain',
-    'EhViewer': 'liufuyou',
-    'HowToGetAlongWithGirls': 'Maqui-crypto',
-    'ohmygpt': 'ohmygpt',
-    'archify': 'tt-ali',
-    'git-peek': 'git-peek',
-}
-for _r in STARS:
-    _o = STAR_OWNERS.get(_r['name'])
-    if _o:
-        _r['owner'] = {'login': _o, 'avatar_url': ''}
-        _r['full_name'] = f"{_o}/{_r['name']}"
-_HOT_AGE = [3, 3, 5, 5, 4, 5]
-for _i, _r in enumerate(HOT):
-    _r['full_name'] = f"{_r['owner']['login']}/{_r['name']}"
-    # 热门是「最近创建」，创建时间得压在几天内，否则同比涨星看着不合理
-    _r['created_at'] = f'2026-10-{30 + _HOT_AGE[_i]:02d}T06:00:00Z' if _HOT_AGE[_i] < 5 else f'2026-11-0{_HOT_AGE[_i] - 4}T06:00:00Z'
-
-PROFILE_MD = """<h1 align="center">指尖可乐 <sub>/ zjkl</sub></h1>
-
-<p align="center">
-  <img src="docs/banner.svg" width="640" alt="banner">
-</p>
-
-### 在做什么
-
-- 写 [ghx](https://github.com/zjkl0330/ghx)：直连 REST 的 Android GitHub 控制台
-- 折腾 niuma-studio，把 Job / Mini-Job 收进同一个后端
-- 用 ESP32 + Cloudflare Tunnel 给家里那台 X550CC 做远程唤醒
-
-| 项目 | 状态 | 一句话 |
-|---|---|---|
-| ghx | 活跃 | github.com 打不开时也能管仓库 |
-| niuma-studio | 开发中 | 自托管流水线 |
-| wol | 跑着 | 局域网唤醒 + 内网穿透 |
-
-```bash
-pnpm install && pnpm build && pnpm cap:sync
-```
-
-> 所有令牌只存在本机加密保险库，请求时在内存里解密。
-"""
-
-PROFILE_README = {
-    'name': 'README.md',
-    'path': 'README.md',
-    'size': len(PROFILE_MD.encode()),
-    'content': base64.b64encode(PROFILE_MD.encode()).decode(),
-    'encoding': 'base64',
-    'sha': 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678',
-    'html_url': f'https://github.com/{OWNER}/{OWNER}/blob/main/README.md',
-}
-
-
-def build_events():
-    """近 90 天的事件流。造得有点节奏：工作日多、周末少，偶尔有 PR 与 Issue。"""
-    now = datetime.now(timezone.utc)
-    out = []
-    for back in range(90):
-        day = now - timedelta(days=back)
-        # 周末少干一点，看起来才像真的
-        if day.weekday() >= 5 and back % 3 != 0:
-            continue
-        for k in range(1 + (back * 7) % 3):
-            t = day.replace(hour=9 + k * 3, minute=12, second=0, microsecond=0)
-            out.append({
-                'id': f'push-{back}-{k}',
-                'type': 'PushEvent',
-                'created_at': t.strftime('%Y-%m-%dT%H:%M:%SZ'),
-                'repo': {'name': f'{OWNER}/ghx'},
-                'payload': {'distinct_size': 1 + (back + k) % 4, 'size': 2 + (back + k) % 5},
-            })
-        if back % 4 == 1:
-            out.append({
-                'id': f'pr-{back}',
-                'type': 'PullRequestEvent',
-                'created_at': day.replace(hour=16, minute=40).strftime('%Y-%m-%dT%H:%M:%SZ'),
-                'repo': {'name': f'{OWNER}/ghx'},
-                'payload': {'action': 'opened'},
-            })
-        if back % 7 == 3:
-            out.append({
-                'id': f'issue-{back}',
-                'type': 'IssuesEvent',
-                'created_at': day.replace(hour=20, minute=5).strftime('%Y-%m-%dT%H:%M:%SZ'),
-                'repo': {'name': f'{OWNER}/niuma-studio'},
-                'payload': {'action': 'opened'},
-            })
-        if back % 11 == 5:
-            out.append({
-                'id': f'release-{back}',
-                'type': 'ReleaseEvent',
-                'created_at': day.replace(hour=21, minute=0).strftime('%Y-%m-%dT%H:%M:%SZ'),
-                'repo': {'name': f'{OWNER}/ghx'},
-                'payload': {'action': 'published'},
-            })
-    return out
-
-
-EVENTS = build_events()
-
-TRANSLATIONS = {}
-for _group in (REPOS, STARS, HOT):
-    for _r in _group:
-        if _r['_zh']:
-            TRANSLATIONS[_r['description']] = _r['_zh']
-
-
-def public(items):
-    return [{k: v for k, v in r.items() if k != '_zh'} for r in items]
-
-
-def scroll_row_behind_bar(pg, start=300, target=800):
-    """把一整行挪到底栏正中。
-
-    直接 scrollTo(300) 经常正好停在两行之间的空白上，截图里底栏背后一片纯白，
-    看不出玻璃是不是真的在采样背景 —— 这组图是给「透不透」下判断用的，不能赌。
-    """
-    pg.evaluate(f"document.querySelector('.page').scrollTo(0, {start})")
-    pg.wait_for_timeout(300)
-    pg.evaluate(
-        """(target) => {
-          const page = document.querySelector('.page')
-          const row = [...document.querySelectorAll('.row')].find((r) => {
-            const b = r.getBoundingClientRect()
-            return b.top < target - 100 && b.bottom > target - 100
-          })
-          if (!row) return
-          const b = row.getBoundingClientRect()
-          page.scrollTop += b.top + b.height / 2 - target
-        }""",
-        target,
-    )
-    pg.wait_for_timeout(600)
-
-
-def main():
-    os.makedirs(OUT, exist_ok=True)
-    user = {
-        'login': OWNER, 'id': 1, 'name': '指尖可乐', 'type': 'User',
-        'avatar_url': 'https://avatars.githubusercontent.com/u/1?v=4',
-        'html_url': f'https://github.com/{OWNER}',
-        'public_repos': 10, 'public_gists': 0, 'followers': 128, 'following': 12,
-        'bio': '白天上学，晚上折腾自托管。',
-        'company': None, 'location': '江西 吉安', 'blog': 'zjkl.dpdns.org',
-        'twitter_username': 'zjkl0330', 'created_at': '2025-03-01T08:00:00Z',
+def ev(kind, repo_name, day, n=1):
+    return {
+        'id': f'{kind}{day}{n}',
+        'type': kind,
+        'actor': {'login': OWNER, 'avatar_url': ''},
+        'repo': {'id': 1, 'name': f'{OWNER}/{repo_name}', 'url': ''},
+        'payload': ({'size': n, 'commits': [{'sha': 'a' * 7}]} if kind == 'PushEvent'
+                    else {'ref_type': 'tag'} if kind == 'CreateEvent'
+                    else {'action': 'started'}),
+        'public': True,
+        'created_at': f'2026-12-{day:02d}T09:00:00Z',
     }
 
-    def stub_user(login):
-        return {
-            'login': login, 'id': 2, 'name': None, 'type': 'User',
-            'avatar_url': f'https://avatars.githubusercontent.com/u/{len(login) + 100}?v=4',
-            'public_repos': 3, 'followers': 0, 'following': 0,
-            'bio': None, 'company': None, 'location': None, 'blog': None,
-            'created_at': '2024-06-01T08:00:00Z',
-        }
 
-    def handle(route):
-        url = route.request.url
-        path = re.sub(r'^https://api\.github\.com', '', url).split('?')[0]
-        if path == '/user':
-            body = user
-        elif path == '/user/repos':
-            body = public(REPOS)
-        elif path == '/user/starred':
-            body = public(STARS)
-        elif path.startswith('/user/starred/'):
-            body = {}
-        elif path == f'/repos/{OWNER}/{OWNER}/readme':
-            body = PROFILE_README
-        elif path == f'/users/{OWNER}/events':
-            # 真分页：看板靠「本页是否满 100 条」判断要不要继续翻
-            m_page = re.search(r'[?&]page=(\d+)', url)
-            m_per = re.search(r'[?&]per_page=(\d+)', url)
-            pg_no = int(m_page.group(1)) if m_page else 1
-            per = int(m_per.group(1)) if m_per else 30
-            body = EVENTS[(pg_no - 1) * per: pg_no * per]
-        elif path == '/notifications':
-            body = []
-        elif path == '/rate_limit':
-            body = {'resources': {'core': {'limit': 5000, 'remaining': 4871, 'reset': 1793800000}}}
-        elif path == '/search/repositories':
-            items = public(HOT) if 'created' in url else public(STARS)
-            body = {'total_count': len(items), 'incomplete_results': False, 'items': items}
-        elif path.startswith('/users/'):
-            # /users/{login}、/users/{login}/repos、/users/{login}/{followers,following}
-            segs = path.strip('/').split('/')
-            login = segs[1] if len(segs) > 1 else OWNER
-            tail = segs[2] if len(segs) > 2 else ''
-            if tail == '':
-                body = user if login == OWNER else stub_user(login)
-            elif tail == 'repos':
-                body = public(REPOS) if login == OWNER else public(REPOS[:3])
-            elif tail in ('followers', 'following'):
-                body = [
-                    {'login': n, 'avatar_url': f'https://avatars.githubusercontent.com/u/{len(n) + 40}?v=4'}
-                    for n in ('octocat', 'torvalds', 'ruanyf', 'yyx990803', 'antfu')
-                ]
-            else:
-                body = {}
-        elif path.startswith('/repos/'):
-            full = path[len('/repos/'):]
-            body = next((r for r in public(REPOS + STARS + HOT) if r['full_name'] == full), {})
-        else:
-            body = {}
-        route.fulfill(
-            status=200,
-            content_type='application/json',
-            headers={
-                'x-ratelimit-limit': '5000',
-                'x-ratelimit-remaining': str(4871 - len(EVENTS) % 40),
-                'x-ratelimit-reset': '1793800000',
-                'x-oauth-scopes': 'repo, read:user, workflow, notifications',
-                # 跨域下自定义响应头默认读不到，必须显式 expose，否则界面上的配额条永远是空的
-                'access-control-expose-headers': (
-                    'x-ratelimit-limit, x-ratelimit-remaining, x-ratelimit-reset, '
-                    'x-oauth-scopes, link, etag'
-                ),
-            },
-            body=json.dumps(body),
-        )
+EVENTS = (
+    [ev('PushEvent', 'ghx', 10, 6), ev('PushEvent', 'ghx', 9, 3), ev('ReleaseEvent', 'ghx', 8),
+     ev('PushEvent', 'clist-cf', 10, 2), ev('PushEvent', 'clist-cf', 7, 5),
+     ev('WatchEvent', 'localsend', 9), ev('ForkEvent', 'immich', 6),
+     ev('PushEvent', 'cloud-api', 8, 4), ev('PushEvent', 'cloud-api', 5, 1),
+     ev('CreateEvent', 'esp32-wol', 7), ev('PushEvent', 'n8n-mirror', 6, 9),
+     ev('PushEvent', 'n8n-mirror', 4, 2), ev('WatchEvent', 'ollama', 5),
+     ev('PushEvent', 'dezirclip', 3, 3), ev('PushEvent', 'windhawk-mods', 2, 1),
+     ev('WatchEvent', 'rustdesk', 3), ev('PushEvent', 'cf-ddns', 1, 2)]
+)
 
-    def handle_translate(route):
-        try:
-            incoming = json.loads(route.request.post_data or '[]')
-        except json.JSONDecodeError:
-            incoming = []
-        out = [{'translations': [{'text': TRANSLATIONS.get(t, t), 'to': 'zh-CN'}]} for t in incoming]
-        route.fulfill(status=200, content_type='application/json', body=json.dumps(out))
+USER = {
+    'login': OWNER,
+    'id': 1,
+    'name': '指尖可乐',
+    'type': 'User',
+    'avatar_url': '',
+    'html_url': f'https://github.com/{OWNER}',
+    'public_repos': 11,
+    'public_gists': 0,
+    'followers': 128,
+    'following': 12,
+    'bio': '白天上学，晚上折腾自托管。',
+    'company': None,
+    'location': '江西 吉安',
+    'blog': None,
+    'twitter_username': None,
+    'created_at': '2025-03-01T08:00:00Z',
+}
 
-    with sync_playwright() as p:
-        # 必须跑有头浏览器：Playwright 默认的 headless shell 不做 backdrop-filter，
-        # 底栏会拍成一块没有模糊的半透明色块，跟真机完全不是一回事。
-        # 无显示器的机器上用 `xvfb-run -a python3 scripts/shots.py` 跑。
-        b = p.chromium.launch(
-            headless=False,
-            args=[
-                '--no-sandbox',
-                '--force-color-profile=srgb',
-                '--use-gl=angle',
-                '--use-angle=swiftshader',
-                '--enable-unsafe-swiftshader',
-                '--hide-scrollbars',
-            ],
-        )
-        pg = b.new_page(viewport={'width': 390, 'height': 844}, device_scale_factor=2)
-        pg.emulate_media(color_scheme='dark')
-        pg.route('**/api.github.com/**', handle)
-        pg.route('**/edge.microsoft.com/**', handle_translate)
-        pg.route('**/api.cognitive.microsofttranslator.com/**', lambda r: r.abort())
-        # 图片全部本地造：自述里的 banner 走加速前缀后是外部域名，
-        # 截图不能依赖网络。这里给一张真横幅，其余图片给 1px 透明图。
-        BANNER = (
-            '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="132">'
-            '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
-            '<stop offset="0" stop-color="#1f6feb"/><stop offset="1" stop-color="#a371f7"/>'
-            '</linearGradient></defs>'
-            '<rect width="640" height="132" rx="14" fill="url(#g)"/>'
-            '<text x="34" y="62" font-family="Noto Sans CJK SC, sans-serif" font-size="34"'
-            ' font-weight="700" fill="#ffffff">ghx</text>'
-            '<text x="34" y="96" font-family="Noto Sans CJK SC, sans-serif" font-size="15"'
-            ' fill="#e3edff">Android GitHub 控制台 · 直连 REST，不套网页壳</text>'
-            '</svg>'
-        )
-        TINY = base64.b64decode(
-            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
-        )
+# ---------------------------------------------------------------- mock
 
-        def handle_image(route):
-            url = route.request.url
-            if 'banner' in url:
-                route.fulfill(status=200, content_type='image/svg+xml', body=BANNER.encode())
-            elif 'raw.githubusercontent.com' in url or '/raw/' in url:
-                route.fulfill(status=200, content_type='image/png', body=TINY)
-            else:
-                # 头像这类保持原样：原来就是走网络的，别顺手改掉
-                route.continue_()
 
-        pg.route(re.compile(r'.*\.(png|jpg|jpeg|svg|webp)(\?.*)?$'), handle_image)
-        if os.environ.get('SHOT_DEBUG'):
-            pg.on('request', lambda r: print('REQ', r.url[:110]))
+def fulfill(route, body, status=200, link=None):
+    # `allow-origin: *` 在**带凭据**的 fetch 下会被浏览器判成非法值
+    # （"The 'Access-Control-Allow-Origin' header contains the invalid value"），
+    # 请求直接失败。App 里的请求会带 token，属于凭据模式，所以这里必须回显
+    # 具体的 origin 并允许凭据 —— 用 `*` 的话个人主页会整页报错。
+    headers = {
+        'access-control-allow-origin': ORIGIN,
+        'access-control-allow-credentials': 'true',
+        'access-control-expose-headers': (
+            'x-ratelimit-limit, x-ratelimit-remaining, x-ratelimit-reset, '
+            'x-oauth-scopes, link, etag'
+        ),
+        'x-ratelimit-limit': '5000',
+        'x-ratelimit-remaining': '4871',
+        'x-ratelimit-reset': '1793800000',
+        'x-oauth-scopes': 'repo, read:user, workflow, notifications',
+    }
+    if link:
+        headers['link'] = link
+    route.fulfill(
+        status=status,
+        content_type='application/json',
+        headers=headers,
+        body=json.dumps(body),
+    )
 
-        pg.goto(BASE)
+
+def handle(route):
+    u = urlparse(route.request.url)
+    path = u.path
+    q = u.query
+
+    if path == '/user':
+        return fulfill(route, USER)
+    if path == '/user/repos':
+        # 注意别被 `per_page=100` 里的 "page=100" 骗到：那样第一页会被当成第 100 页，
+        # 列表直接空掉。这里要求 page= 前面是 ? 或 &
+        m = re.search(r'[?&]page=(\d+)', q)
+        page = int(m.group(1)) if m else 1
+        # 只有一页：图里不需要「加载更多」，第二页给空数组让分页停住
+        return fulfill(route, REPOS if page == 1 else [])
+    if path == '/user/starred':
+        return fulfill(route, STARS)
+    if path == '/search/users':
+        return fulfill(route, {'total_count': 1, 'incomplete_results': False,
+                               'items': [{'login': OWNER, 'id': 1, 'type': 'User',
+                                          'avatar_url': '', 'html_url': f'https://github.com/{OWNER}'}]})
+    if path == '/search/repositories':
+        return fulfill(route, {'total_count': 30, 'incomplete_results': False, 'items': HOT})
+    if path == '/notifications':
+        return fulfill(route, [])
+    if path == '/rate_limit':
+        return fulfill(route, {'resources': {'core': {'limit': 5000, 'remaining': 4871, 'reset': 1793800000}}})
+    if path.endswith('/languages'):
+        # 不给这个端点的话，详情页会把 repo 对象上的字段名当成语言（页面上会出现
+        # 「stargazers_count 0%」这种图例），比空着更难看
+        return fulfill(route, {'TypeScript': 182400, 'CSS': 31200, 'HTML': 9800, 'Shell': 2400})
+    if path.startswith('/repos/'):
+        name = path.split('/')[-1]
+        for r in REPOS + STARS + HOT:
+            if r['name'] == name:
+                return fulfill(route, r)
+        return fulfill(route, REPOS[0])
+    if path.endswith('/events'):
+        return fulfill(route, EVENTS)
+    if path.startswith('/users/'):
+        # 顺序要紧：这条必须在 `/users/{login}` 之前。放后面的话
+        # `/users/zjkl0330/repos` 也会被当成「用户资料」，返回一个**对象**，
+        # 页面拿它去 `.map()` 就炸了 —— 症状是「我的主页停在正在读取资料」，
+        # 而请求日志里全是 200，比 404 难查得多。
+        if path.endswith('/repos'):
+            m = re.search(r'[?&]page=(\d+)', q)
+            page = int(m.group(1)) if m else 1
+            return fulfill(route, REPOS if page == 1 else [])
+        if path.endswith('/starred'):
+            return fulfill(route, STARS)
+        return fulfill(route, USER)
+    return fulfill(route, {})
+
+
+def feed(route):
+    """商店目录：热门页会顺便拉它。给一份能看的，避免入口闪一下又消失。"""
+    route.fulfill(
+        status=200,
+        content_type='application/json',
+        body=json.dumps({
+            'category': 'feed', 'platform': 'android', 'rotation': '2026-12-10',
+            'repositories': [{
+                'id': 1, 'name': 'localsend', 'fullName': 'localsend/localsend',
+                'avatarUrl': '', 'description': '跨设备互传文件', 'defaultBranch': 'main',
+                'stars': 60000, 'forksCount': 3200, 'licenseSpdxId': 'MIT', 'language': 'Dart',
+                'topics': [], 'pushedAt': '2026-12-01 08:00:00+00',
+                'latestReleaseTag': 'v1.17.0', 'latestReleaseDate': '2026-11-18 10:00:00+00',
+                'downloadCount': 420000,
+                'platformReleases': {'android': {'tag': 'v1.17.0', 'publishedAt': '2026-11-18T10:00:00Z'}},
+                'hasInstallersAndroid': True, 'hasInstallersWindows': True,
+                'hasInstallersMacos': True, 'hasInstallersLinux': True,
+            }],
+        }),
+    )
+
+
+# ---------------------------------------------------------------- 截图
+
+
+def shoot(pg, tab, png_name, webp_name):
+    """切到某个页签、等列表落定、截图；README 存 png、官网存 webp。"""
+    pg.click(f'.tabbar button:has(.tab-label:text-is("{tab}"))')
+    pg.wait_for_timeout(900)
+    # 等骨架屏退场：骨架也是 .row / .hot-row，只等「有真内容」的那一帧
+    pg.wait_for_selector('.rows .row, .hot-row .row-hit', timeout=15000)
+    pg.wait_for_timeout(700)
+
+    png = f'{SHOTS}/{png_name}.png'
+    pg.screenshot(path=png)
+    print(f'  → {png}')
+
+    webp = f'{SITE}/{webp_name}.webp'
+    im = Image.open(png).convert('RGB')
+    # 官网卡片按 420×909 显示（@2x 即 840×1818 太糊/太大），压到 420 宽够用且体积小
+    im = im.resize((420, round(420 * im.height / im.width)), Image.LANCZOS)
+    im.save(webp, 'WEBP', quality=88, method=6)
+    print(f'  → {webp}  ({im.width}×{im.height})')
+
+
+def glass_shot(pg):
+    """README 里用来说明「玻璃压着正文」的那张：浅色、滚到列表中段。
+
+    要点是让底栏下面压着一行**可读的中文**，这样 blur 的效果才看得出来；
+    滚到顶部会压到筛选条（横线+按钮），糊完只剩一道灰，说明不了问题。
+    """
+    pg.click('.tabbar button:has(.tab-label:text-is("仓库"))')
+    pg.wait_for_timeout(800)
+    pg.evaluate("() => { const p = document.querySelector('.app > .page'); if (p) p.scrollTop = 340 }")
+    pg.wait_for_timeout(500)
+    png = f'{SHOTS}/09-glass-light.png'
+    pg.screenshot(path=png)
+    print(f'  → {png}')
+
+
+def detail_shot(pg):
+    """05：仓库详情弹层（简介、语言占比、star 名单、上游信息都在这一屏）。"""
+    pg.click('.tabbar button:has(.tab-label:text-is("仓库"))')
+    pg.wait_for_timeout(700)
+    pg.locator('.rows .row-name').first.click()
+    pg.wait_for_timeout(1400)
+    png = f'{SHOTS}/05-detail.png'
+    pg.screenshot(path=png)
+    print(f'  → {png}')
+
+
+def back_to_root(pg):
+    """从任何二级页/弹层退回主界面（底栏在、头像按钮在）。
+
+    照片是**顺序**拍的，每张都假设上一张收尾时的页面状态 —— 一旦某一步多退了
+    一层或少退一层，后面全串味。这里统一收口：先按返回（最多三次），再收弹层，
+    最后确认底栏回来了。
+    """
+    for _ in range(3):
+        if pg.locator('.tabbar').count() and pg.locator('.avatar-btn').count() \
+                and not pg.locator('.mask').count():
+            return
+        b = pg.locator('.icon-btn[aria-label="返回"]')
+        if b.count():
+            b.first.click()
+            pg.wait_for_timeout(600)
+            continue
+        # 弹层：点遮罩关掉。按 Escape 不管用 —— 那是网页键盘的语义，
+        # App 里的「返回」走的是 Capacitor 的 backButton，浏览器里没有这个事件。
+        if pg.locator('.mask').count():
+            pg.locator('.mask').last.click(position={'x': 5, 'y': 5})
+            pg.wait_for_timeout(600)
+            continue
+        break
+    if not pg.locator('.avatar-btn').count():
+        pg.click('.tabbar button:has(.tab-label:text-is("仓库"))')
         pg.wait_for_timeout(700)
 
-        # 首次导入：走真实的添加令牌流程，让保险库自己加密落盘
+
+def open_profile(pg):
+    """点左上角头像进「我的」。头像按钮在列表页，不在二级页。"""
+    pg.click('.avatar-btn')
+    pg.wait_for_timeout(800)
+    pg.wait_for_selector('.profile-stats', timeout=15000)
+    pg.wait_for_timeout(400)
+
+
+def settings_shot(pg):
+    """06：设置页的外观面板（强调色、底栏形态、背景、玻璃、动效）。"""
+    back_to_root(pg)
+    open_profile(pg)
+    pg.click('.linkrow:has-text("设置")')
+    pg.wait_for_timeout(1000)
+    pg.wait_for_selector('.look-preview', timeout=15000)
+    png = f'{SHOTS}/06-settings.png'
+    pg.screenshot(path=png)
+    print(f'  → {png}')
+
+
+def user_shot(pg):
+    """10：用户主页 —— 打开的是**自己的**主页，和真人从「我的 → 我的主页」进来一致。
+
+    早先这里走「全局搜索 → 用户 → 点结果」，两条路都费劲：搜索页要发一次请求、
+    结果行的选择器要跟 `openRow` 的实现绑死，而图里根本看不出区别 —— 反正都是
+    同一个人。现在改成点「我的主页」那一行，一步到位。
+    """
+    back_to_root(pg)
+    open_profile(pg)
+    pg.click('.linkrow:has-text("我的主页")')
+    pg.wait_for_timeout(1200)
+    pg.wait_for_selector('.uhead-name', timeout=15000)
+    pg.wait_for_timeout(600)
+    png = f'{SHOTS}/10-user.png'
+    pg.screenshot(path=png)
+    print(f'  → {png}')
+
+
+def dashboard_shots(pg):
+    """12 / 13：看板上下半。看板默认不在底栏，先把它勾上再重载。"""
+    back_to_root(pg)
+    pg.evaluate("() => localStorage.setItem('ghx.tabs', JSON.stringify(['repos','dashboard','stars','hot']))")
+    pg.reload()
+    pg.wait_for_timeout(1600)
+    pg.click('.tabbar button:has(.tab-label:text-is("看板"))')
+    pg.wait_for_timeout(2400)
+    pg.screenshot(path=f'{SHOTS}/12-dashboard.png')
+    print(f'  → {SHOTS}/12-dashboard.png')
+    pg.evaluate("() => { const p = document.querySelector('.app > .page'); if (p) p.scrollTop = p.scrollHeight }")
+    pg.wait_for_timeout(800)
+    pg.screenshot(path=f'{SHOTS}/13-dashboard-detail.png')
+    print(f'  → {SHOTS}/13-dashboard-detail.png')
+    # 还原成默认三项，后面的视口图要跟真机一致
+    pg.evaluate("() => localStorage.setItem('ghx.tabs', JSON.stringify(['repos','stars','hot']))")
+    pg.reload()
+    pg.wait_for_timeout(1200)
+
+
+def wide_shots(browser):
+    """07 / 08：平板与横屏。单独开 context，不共享上一条的遗留状态。"""
+    for name, w, h in (('07-tablet', 820, 1180), ('08-landscape', 1024, 560)):
+        ctx = browser.new_context(
+            viewport={'width': w, 'height': h},
+            device_scale_factor=2,
+            color_scheme='light',
+        )
+        ctx.add_init_script("try { localStorage.setItem('ghx.theme','light') } catch (e) {}")
+        pg = ctx.new_page()
+        pg.route('**/api.github.com/**', handle)
+        pg.route(re.compile(r'.*komi-store-backend-data.*cached-data/.*\.json'), feed)
+        pg.route(re.compile(r'.*\.(png|jpg|jpeg|svg|webp)(\?.*)?$'), lambda r: r.abort())
+        pg.goto(BASE)
+        pg.wait_for_timeout(800)
         pg.click('.who-btn')
         pg.wait_for_timeout(300)
         pg.click('text=添加账号')
@@ -408,83 +438,112 @@ def main():
         pg.fill('input[placeholder="例如 主力令牌"]', '主力令牌')
         pg.fill('input[placeholder="ghp_… 或 github_pat_…"]', 'ghp_' + 'x' * 36)
         pg.click('text=加密保存')
-        pg.wait_for_timeout(4000)
+        pg.wait_for_timeout(2800)
+        pg.wait_for_selector('.rows .row', timeout=15000)
+        pg.wait_for_timeout(600)
+        pg.screenshot(path=f'{SHOTS}/{name}.png')
+        print(f'  → {SHOTS}/{name}.png')
+        ctx.close()
 
-        pg.screenshot(path=f'{OUT}/01-repos.png')
 
-        # 滚到底，让内容从玻璃底栏后面穿过去
-        scroll_row_behind_bar(pg)
-        pg.screenshot(path=f'{OUT}/02-glass-scroll.png')
-        pg.evaluate("document.querySelector('.page').scrollTo(0, 0)")
+def boot_shot(browser):
+    """11：启动遮罩。
+
+    它平时只存在一两百毫秒，正常等页面就绪根本拍不到。两条路都得堵：
+    `ready` 后 120ms 的主动撤除，和 4 秒的兜底 —— 都在 setTimeout 上，
+    把 setTimeout 换成空操作就都排不上了。
+
+    然后入场动画（图标缩放 / 字标上浮 / 进度条无限滑动）要**冻在一个相位**上：
+    进度条本身的可见宽度只有 45px，不停的话每次落点不同，大概率拍到「条是空的」。
+    """
+    ctx = browser.new_context(
+        viewport={'width': 390, 'height': 844},
+        device_scale_factor=2,
+        color_scheme='light',
+    )
+    ctx.add_init_script("try { localStorage.setItem('ghx.theme','light') } catch (e) {}")
+    ctx.add_init_script('window.setTimeout = () => 0')
+    ctx.route('**/api.github.com/**', lambda r: r.abort())
+    ctx.route(re.compile(r'.*\.(png|jpg|jpeg|svg|webp)(\?.*)?$'), lambda r: r.abort())
+
+    pg = ctx.new_page()
+    pg.goto(BASE)
+    pg.wait_for_selector('#boot', timeout=10000)
+    pg.wait_for_timeout(1000)
+    # 420ms：进度条走到胶囊中偏左，图标与字标都已完全现身
+    n = pg.evaluate(
+        """() => {
+             let n = 0
+             for (const el of document.querySelectorAll('#boot, #boot *'))
+               for (const a of el.getAnimations()) { a.pause(); a.currentTime = 420; n += 1 }
+             return n
+           }"""
+    )
+    assert n > 0, '启动遮罩的动画一个都没拿到，图会是空的'
+    pg.wait_for_timeout(200)
+    png = f'{SHOTS}/11-boot.png'
+    pg.screenshot(path=png)
+    print(f'  → {png}  （冻结了 {n} 段动画）')
+    ctx.close()
+
+
+def main():
+    os.makedirs(SHOTS, exist_ok=True)
+    os.makedirs(SITE, exist_ok=True)
+
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(
+            headless=False,
+            args=['--no-sandbox', '--force-color-profile=srgb', '--hide-scrollbars'],
+        )
+        ctx = b.new_context(
+            viewport={'width': 390, 'height': 844},
+            device_scale_factor=2,
+            color_scheme='light',
+        )
+
+        # 主题偏好是「首屏前同步读 localStorage」，所以要用 init script 在页面
+        # 第一条脚本之前把值塞进去 —— 打开后再 evaluate 会先闪一帧深色，
+        # 截图时机稍早就会把深色那一帧拍下来。
+        ctx.add_init_script("try { localStorage.setItem('ghx.theme','light') } catch (e) {}")
+
+        pg = ctx.new_page()
+        pg.route('**/api.github.com/**', handle)
+        pg.route(re.compile(r'.*komi-store-backend-data.*cached-data/.*\.json'), feed)
+        pg.route(re.compile(r'.*\.(png|jpg|jpeg|svg|webp)(\?.*)?$'), lambda r: r.abort())
+        # 渲染期崩了要当场看见，否则只会拍到一张「正在加载」的空图
+        pg.on('pageerror', lambda e: print('    [!] 页面报错:', e))
+
+        pg.goto(BASE)
+        pg.wait_for_timeout(900)
+
+        assert pg.evaluate("() => document.documentElement.dataset.theme") == 'light', '没切到浅色'
+        print('[0] 浅色主题已生效')
+
+        # 导入账号：门面图里有头像与 @login 才像真的
+        pg.click('.who-btn')
+        pg.wait_for_timeout(300)
+        pg.click('text=添加账号')
         pg.wait_for_timeout(400)
+        pg.fill('input[placeholder="例如 主力令牌"]', '主力令牌')
+        pg.fill('input[placeholder="ghp_… 或 github_pat_…"]', 'ghp_' + 'x' * 36)
+        pg.click('text=加密保存')
+        pg.wait_for_timeout(3000)
+        print('[1] 账号已导入')
 
-        # 按文本点，不按 nth-child：底栏第一个子元素是 TabMetaball，序号会整体错位
-        pg.click('.tabbar button:has-text("星标")')
-        pg.wait_for_timeout(4000)
-        pg.screenshot(path=f'{OUT}/03-stars.png')
-
-        pg.click('.tabbar button:has-text("热门")')
-        pg.wait_for_timeout(4000)
-        pg.screenshot(path=f'{OUT}/04-hot.png')
-
-        # 仓库详情（含简介原文 / 译文切换）
-        pg.click('.tabbar button:has-text("仓库")')
-        pg.wait_for_timeout(800)
-        pg.click('.rows button.row')
-        pg.wait_for_timeout(1500)
-        pg.screenshot(path=f'{OUT}/05-detail.png')
-        pg.click('.sheet .icon-btn')
-        pg.wait_for_timeout(500)
-
-        # 平板与横屏：同一个页面改视口，令牌在 context 里，不用重新导入
-        pg.set_viewport_size({'width': 820, 'height': 1180})
-        pg.wait_for_timeout(900)
-        pg.screenshot(path=f'{OUT}/07-tablet.png')
-
-        pg.set_viewport_size({'width': 1024, 'height': 560})
-        pg.wait_for_timeout(900)
-        pg.screenshot(path=f'{OUT}/08-landscape.png')
-
-        # 设置页：翻译通道
-        pg.set_viewport_size({'width': 390, 'height': 844})
-        pg.wait_for_timeout(600)
-        pg.evaluate("document.querySelector('.page').scrollTo(0, 0)")
-        pg.wait_for_timeout(200)
-
-        # 浅色主题下的玻璃特写：底栏压着正文，展示模糊与亮边
-        pg.evaluate("document.documentElement.dataset.theme='light'")
-        scroll_row_behind_bar(pg)
-        pg.screenshot(path=f'{OUT}/09-glass-light.png')
-        pg.evaluate("document.documentElement.dataset.theme='dark'")
-        pg.evaluate("document.querySelector('.page').scrollTo(0, 0)")
-        pg.wait_for_timeout(400)
-
-        pg.click('.avatar-btn')
-        pg.wait_for_timeout(500)
-        pg.click('text=设置')
-        pg.wait_for_timeout(800)
-        pg.screenshot(path=f'{OUT}/06-settings.png')
-
-        # 用户主页：从「我的」里点进去，顺便验证头像与仓库列表不再撑爆布局
-        pg.click('.topbar .icon-btn')
-        pg.wait_for_timeout(600)
-        pg.click('text=我的主页')
-        pg.wait_for_timeout(2500)
-        pg.screenshot(path=f'{OUT}/10-user.png')
-
-        # 数据看板：从「我的」里点进去，会自动把看板页签放进底栏
-        pg.click('[aria-label="返回"]')
-        pg.wait_for_timeout(600)
-        pg.click('text=数据看板')
-        pg.wait_for_timeout(2600)
-        pg.screenshot(path=f'{OUT}/12-dashboard.png')
-        pg.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-        pg.mouse.wheel(0, 2400)
-        pg.wait_for_timeout(900)
-        pg.screenshot(path=f'{OUT}/13-dashboard-detail.png')
+        shoot(pg, '仓库', '01-repos', 'repos')
+        shoot(pg, '星标', '03-stars', 'stars')
+        shoot(pg, '热门', '04-hot', 'hot')
+        glass_shot(pg)
+        detail_shot(pg)
+        settings_shot(pg)
+        user_shot(pg)
+        dashboard_shots(pg)
+        boot_shot(b)
+        wide_shots(b)
 
         b.close()
-    print('shots ok')
+    print('\nREADME 与 site/ 引用的图都刷新了（12 张 png + 3 张 webp）。')
 
 
 if __name__ == '__main__':
