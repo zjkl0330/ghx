@@ -456,7 +456,21 @@ public final class ChunkTest {
 
     private static void startServer() throws Exception {
         srv = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        serverPool = Executors.newFixedThreadPool(16);
+        /*
+         * 不能是固定大小的池。`/stall` 与 `/veryslow` 两个用例的服务端线程会一直
+         * 占着自己那条 exchange：前者故意不说话，后者每 64 KB 睡 40 ms。取消之后
+         * 客户端虽然断开了，服务端线程仍要在 sleep 醒来的那一刻才发现写不出去。
+         *
+         * 池子固定时，前一个用例留下的线程 + 后一个用例要的 9 条（1 探针 + 8 片）
+         * 一旦超过池容量，新请求就**在队列里无限等**，一个字节都不发 —— 客户端那边
+         * 看起来就是「线路不说话」，read 一路等满 60 秒的读超时，报出来的却是产品
+         * 的 stallText()。CI 上偶发过一次：本地连跑九次不复现，重跑同一个 job 就绿，
+         * 症状只出现在「这一次的线程占用刚好卡在边界上」的时候。
+         *
+         * 被测对象是客户端，服务端的并发能力不该成为瓶颈 —— 用 cached 池，来多少给
+         * 多少。并发上限仍由用例自己控制（几路就是几路），断言一条都没放宽。
+         */
+        serverPool = Executors.newCachedThreadPool();
         srv.setExecutor(serverPool);
         srv.createContext("/", new HttpHandler() {
             @Override
