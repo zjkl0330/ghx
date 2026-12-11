@@ -253,7 +253,7 @@ v1.3.3 的融球（29/29）、v1.3.2 的个人页翻译（13/13）、v1.3.1 的�
 
 - 补丁位 +1；满 10 进次版本（`0.9.9 → 1.0.0`）。
 - 版本号**只在 `package.json` 维护**，`scripts/sync-version.mjs` 同步到 gradle：`versionName` = 字面版本，`versionCode` = `major*10000 + minor*100 + patch`（1.2.0 → `10200`）。
-- 当前：`versionName 1.4.3` / `versionCode 10403`（未提交、未发）。上一版 v1.4.2 已发预发布（CI run `46566115862`，APK 20.4 MB / exe 85.5 MB）。
+- 当前：`versionName 2.0.0` / `versionCode 20000`（tag `v2.0.0`，正式版）。`versionCode` 公式在 2.0.0 上是 `2*10000 + 0*100 + 0`。
 
 ```bash
 node scripts/bump-version.mjs 1.2.0    # 传「当前」版本，产出 1.2.1
@@ -307,7 +307,7 @@ tag 触发时版本取 tag 名，所以 **tag 必须与 `package.json` 一致**�
 - 有 → 不勾 Pre-release，并占用 `/releases/latest`（用户端会弹更新）。
 - 没有 → 预发布，`latest` 不动，静默更新。
 
-日常改动发预发布；用户确认过的版本才发正式版。当前 `latest` = **v1.3.1**（正式版）；v1.3.2 ～ v1.4.2 均为预发布（v1.4.0 的内容随 v1.4.1 一起发出，没有单独的 v1.4.0 Release）；v1.4.3 待发。
+日常改动发预发布；用户确认过的版本才发正式版。发版前的状态：v1.8.1 ～ v1.9.5 全是预发布，v1.9.6 ～ v1.9.10 没有单独发 tag（内容一起进 v2.0.0），`latest` 停在 **v1.8.0** —— 2.0.0 是正式版，发出去后会接管 `latest`。
 
 CI 第 18 步 `Verify signature` 硬校验指纹，签错直接失败——这是防止「包能装但覆盖不了」的最后一道闸。
 

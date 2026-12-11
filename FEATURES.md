@@ -468,6 +468,7 @@ xvfb-run -a python3 scripts/verify-dlartifact.py   # 产物能不能切「交给
 | v1.9.8 | 补「整库提交历史」入口（`RepoPage` 头部时钟）；返回不丢已翻的页 |
 | v1.9.9 | 底栏玻璃按主题色调透（冷灰 tint / alpha 0.05 / 白纱减半）；产物的「交给浏览器」放开；产物下完给「打开 / 用其他应用」；操作清单可隐藏；动作表加 `history`（15 → 16）；热门榜在两份额度都到头时说「等一分钟」而不是甩 GitHub 原文 |
 | v1.9.10 | 门面换浅色：`scripts/shots.py` 一次出 12 张 png + 3 张 webp（浅色、有头浏览器、CORS 回显 origin）；官网首屏图框兜底色改白、截图区修三处布局（`max-width` / `minmax(0,1fr)` / 横滑抹掉 grid 列）；README 图注标明「截图是浅色主题」 |
+| v2.0.0 | 第一个带齐三个包（手机 / 手表 / 电脑）的正式版：汇总 v1.8.1–v1.9.10 的全部改动，`versionCode` 20000。代码层面只动 `package.json` 与 `android/app/build.gradle` 的版本号，功能与前一条 1.9.10 完全一致 |
 
 **下次更新这里时**：改了 `routes.ts` / `backnav.ts` / `action-order.ts` 任何一处，
 先跑 `python3 scripts/verify-features-doc.py`，它会告诉你哪张表缺行。
