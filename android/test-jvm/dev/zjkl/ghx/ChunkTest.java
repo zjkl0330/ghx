@@ -81,12 +81,14 @@ public final class ChunkTest {
 
     private static void planTests() {
         ok("21 MB、要 4 路 → 4 片", ChunkPlan.partsFor(21253906L, 4, ChunkPlan.MIN_PART) == 4, "");
-        ok("21 MB、要 32 路 → 32 片", ChunkPlan.partsFor(21253906L, 32, ChunkPlan.MIN_PART) == 32, "");
-        ok("300 KB 的包最多 2 片（每片 256 KB 下限）",
-                ChunkPlan.partsFor(300 * 1024L, 32, ChunkPlan.MIN_PART) == 2, "");
+        ok("21 MB、要 32 路 → 11 片（每片 2 MB 下限）",
+                ChunkPlan.partsFor(21253906L, 32, ChunkPlan.MIN_PART) == 11, "");
+        ok("5 MB 的包只切 3 片，不再硬切 8 片",
+                ChunkPlan.partsFor(5 * 1024 * 1024L, 32, ChunkPlan.MIN_PART) == 3, "");
+        ok("2 MB 以下的包不切", ChunkPlan.partsFor(1800 * 1024L, 32, ChunkPlan.MIN_PART) == 1, "");
         ok("总长未知不切", ChunkPlan.partsFor(0, 4, ChunkPlan.MIN_PART) == 1, "");
         ok("只要 1 路时不切", ChunkPlan.partsFor(21253906L, 1, ChunkPlan.MIN_PART) == 1, "");
-        ok("要 99 路也封顶 32", ChunkPlan.partsFor(21253906L, 99, ChunkPlan.MIN_PART) == 32, "");
+        ok("大包要 99 路也封顶 32", ChunkPlan.partsFor(100L * 1024 * 1024, 99, ChunkPlan.MIN_PART) == 32, "");
         ok("上限常量就是 32", ChunkPlan.MAX_PARTS == 32, "MAX_PARTS=" + ChunkPlan.MAX_PARTS);
 
         long[][] r = ChunkPlan.ranges(21253906L, 4);

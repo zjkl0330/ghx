@@ -52,7 +52,7 @@ export function serializeDownloadMode(mode: DownloadMode): string {
  * 拿到 206 才敢切片，否则自动退回单连接。所以这个开关最坏也只是「没变快」，
  * 不会把本来能下的包下坏。
  *
- * v1.1.2 起从「开/关」升级为档位：auto 交给原生按文件大小算（256 KB 一片、
+ * v1.1.2 起从「开/关」升级为档位：auto 交给原生按文件大小算（2 MB 一片、
  * 封顶 32），其余是用户写死的路数。32 是硬上限 —— 再多容易被 CDN 判成异常流量。
  */
 export type DlParts = 'auto' | '4' | '8' | '16' | '32' | 'single'
@@ -61,7 +61,7 @@ export const DL_PARTS_KEY = 'ghx.download.parts'
 
 /**
  * 每档对应的并发数。auto 传 32（上限），实际片数由原生按总长与最小片长再夹一次；
- * 819 KB 的包哪怕选了 32 路也只切 4 片。
+ * 5 MB 的包哪怕选了 32 路也只切 3 片，2 MB 以下不切。
  */
 export const PARTS_OF: Record<DlParts, number> = {
   auto: 32,

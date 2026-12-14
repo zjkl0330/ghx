@@ -32,6 +32,9 @@ interface Props {
   onOpenAbout: () => void
   onCheckUpdate: () => void
   onLock: () => void
+  /** 当前有几条公告没被点掉（只有「未读」语义，不是总数） */
+  noticeCount: number
+  onOpenNotices: () => void
 }
 
 /**
@@ -192,6 +195,22 @@ export function ProfilePage(p: Props) {
             <span>当前版本</span>
             <b className="mono">v{p.version}</b>
           </div>
+          {/*
+            公告放在「版本」这一组：它和「检查更新」是两件事 ——
+            更新是「有新包了，装不装你决定」，公告是「你手上的这个包本身有个要注意的地方」，
+            后者更紧急。以前挂在设置页最前面，现在收进「我的」，和版本信息挨着。
+          */}
+          <button className="linkrow" style={{ marginTop: 8 }} onClick={() => void p.onOpenNotices()}>
+            <span className="act-ic">
+              <Icon name="bell" size={15} />
+            </span>
+            <span className="linkrow-main">
+              <b>公告</b>
+              <i>{p.noticeCount > 0 ? `${p.noticeCount} 条未读` : '没有新公告'}</i>
+            </span>
+            {p.noticeCount > 0 && <span className="badge count">{p.noticeCount}</span>}
+            <Icon name="chevron" size={13} className="linkrow-arrow" />
+          </button>
           {/*
             关于放在「当前版本」下面，不放设置里：这一页回答的是「我在用的东西是什么」，
             和版本号是同一个问题。设置页那边只管「改了会怎样」，别再分叉出一条岔路。

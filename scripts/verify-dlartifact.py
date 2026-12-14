@@ -174,19 +174,22 @@ def static_checks(ok):
     src = Path(__file__).resolve().parent.parent / 'src/ui/DownloadSheet.tsx'
     code = src.read_text(encoding='utf-8')
 
-    m = re.search(r'const mustInner = ([^\n]+)', code)
-    ok(m is not None, '找得到 mustInner 的定义')
+    # v2.0.1 起安装包也能在面板里切到「交给浏览器」：不再有 mustInner 锁，
+    # 「应用内下载」只对原生壳里的安装包开放（canInner），其余一律外层。
+    ok('const mustInner' not in code, '安装包不再被 mustInner 锁进应用内')
+    m = re.search(r'const canInner = ([^\n]+)', code)
+    ok(m is not None, '找得到 canInner 的定义')
     expr = m.group(1) if m else ''
-    print('    mustInner =', expr.strip())
-    ok("kind === 'artifact'" not in expr, 'mustInner 不再把 CI 产物算成「只能应用内」', expr)
-    ok('installable' in expr, '仍然是给安装包用的（安装包确实只能应用内）', expr)
+    print('    canInner =', expr.strip())
+    ok('installable' in expr and 'native' in expr, '应用内只对原生壳里的安装包开放', expr)
 
-    m2 = re.search(r"effectiveMode === 'outer' \? 'on' : ''\} disabled=\{([^}]+)\}", code)
+    m2 = re.search(r"effectiveMode === 'outer' \? 'on' : ''\}\s*disabled=\{([^}]+)\}", code)
     ok(m2 is not None, '找得到「交给浏览器」那颗按钮的 disabled')
     if m2:
         print('    交给浏览器 disabled =', m2.group(1).strip())
         ok('busy' in m2.group(1), '下载中仍然禁用（不让人半路换道）', m2.group(1))
-        ok('mustInner' in m2.group(1), '仍然受 mustInner 管（安装包不能外链）', m2.group(1))
+        ok('mustInner' not in m2.group(1) and 'installable' not in m2.group(1),
+           '安装包也能切到「交给浏览器」（只按忙闲禁用）', m2.group(1))
 
     # 下完之后要有出口：产物那一支也得有按钮
     ok("打开 / 用其他应用" in code, '产物下完有「打开 / 用其他应用」出口')

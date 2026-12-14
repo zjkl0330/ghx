@@ -105,7 +105,8 @@ def main():
     check('分片核心不依赖 android（能在普通 JVM 上真跑测试）', 'import android' not in chunk)
     check('并发硬上限 32 路', re.search(r'MAX_PARTS\s*=\s*32\b', plan) is not None,
           '界面最高档就是 32，再高容易被 CDN 判异常流量')
-    check('单片下限 256 KiB', re.search(r'MIN_PART\s*=\s*256L\s*\*\s*1024', plan) is not None)
+    check('单片下限 2 MiB（几 MB 的包不硬切 8 片）',
+          re.search(r'MIN_PART\s*=\s*2L\s*\*\s*1024\s*\*\s*1024', plan) is not None)
     check('发 Range 请求', 'c.setRequestProperty("Range", "bytes=" + start' in chunk)
     check('探针拿到 206 + Content-Range 才切片',
           'o.code == 206 && total > 0' in chunk and 'Content-Range' in chunk)

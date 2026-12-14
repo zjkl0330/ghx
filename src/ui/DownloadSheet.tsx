@@ -60,8 +60,8 @@ type Phase = 'idle' | 'downloading' | 'installing' | 'done' | 'error'
 
 interface Props {
   target: DownloadTarget
+  /** 设置里的默认下载方式；面板里临时切的只影响这一单，不改全局 */
   mode: DownloadMode
-  onMode: (m: DownloadMode) => void
   /**
    * 期望并发数：1 表示单线程。原生侧会先探 Range，服务器不认就自己退回单连接，
    * 所以这里传大一点最坏也只是没变快。
@@ -90,6 +90,8 @@ export function DownloadSheet(p: Props) {
   const [entries, setEntries] = useState<SpeedEntry[]>(() =>
     entriesFromBoard(p.target.routes, readSpeedBoard()),
   )
+  /** 这一个包用应用内还是交给浏览器。初始化自设置默认值，不写回设置 */
+  const [mode, setMode] = useState<DownloadMode>(p.mode)
   const [probing, setProbing] = useState(false)
   const [probeDone, setProbeDone] = useState(0)
   const [probeTotal, setProbeTotal] = useState(0)
@@ -191,24 +193,18 @@ export function DownloadSheet(p: Props) {
   }, [phase, native, p.target.size])
 
   /**
-   * 哪些目标**只能**应用内下载：只有一个 —— 原生壳里的 APK。
+   * 「应用内下载」只对原生壳里的安装包开放：别的附件没有安装器可调，
+   * 网页端也没有原生通道 —— 这些一律走浏览器。
    *
-   * 交给浏览器就变成「点一下跳进发版页」：镜像站没有浏览器会话，安装包根本下不下来，
-   * 这是用户最常撞的那种。所以这一颗按钮保持禁用。
-   *
-   * CI 产物以前也在这里，结果就是用户说的「交给浏览器切换不了」：一颗灰按钮，
-   * 点不动也不说明为什么。现在放开了 —— 它的地址确实要令牌，浏览器里打开会 401，
-   * 但那是浏览器自己会报出来的错，且用户完全没有风险（不会下到错的东西）。
-   * 面板上把这句话写在按钮下面（见下方的 hint），比禁用它更清楚。
+   * 「交给浏览器」**不再按文件类型禁用**（以前安装包被 mustInner 锁死，
+   * 只有设置里能改默认值，面板上那颗按钮是灰的）。用户要在这一单用浏览器下、
+   * 并且把选中的加速线路直接交给浏览器，这是允许的：
+   *  - 直达文件的镜像（url 型加速站）在浏览器里就能正常下；
+   *  - 302 回 github.com 的站点浏览器里可能只看到仓库页，换一条再点就行；
+   *  - 线路只跳用户选的那一条（见 start()），不再替他换线。
    */
-  const mustInner = p.target.installable && native
-  const canInner = native && (p.target.installable || mustInner)
-  /**
-   * 网页端根本没有原生通道，APK 又只能走原生 —— 这里必须明说，不能装作能下。
-   * （产物已经放开：网页端它本来就走 outer，不需要拦。）
-   */
-  const blocked = mustInner && !native
-  const effectiveMode: DownloadMode = canInner ? (mustInner ? 'inner' : p.mode) : 'outer'
+  const canInner = native && p.target.installable
+  const effectiveMode: DownloadMode = canInner ? mode : 'outer'
   const busy = phase === 'downloading' || phase === 'installing'
 
   /**
@@ -591,11 +587,15 @@ export function DownloadSheet(p: Props) {
           <button
             className={effectiveMode === 'inner' ? 'on' : ''}
             disabled={!canInner || busy}
-            onClick={() => p.onMode('inner')}
+            onClick={() => setMode('inner')}
           >
             应用内下载
           </button>
-          <button className={effectiveMode === 'outer' ? 'on' : ''} disabled={busy || mustInner} onClick={() => p.onMode('outer')}>
+          <button
+            className={effectiveMode === 'outer' ? 'on' : ''}
+            disabled={busy}
+            onClick={() => setMode('outer')}
+          >
             交给浏览器
           </button>
         </div>
@@ -604,9 +604,7 @@ export function DownloadSheet(p: Props) {
             ? effectiveMode === 'outer'
               ? '产物地址要带令牌，浏览器里打开多半会 401。真要试就点下面那颗按钮 —— App 不会拦你。'
               : '产物的地址要带令牌才能取，应用内下载是这条路上最稳的方式。浏览器里打开通常会 401。'
-            : mustInner
-              ? '安装包固定由 App 下载：浏览器打开加速站只会看到仓库页，包拿不到。下完直接调安装器。'
-              : modeHint(effectiveMode, native, p.target.installable)}
+            : modeHint(effectiveMode, native, p.target.installable)}
         </div>
 
         <div className="dl-head">
@@ -726,12 +724,12 @@ export function DownloadSheet(p: Props) {
 
         <div className="hint" style={{ marginTop: 10, textAlign: 'center' }}>
           {p.target.kind === 'artifact'
-            ? 'CI 产物要走令牌才能取，浏览器拿不到，所以只能由 App 下载；产物有保留期限，过期后需要重新跑一次工作流。'
+            ? 'CI 产物要走令牌才能取，浏览器多半会 401；想试就在上面切到「交给浏览器」。产物有保留期限，过期后需要重新跑一次工作流。'
             : effectiveMode === 'inner'
               ? '点「后台下载」可以退出这一页，下载会在通知栏继续；回来还能接着看进度。测速只拉每条线路的前 256 KB。'
               : p.target.installable
-                ? '交给浏览器后进度在通知栏；下载完成后点通知即可安装。点下去会先挑一条能通的线路，选好再交给浏览器。'
-                : '交给浏览器后进度在通知栏，完成后可直接打开，也能在下载目录里找到。点下去会先挑一条能通的线路，选好再交给浏览器。'}
+                ? '把选中的那条线路交给浏览器：下载进度在通知栏，完成后点通知即可安装。打不开就换一条线路再点。'
+                : '把选中的那条线路交给浏览器：进度在通知栏，完成后可直接打开，也能在下载目录里找到。打不开就换一条再点。'}
         </div>
         </div>
 
@@ -773,7 +771,7 @@ export function DownloadSheet(p: Props) {
           ) : (
             <button
               className="btn primary"
-              disabled={busy || launching || blocked || p.target.routes.length === 0}
+              disabled={busy || launching || p.target.routes.length === 0}
               onClick={() => void start()}
             >
               <Icon name={effectiveMode === 'inner' ? 'download' : 'external'} size={14} />

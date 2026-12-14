@@ -6,19 +6,20 @@ package dev.zjkl.ghx;
  *
  * 两条边界：
  *
- *  - 太小的包不值得切。每片至少 {@link #MIN_PART}（256 KiB），否则 300 KB 的 zip
- *    会被切成几十段，多出来的是几十次建连与 TLS 握手；
+ *  - 太小的包不值得切。每片至少 {@link #MIN_PART}（2 MiB）：几 MB 的包切成 8 片
+ *    时每片只有几百 KB，多出来的是建连与 TLS 握手，进度条还一抖一抖的。
+ *    现在 5 MB 切 3 片、2 MB 以下不切、21 MB 按「自动」档切 11 片（每片约 2 MB）；
  *  - 片数有上限。部分 CDN 会把「同 IP 同时开几十条连接」判成异常流量，所以
  *    {@link #MAX_PARTS} 卡在 32：这是用户能选的最高档，实际片数还要被总长与
- *    MIN_PART 再夹一次（21 MB 的包最多切 32 片，每片约 650 KB）。
+ *    MIN_PART 再夹一次（100 MB 的包最多切 32 片，每片约 3 MB）。
  */
 final class ChunkPlan {
 
     /** 硬上限：界面最高档就是 32 路，再高容易被判异常流量 */
     static final int MAX_PARTS = 32;
 
-    /** 单片最小长度：256 KiB。低于这个长度，建连开销比并行省下的时间还多 */
-    static final long MIN_PART = 256L * 1024;
+    /** 单片最小长度：2 MiB。低于这个长度，建连开销比并行省下的时间还多 */
+    static final long MIN_PART = 2L * 1024 * 1024;
 
     private ChunkPlan() {}
 

@@ -713,7 +713,7 @@ describe('分片下载偏好', () => {
     expect(PARTS_OF['8']).toBe(8)
     expect(PARTS_OF['16']).toBe(16)
     expect(PARTS_OF['32']).toBe(32)
-    // auto 传的是上限，实际片数由原生按 256 KB 最小片再夹
+    // auto 传的是上限，实际片数由原生按 2 MB 最小片再夹
     expect(PARTS_OF.auto).toBe(32)
   })
 

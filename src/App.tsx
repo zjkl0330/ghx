@@ -4031,6 +4031,8 @@ export default function App() {
           onOpenAbout={() => pushTo({ kind: 'about' })}
           onCheckUpdate={() => void runCheck(true)}
           onLock={lockVault}
+          noticeCount={noticeList.length}
+          onOpenNotices={openNotices}
         />
       )}
 
@@ -4154,8 +4156,6 @@ export default function App() {
           mirrorCheckedAt={probe.at}
           mirrorCustom={mirrorStore.custom.length}
           mirrorChanged={Object.keys(mirrorStore.overrides).length}
-          noticeCount={noticeList.length}
-          onOpenNotices={openNotices}
           dlCount={dlHistory.length}
           onOpenHistory={() => void openDlHistory()}
           onOpenMirrors={() => openMirrors('none')}
@@ -5208,7 +5208,6 @@ export default function App() {
           key={`${downloadTarget.kind}:${downloadTarget.fileName}`}
           target={downloadTarget}
           mode={downloadMode}
-          onMode={changeDownloadMode}
           parts={PARTS_OF[dlParts]}
           saveDir={dlSaveDir}
           keepApk={dlKeepApk}

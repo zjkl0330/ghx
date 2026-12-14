@@ -59,9 +59,9 @@ def main():
         pg.wait_for_selector('.sheet.dl-sheet', timeout=10000)
         pg.wait_for_timeout(600)
 
-        # 面板说明：先说清楚「会先挑线路」，别让用户以为点了就一定会跳
+        # 面板说明：v1.9.2 起不探活不换线，说清楚「选中的哪条就交哪条」
         hint = pg.evaluate("() => (document.querySelector('.dl-sheet .hint:last-of-type') || {}).innerText || ''")
-        check('说明里写明会先挑一条能通的线路', '先挑一条能通的线路' in hint, hint[:60])
+        check('说明里写明把选中线路交给浏览器', '选中的那条线路交给浏览器' in hint, hint[:60])
 
         # 拦住真正的跳转，只看它交出去哪一条
         pg.evaluate("() => { window.__opened = []; window.open = (u) => { window.__opened.push(u); return null } }")

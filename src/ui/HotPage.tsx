@@ -1019,67 +1019,74 @@ export function HotPage(p: Props) {
         </div>
       )}
 
-      {searchMode ? (
-        <div className="seg" style={{ margin: '10px 16px 0' }}>
-          {SEARCH_SORTS.map((s) => (
-            <button key={s.key} className={sort === s.key ? 'on' : ''} onClick={() => setSort(s.key)}>
-              {s.label}
-            </button>
-          ))}
-        </div>
-      ) : (
-        <>
-          {/*
-           * 来源放在最上面：它是「这是哪一份榜」的开关，
-           * 比周期和语言都靠前 —— 后两个只在 GitHub 那份榜里才有意义。
-           */}
+      {/*
+        来源 / 周期 / 语言三组筛选包在同一个容器里：
+        手机上照旧竖着排三行；手表上由 CSS 合成一条横向滚动的带子
+        （227×320 里三行占掉约 80px、连顶栏 117px，榜单只剩一行 —— 见 theme.css 的 .hot-filterbar）。
+      */}
+      <div className="hot-filterbar">
+        {searchMode ? (
           <div className="seg" style={{ margin: '10px 16px 0' }}>
-            <button
-              className={source === 'github' ? 'on' : ''}
-              onClick={() => chooseSource('github')}
-            >
-              GitHub
-            </button>
-            {REMOTE_TREND_SOURCES.map((id) => (
-              <button
-                key={id}
-                className={source === id ? 'on' : ''}
-                onClick={() => chooseSource(id)}
-              >
-                {TREND_SOURCES[id].label}
+            {SEARCH_SORTS.map((s) => (
+              <button key={s.key} className={sort === s.key ? 'on' : ''} onClick={() => setSort(s.key)}>
+                {s.label}
               </button>
             ))}
           </div>
-          {/* 精选是月刊，没有「今日/本周」之分；原站榜跟着这三档走 */}
-          {(!third || meta?.period === true) && (
-            <div className="seg" style={{ margin: '8px 16px 0' }}>
-              {TRENDING_RANGES.map((r) => (
-                <button key={r} className={range === r ? 'on' : ''} onClick={() => chooseRange(r)}>
-                  {RANGE_LABEL[r]}
+        ) : (
+          <>
+            {/*
+             * 来源放在最上面：它是「这是哪一份榜」的开关，
+             * 比周期和语言都靠前 —— 后两个只在 GitHub 那份榜里才有意义。
+             */}
+            <div className="seg" style={{ margin: '10px 16px 0' }}>
+              <button
+                className={source === 'github' ? 'on' : ''}
+                onClick={() => chooseSource('github')}
+              >
+                GitHub
+              </button>
+              {REMOTE_TREND_SOURCES.map((id) => (
+                <button
+                  key={id}
+                  className={source === id ? 'on' : ''}
+                  onClick={() => chooseSource(id)}
+                >
+                  {TREND_SOURCES[id].label}
                 </button>
               ))}
             </div>
-          )}
-        </>
-      )}
+            {/* 精选是月刊，没有「今日/本周」之分；原站榜跟着这三档走 */}
+            {(!third || meta?.period === true) && (
+              <div className="seg" style={{ margin: '8px 16px 0' }}>
+                {TRENDING_RANGES.map((r) => (
+                  <button key={r} className={range === r ? 'on' : ''} onClick={() => chooseRange(r)}>
+                    {RANGE_LABEL[r]}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
 
-      {/* 语言筛选只有 GitHub 那份榜支持：原站榜只提供全语言，精选按编辑口味排 */}
-      {!third && (
-        <div className="chips" style={{ paddingTop: 11 }}>
-          <button className={`chip${lang === null ? ' on' : ''}`} onClick={() => chooseLang(null)}>
-            全部语言
-          </button>
-          {COMMON_LANGUAGES.map((l) => (
-            <button
-              key={l}
-              className={`chip${lang === l ? ' on' : ''}`}
-              onClick={() => chooseLang(lang === l ? null : l)}
-            >
-              {l}
+        {/* 语言筛选只有 GitHub 那份榜支持：原站榜只提供全语言，精选按编辑口味排 */}
+        {!third && (
+          <div className="chips" style={{ paddingTop: 11 }}>
+            <button className={`chip${lang === null ? ' on' : ''}`} onClick={() => chooseLang(null)}>
+              全部语言
             </button>
-          ))}
-        </div>
-      )}
+            {COMMON_LANGUAGES.map((l) => (
+              <button
+                key={l}
+                className={`chip${lang === l ? ' on' : ''}`}
+                onClick={() => chooseLang(lang === l ? null : l)}
+              >
+                {l}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* 第三方来源没有语言那排 chips，顶部要自己补一点留白，不然第一行贴着开关 */}
       <div className="page" style={{ marginTop: third ? 12 : 0 }}>

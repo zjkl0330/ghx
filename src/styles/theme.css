@@ -9397,6 +9397,55 @@ html[data-form^='watch'] .chips {
   gap: 5px;
 }
 
+/*
+ * 热门页的三排筛选（来源 / 周期 / 语言）在手表上合成一条横向滚动的带子。
+ *
+ * 原本竖排：来源 25 + 周期 25 + 语言 27 = 77px，加上顶栏 34 就过了 110px ——
+ * 227×320 的表盘里榜单只剩一行半，用户说的「顶部就占了大半空间」就是它。
+ * 压成一个约 26px 的条：抖音式的左右滑比上下叠三行省两行高度，右侧渐隐提示还能滑。
+ * 手机上 .hot-filterbar 只是普通块容器，三排布局完全不变。
+ */
+html[data-form^='watch'] .hot-filterbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 3px var(--watch-side) 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 12px), transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 12px), transparent 100%);
+}
+
+html[data-form^='watch'] .hot-filterbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* 规则要压过上面那条 .seg / .chips 的 !important 内联 margin/padding 归零 */
+html[data-form^='watch'] .hot-filterbar > .seg {
+  flex: none;
+  margin: 0 !important;
+  padding: 1px !important;
+}
+
+html[data-form^='watch'] .hot-filterbar > .chips {
+  flex: none;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: visible;
+}
+
+html[data-form^='watch'] .hot-filterbar .seg button {
+  flex: none;
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+
+html[data-form^='watch'] .hot-filterbar .chip {
+  padding: 1px 7px;
+  font-size: 10px;
+}
+
 /* ── 列表 ──
  * 行高按内容走：手表一屏只放得下两三行，靠 padding 挤不出信息量，
  * 靠的是标题 12px / 副标题 10.5px 仍能读清。

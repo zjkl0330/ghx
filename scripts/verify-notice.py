@@ -233,18 +233,19 @@ def main():
         assert notice_sheet(pg).count() == 0, '点掉的公告重启后又弹了'
         print('[3] 刷新后不再弹（ack 生效）')
 
-        # 设置页入口：没有未读时如实写「没有新公告」，点进去不炸
+        # 「我的」页入口：没有未读时如实写「没有新公告」，点进去不炸；设置页不再留第二条路
         pg.click('.avatar-btn')
-        pg.wait_for_timeout(600)
-        pg.click('text=设置')
-        pg.wait_for_timeout(900)
+        pg.wait_for_timeout(800)
         row = pg.locator('.linkrow', has_text='公告')
-        assert row.count() >= 1, '设置页没有「公告」入口'
+        assert row.count() >= 1, '「我的」页没有「公告」入口'
         assert '没有新公告' in row.first.inner_text(), f'未读文案不对：{row.first.inner_text()!r}'
         row.first.click()
         pg.wait_for_timeout(700)
         assert notice_sheet(pg).count() == 0, '没有未读时点进去弹了个空壳'
-        print('[4] 设置 → 公告：未读为 0 时写「没有新公告」，点进去不出空壳')
+        pg.click('text=设置')
+        pg.wait_for_timeout(900)
+        assert pg.locator('.linkrow', has_text='公告').count() == 0, '设置页还留着公告入口（应只在「我的」）'
+        print('[4] 我的 → 公告：未读为 0 时写「没有新公告」，点进去不出空壳；设置页不再留入口')
         b.close()
 
         # ── C：critical 点掉后重启仍然弹 ────────────────────────

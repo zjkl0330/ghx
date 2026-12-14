@@ -424,7 +424,7 @@ rm -f /tmp/askpass.sh    # 用完删掉
 4. **加速站**（`mirrors.ts`）：`path` 与 `url` 两种拼法，传错就 404；**内置表只有官方直连**，其余由用户自己填；迁移只跑一次（`ghx.mirror.restored`）。
 5. **导航**（`routes.ts`）：二级页面一律路由栈；弹层只放「单层、无下钻」。
 6. **传输层**（`api.ts`）：分页靠 `Link`，缺失时按满页推断；条件请求必须绕过缓存读、成功仍写回 etag。
-7. **下载**（`download.ts` + `ChunkedFetch` / `ResumeState` / `DownloadService`）：必须 206 才分片；`MAX_PARTS=32`、`MIN_PART=256 KiB`；断点账本独立于文件长度；前台服务是唯一能挡 Android 12+ Freezer 的东西。
+7. **下载**（`download.ts` + `ChunkedFetch` / `ResumeState` / `DownloadService`）：必须 206 才分片；`MAX_PARTS=32`、`MIN_PART=2 MiB`（2 MB 以下不切，5 MB 切 3 片）；断点账本独立于文件长度；前台服务是唯一能挡 Android 12+ Freezer 的东西。
 
 ### 8.3 硬约束（违反就是返工）
 

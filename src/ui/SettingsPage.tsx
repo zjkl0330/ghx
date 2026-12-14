@@ -42,9 +42,6 @@ interface Props {
   repoCount: number
   auditCount: number
   version: string
-  /** 当前有几条公告没被点掉（只有「未读」语义，不是总数） */
-  noticeCount: number
-  onOpenNotices: () => void
   mirror: string
   updateCheckedAt: number | null
   latestVersion: string | null
@@ -784,22 +781,6 @@ export function SettingsPage(p: Props) {
 
           <div className="section-title">版本与更新</div>
           <div className="panel">
-            {/*
-              公告入口放在最前面。
-              它和「检查更新」是两件事：更新是「有新包了，装不装你决定」，
-              公告是「你手上的这个包本身有个要注意的地方」—— 后者对用户更紧急，
-              且可能压根不该由他自己动手（比如「正在迁移数据，先别强退」）。
-            */}
-            <button className="linkrow" onClick={() => void p.onOpenNotices()}>
-              <span className="linkrow-main">
-                <b>公告</b>
-                <i>{p.noticeCount > 0 ? `${p.noticeCount} 条未读` : '没有新公告'}</i>
-              </span>
-              <Icon name="bell" size={14} className="linkrow-arrow" />
-            </button>
-            <div className="hint" style={{ marginTop: 8 }}>
-              只在你打开 App 时从公开仓库拉一次，不上传任何东西。点过「知道了」的不会再来烦你。
-            </div>
             {desktop ? (
               /*
                * 桌面版不自动更新：新版是换一个 exe，进程没法覆盖自己，也没有安装器。
@@ -972,8 +953,8 @@ export function SettingsPage(p: Props) {
                   ))}
                 </div>
                 <div className="hint" style={{ marginTop: 8 }}>
-                  「自动」按文件大小切：每片至少 256 KB，21 MB 的包切 32 片。线路不认 Range 时
-                  自动退回单线程，不会下坏。带宽已经跑满时开太多路反而会被站点限流 —— 那时选 4 路或单线程。
+                  「自动」按文件大小切：每片至少 2 MB，5 MB 的包切 3 片，21 MB 切 11 片。线路不认 Range
+                  时自动退回单线程，不会下坏。带宽已经跑满时开太多路反而会被站点限流 —— 那时选 4 路或单线程。
                 </div>
 
                 <div className="tgl-label" style={{ marginTop: 14 }}>

@@ -275,6 +275,38 @@ def main():
 
         print('[F] 页面级异常')
         check('没有 pageerror', not errors, errors[:2])
+
+        print('[G] 手表小屏：筛选条收成一行横向滑动，别把首屏吃掉')
+        pg.set_viewport_size({'width': 227, 'height': 320})
+        pg.evaluate("document.documentElement.dataset.form='watch-square'")
+        pg.wait_for_timeout(900)
+        rects = pg.evaluate("""(() => {
+          const box = (el) => { const b = el.getBoundingClientRect(); return {top: b.top, bottom: b.bottom, height: b.height, width: b.width}; };
+          const bar = document.querySelector('.hot-filterbar');
+          const segs = [...document.querySelectorAll('.hot-filterbar .seg')].map(box);
+          const chips = document.querySelector('.hot-filterbar .chips');
+          const row = document.querySelector('.hot-row');
+          return {
+            bar: bar ? {...box(bar), sw: bar.scrollWidth, cw: bar.clientWidth} : null,
+            segs,
+            chips: chips ? box(chips) : null,
+            row: row ? box(row) : null,
+            doc: {sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth},
+            topbar: box(document.querySelector('.topbar')),
+          };
+        })()""")
+        bar, segs, chips, row = rects['bar'], rects['segs'], rects['chips'], rects['row']
+        print(f"    顶部条={bar} 行首={row}")
+        check('筛选条包在一个容器里', bar is not None)
+        check('两个分段 + 语言都收进这一条', len(segs) == 2 and chips is not None)
+        check('两条分段在同一行', abs(segs[0]['top'] - segs[1]['top']) <= 1, segs)
+        check('整条高度不超 32px（原来两行加起来 117px）', bar is not None and bar['height'] <= 32, bar)
+        check('筛选条底边在 72px 内', bar is not None and bar['bottom'] <= 72, bar)
+        check('首条内容顶到 115px 内', row is not None and row['top'] <= 115, row)
+        check('页面没有横向溢出', rects['doc']['sw'] <= rects['doc']['cw'], rects['doc'])
+        check('语言 chips 可在条内横向滑', bar is not None and bar['sw'] > bar['cw'], bar)
+        check('手表下也没有 pageerror', not errors, errors[:2])
+        pg.screenshot(path='/tmp/watch-hot-filterbar.png')
         b.close()
 
     print()
