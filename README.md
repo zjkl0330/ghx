@@ -2,13 +2,11 @@
 
 <p align="center"><b>简体中文</b> · <a href="./README.en.md">English</a></p>
 
-> **已停止维护（2026-12-11）。** 代码停在 **2.0.1（预发布）**，稳定版是 **2.0.0**（Android / Windows / 手表）。
+> **持续更新中。** 最低保持每周一更的节奏；当前版本 **2.0.1（预发布）**，稳定版 **2.0.0**。
 >
-> 停更原因是无法继续承担持续的 token / 接口费用，也没有精力继续维护。源码与已发布安装包继续保留，代码仍按 MIT 协议可用；但不再发布更新、修复 bug，也不再处理 Issue / PR。
+> 如果你在用 ghx，欢迎到「我的 → 反馈与建议」说说遇到的问题和想要的功能 —— **你的建议便是我最大的动力！**
 >
 > 感谢 **腾讯 WorkBuddy** 与 **Trae** 在开发、排查和文档整理过程中的帮助。
->
-> 完整说明见 [NOTICE.md](./NOTICE.md) · English: [README.en.md](./README.en.md)
 
 Android 与 Windows 上的 GitHub 本地控制台。不给网页版当壳，直接调 REST API，所以 **github.com 打不开的时候它照样能用**。
 
@@ -24,15 +22,14 @@ Android 与 Windows 上的 GitHub 本地控制台。不给网页版当壳，直�
 
 | 项目 | 说明 |
 |---|---|
-| 最后代码 | **2.0.1（预发布）**；稳定版 **2.0.0** |
-| 停止维护 | 2026-12-11 |
-| 停更原因 | 无法继续承担 token / 接口费用，也没有精力维护 |
-| 仍然保留 | 源码、已有 Release、MIT 许可 |
-| 不再提供 | 新版本、bug 修复、Issue / PR 处理、可用性保证 |
+| 当前版本 | **2.0.1（预发布）**；稳定版 **2.0.0** |
+| 更新节奏 | **最低每周一更** |
+| 反馈入口 | App →「我的」→「反馈与建议」 |
+| 仍然保留 | 源码、Release、MIT 许可 |
 
-第三方翻译通道、下载加速站、应用目录和 GitHub API 都不由本项目控制。停更后它们随时可能失效，继续使用时请自行评估风险。
+第三方翻译通道、下载加速站、应用目录和 GitHub API 都不由本项目控制，随时可能变化；遇到失效欢迎反馈。
 
-反馈入口在 App 的「我的 → 反馈与建议」，走 Cloudflare Worker（接口与部署说明见 [workers/feedback](./workers/feedback/README.md)）。项目已停更，不保证逐条回复。
+反馈会尽量看。项目保持最低每周一更，你的建议便是我最大的动力。接口与部署说明见 [workers/feedback](./workers/feedback/README.md)。
 
 ## 能做什么
 
@@ -62,7 +59,6 @@ Android 与 Windows 上的 GitHub 本地控制台。不给网页版当壳，直�
 
 ## 项目文档
 
-- [NOTICE.md](./NOTICE.md)：停止维护公告
 - [README.en.md](./README.en.md)：English introduction
 - [docs/USAGE.md](./docs/USAGE.md)：界面、返回键、缓存、省令牌、自述阅读、更新与安全边界
 - [FEATURES.md](./FEATURES.md)：完整功能清单（面向维护者）

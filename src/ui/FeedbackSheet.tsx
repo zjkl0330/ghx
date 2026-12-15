@@ -13,7 +13,7 @@ import { Icon } from './icons'
 /**
  * 反馈与建议。
  *
- * 项目已停止维护，所以这里不承诺工单与回复，只保证「能到」。
+ * 项目保持最低每周一更，反馈会尽量看；这里不做工单承诺，只保证「能到」。
  * 提交走 `workers/feedback` 里的 Cloudflare Worker（KV 存储），
  * 接口格式见该目录的 README。
  */
@@ -59,7 +59,7 @@ export function FeedbackSheet(p: { onClose: () => void; onToast: (s: string) => 
               <span className="about-role">谢谢</span>
             </div>
             <p className="muted" style={{ marginTop: 6 }}>
-              项目已停止维护，不保证逐条回复，但每一条都会被看到。如果留了联系方式，需要时我会联系你。
+              谢谢你的建议，每一条都会被看到。项目保持最低每周一更的节奏，需要时我会通过你留下的方式联系。
             </p>
             <button className="btn primary block" style={{ marginTop: 12 }} onClick={p.onClose}>
               关闭

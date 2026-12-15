@@ -12,10 +12,10 @@ ghx does not wrap the GitHub website. It talks to the REST API directly, so you 
   <img src="docs/screenshots/04-hot.png" width="246" alt="Trending repositories" />
 </p>
 
-> **Project status: discontinued (2026-12-11).**
-> The last code version is **2.0.1** (pre-release); the last stable release is **2.0.0**. We can no longer cover the ongoing token and API costs, nor dedicate maintenance time. The source code and existing releases remain available under the MIT license, but there will be no further updates, fixes, or support.
+> **Actively maintained.** At least one update per week. Current version **2.0.1** (pre-release); last stable **2.0.0**.
+> Feedback is welcome: open the app, go to **Me → Feedback & Suggestions**. **Your suggestions are my greatest motivation!**
 > Special thanks to **Tencent WorkBuddy** and **Trae** for their help.
-> Read the full notice: [NOTICE.md](NOTICE.md) · 中文说明：[README.md](README.md)
+> 中文说明：[README.md](README.md)
 
 ## Overview
 
@@ -76,7 +76,7 @@ Download `ghx-<version>-win-x64.exe` from [Releases](https://github.com/zjkl0330
 ## Documentation
 
 - [README.md](README.md) — 中文说明
-- [NOTICE.md](NOTICE.md) — discontinuation notice
+- [workers/feedback](workers/feedback/README.md) — feedback API and deployment
 - [FEATURES.md](FEATURES.md) — full feature ledger
 - [docs/USAGE.md](docs/USAGE.md) — usage and interface notes
 - [docs/HANDOVER.md](docs/HANDOVER.md) — build, signing and release notes for maintainers

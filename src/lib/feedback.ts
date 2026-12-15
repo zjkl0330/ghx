@@ -4,8 +4,8 @@
  * 客户端只做三件事：校验长度、拼请求体、POST 到 Cloudflare Worker。
  * Worker 侧的实现与接口说明在 `workers/feedback/`。
  *
- * 注意：这里不是「官方工单系统」。项目已停止维护，提交只保证「能到」，
- * 不保证逐条回复；界面上也要如实写清楚。
+ * 注意：这里不是「官方工单系统」。项目保持最低每周一更，反馈会尽量看，
+ * 但不承诺逐条回复；界面上要如实写清楚。
  */
 
 /** Worker 地址。部署时的 worker 名与 workers.dev 子域见 workers/feedback/README.md。 */
