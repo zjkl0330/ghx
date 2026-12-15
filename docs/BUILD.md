@@ -1,6 +1,6 @@
 # ghx 构建与发布
 
-> 保留给想自行构建的人。当前版本 2.0.1（预发布）/ 2.0.0 稳定版；完整签名、CI、发版细节见 [HANDOVER.md](./HANDOVER.md) 与 [AGENTS.md](../AGENTS.md)。
+> 保留给想自行构建的人。当前版本 2.0.2（预发布）/ 2.0.0 稳定版；完整签名、CI、发版细节见 [HANDOVER.md](./HANDOVER.md) 与 [AGENTS.md](../AGENTS.md)。
 
 ## 本地构建
 

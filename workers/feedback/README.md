@@ -2,6 +2,9 @@
 
 ghx「我的 → 反馈与建议」的后端。Cloudflare Workers + KV，单文件、无第三方依赖。
 
+客户端默认请求自定义域名 `https://feedback.zjkl.qzz.io/api/feedback`，网络层失败时自动回退到
+`https://feedback.zjkl0501.workers.dev/api/feedback`（`workers.dev` 在国内常被挡，所以主地址走自己的域名）。
+
 ## 接口
 
 ### `POST /api/feedback`
@@ -11,8 +14,10 @@ ghx「我的 → 反馈与建议」的后端。Cloudflare Workers + KV，单文�
 ```json
 {
   "message": "希望加一个夜间模式",
-  "contact": "@someone",
-  "version": "2.0.1",
+  "name": "小明",
+  "email": "me@example.com",
+  "image": "data:image/jpeg;base64,...",
+  "version": "2.0.2",
   "platform": "android",
   "source": "ghx"
 }
@@ -21,10 +26,14 @@ ghx「我的 → 反馈与建议」的后端。Cloudflare Workers + KV，单文�
 | 字段 | 必填 | 说明 |
 |---|---|---|
 | `message` | 是 | 4–2000 字；超长服务端会截断 |
-| `contact` | 否 | 最多 200 字，空字符串会被丢掉 |
+| `name` | 否 | 称呼，最多 40 字，空字符串会被丢掉 |
+| `email` | 否 | 最多 200 字；填了就会校验格式，用来回信 |
+| `image` | 否 | 单张图片的 data URL，只收 JPEG / PNG / WebP，base64 部分不超过 1.5M 字符 |
 | `version` | 否 | 客户端版本，最多 40 字 |
 | `platform` | 否 | `android` / `web` / `desktop` / `watch` 等 |
 | `source` | 否 | 固定 `ghx`，方便以后接别的客户端 |
+
+客户端会把图片缩到最长边 1440、压成 JPEG 再发，原图不离开设备；服务端只做格式与体积校验。
 
 成功：
 
@@ -32,7 +41,7 @@ ghx「我的 → 反馈与建议」的后端。Cloudflare Workers + KV，单文�
 { "ok": true, "id": "8f2c…" }
 ```
 
-失败：`400`（JSON / 长度不合法）、`413`（请求体过大）、`429`（同一 IP 60 秒内重复提交）。
+失败：`400`（JSON / 长度 / 邮箱 / 图片不合法）、`413`（请求体超过 3MB）、`429`（同一 IP 60 秒内重复提交）。
 
 ### `GET /health`
 
@@ -42,24 +51,38 @@ ghx「我的 → 反馈与建议」的后端。Cloudflare Workers + KV，单文�
 
 ### `GET /api/feedback?limit=30`
 
-管理员查看最近反馈，必须带：
+管理员查看最近反馈，二选一鉴权：
 
 ```
 Authorization: Bearer <ADMIN_KEY>
 ```
 
-没设置 `ADMIN_KEY` 时这个接口返回 404。返回按时间倒序的数组：
+或浏览器里直接带查询参数 `?key=<ADMIN_KEY>`。
+
+没设置 `ADMIN_KEY` 时这个接口返回 404。返回按时间倒序的数组，列表里**不含图片本体**，只有 `hasImage`：
 
 ```json
-{ "ok": true, "items": [{ "id": "…", "message": "…", "createdAt": "…" }] }
+{ "ok": true, "items": [{ "id": "…", "message": "…", "name": "小明", "hasImage": true, "createdAt": "…" }] }
 ```
+
+### `GET /api/feedback/:id/image`
+
+取某条反馈的配图，同样需要 `ADMIN_KEY`（Header 或 `?key=`）。返回原始图片字节，`404` 表示没有图或已过期。
+
+### `GET /admin`
+
+网页版收件箱：`https://feedback.zjkl.qzz.io/admin?key=<ADMIN_KEY>`。
+
+- 卡片列出称呼、时间、版本 / 平台、内容、邮箱、配图；
+- 图片按需加载，不拖慢列表；
+- 没带 key 时显示一个输入框，交给浏览器记住，不写入 KV。
 
 ## 存储
 
 - KV binding：`FEEDBACK_KV`
 - namespace：`ghx-feedback`，id `ad768875e1654873b0e67ef5b7b276aa`（在 `wrangler.toml` 里）
 - 账号 id：`e7fbd632e8b0ebfdfc6fab38f9323ceb`（bai account）
-- 反馈保留 180 天；限流 key 保留 60 秒
+- 反馈保留 180 天；限流 key 保留 60 秒；图片单独存 `img:<id>`，与反馈同寿命
 - 不存 IP；只存 `country`、截断后的 UA、版本与平台
 
 换账号部署时，先在 Cloudflare 建一个同名 KV namespace，把 `wrangler.toml` 里的 `account_id` 与 `id` 换掉。
@@ -73,11 +96,42 @@ cd workers/feedback
 export CLOUDFLARE_API_TOKEN=...
 npx wrangler@latest deploy
 
-# 可选：设置管理员 key，之后才能 GET /api/feedback
+# 设置管理员 key，之后才能看反馈与收件箱
 npx wrangler@latest secret put ADMIN_KEY
+
+# 可选：新反馈直接推到 Telegram
+npx wrangler@latest secret put TELEGRAM_BOT_TOKEN
+npx wrangler@latest secret put TELEGRAM_CHAT_ID
 ```
 
-`wrangler.toml` 里 `name = "feedback"`、`workers_dev = true`，默认地址是：
+Telegram 推送是「顺手通知」，不是存储：没配 secrets 就跳过；推送失败也不影响反馈已经写进 KV，
+客户端照样收到 `{"ok":true}`。有配图时走 `sendPhoto`（图片随消息上传），没有配图走 `sendMessage`。
+当前部署已配置 bot 与频道，具体值只存在 Worker secrets 里，不进仓库。
+
+## 自定义域名
+
+目标域名是 `feedback.zjkl.qzz.io`（zone `zjkl.qzz.io`，id `20017d328e93a1ccd3a3b3417b42589e`）。
+
+绑定需要 **Workers Routes: Edit** 与 **DNS: Edit** 权限；只有 Workers Scripts 权限的 token 调
+`POST /accounts/{id}/workers/domains` 会返回 `10405 Method not allowed for this authentication scheme`。
+
+两种做法任选：
+
+1. **面板**：Cloudflare Dashboard → Workers & Pages → `feedback` → Settings → Domains & Routes →
+   Add → Custom domain → 填 `feedback.zjkl.qzz.io`，Cloudflare 会自动建 DNS 记录并签发证书。
+2. **API / Wrangler**：换一个有上述权限的 token 后执行
+
+   ```bash
+   curl -X POST "https://api.cloudflare.com/client/v4/accounts/e7fbd632e8b0ebfdfc6fab38f9323ceb/workers/domains" \
+     -H "Authorization: Bearer $CF_TOKEN" \
+     -H "Content-Type: application/json" \
+     --data '{"zone_id":"20017d328e93a1ccd3a3b3417b42589e","hostname":"feedback.zjkl.qzz.io","service":"feedback","environment":"production"}'
+   ```
+
+绑定生效后 `https://feedback.zjkl.qzz.io/health` 应返回 `{"ok":true}`。客户端已经按这个地址发请求，
+不需要再改代码；没绑好之前会自动回退到 workers.dev。
+
+`wrangler.toml` 里 `name = "feedback"`、`workers_dev = true`，workers.dev 地址保留作备用：
 
 ```
 https://feedback.zjkl0501.workers.dev/api/feedback
@@ -85,7 +139,7 @@ https://feedback.zjkl0501.workers.dev/api/feedback
 
 前提是账号的 workers.dev 子域是 `zjkl0501`。如果实际子域或 worker 名不同，改两处：
 
-1. 客户端 `src/lib/feedback.ts` 的 `FEEDBACK_ENDPOINT`
+1. 客户端 `src/lib/feedback.ts` 的 `FEEDBACK_ENDPOINT` / `FEEDBACK_FALLBACK_ENDPOINT`
 2. 本目录 `wrangler.toml` 的 `name`
 
 ## 本地自测
@@ -96,10 +150,13 @@ npx wrangler@latest dev
 curl -s http://127.0.0.1:8787/health
 curl -s -X POST http://127.0.0.1:8787/api/feedback \
   -H 'Content-Type: application/json' \
-  -d '{"message":"这个功能很好用","version":"2.0.1","platform":"android","source":"ghx"}'
+  -d '{"message":"这个功能很好用","name":"小明","email":"me@example.com","version":"2.0.2","platform":"android","source":"ghx"}'
 ```
+
+带图片时把 `image` 换成一张小图的 data URL 即可。`/admin?key=...` 也能在本地打开。
 
 ## 注意
 
 - 这是公开表单，没有验证码；靠 60 秒 IP 限流挡机器刷屏，不挡人工恶意提交。
+- 图片只做体积与 MIME 校验，不重编码；`/admin` 页用 `textContent` 渲染文字，避免反馈内容里的 HTML 被执行。
 - 客户端会把接口地址写死在包里，接口地址变更需要发新版。项目保持最低每周一更，尽量保持接口稳定。

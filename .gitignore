@@ -33,3 +33,6 @@ __pycache__/
 # 鸿蒙：Web 资源由 scripts/sync-harmony.mjs 从 dist/ 生成，不进仓库
 harmony/entry/src/main/resources/rawfile/www/*
 !harmony/entry/src/main/resources/rawfile/www/.gitkeep
+
+# Worker 本地 dev 状态
+workers/feedback/.wrangler/
