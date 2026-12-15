@@ -1148,7 +1148,7 @@ TOKEN=<PAT> BASE=<本地上一个提交，如 HEAD~1> python3 scripts/push-via-a
   - 验收：单测 2060 → 2085（解析 19 条：脏条目丢号重排 / 涨星 0 / 星数缺失 / 无时区时间按 UTC / 重复去重；取数 5 条；缓存 6 条；来源表 5 条）；`scripts/verify-trends.py` 六段（默认 GitHub 有语言筛选 → 切 Trending 后语言筛选消失但涨星与署名都在 → 切精选没有时间档也不出现「★ 0」→ 接口 502 时红条说实话 → 切回 GitHub 控件复原 → 全程无 pageerror）。反向验证：把星数兜底改成 `stars ?? 0`，[C] 立刻报 `★ 0`。
   - 顺带补了两条约束进脚本：手表 280px 下两排分段控件 + 三行榜单仍放得下（截图 `docs/screenshots/trends-trending.png` / `trends-hellogithub.png`）。
   - **关于页是独立路由**（`{kind:'about'}`），不是弹层：作者、12 条功能、5 条免责、四个官方链接加起来两屏多，塞进底部弹层只能靠内滚动，返回键语义也乱。路由表里同时进 `PANEL_KINDS` —— 它是配置面板，恢复现场时不能停在「关于」上，否则一启动就在看作者。
-  - **头像不放大图**：两张 144px WebP（4–7 KB）进 `src/assets/avatars/`，官网另存 192px 一份。原作者 827802685 不是 GitHub 账号（`api.github.com/users/827802685` 回 404），头像是按 QQ 号从 `q1.qlogo.cn` 取的；**这张是推断，未经本人确认**，换图只需替换同名的两个文件。已确认的那位直接写 `href`，没有公开主页的那位 `href: null`，不给假链接。
+  - **头像不放大图**：两张 144px WebP（4–7 KB）进 `src/assets/avatars/`，官网另存 192px 一份。原作者 827802685 的 GitHub 主页是 `https://github.com/827802685`；现有头像文件来源未确认，保持原样。已确认的那位直接写 `href`，没有公开主页的那位 `href: null`，不给假链接。
   - **文案收在 `lib/about.ts`**：关于页和官网写的是同一批事实，一边改一边忘就会「App 里说是 A、网页上说是 B」。`about.test.ts` 断言作者名、作者介绍、官网地址、免责关键词在两边都在，官网漏一条就红。
   - **官网是单文件**（`site/index.html`，CSS 内联、零 JS、零统计）：白底 + `#d0d7de` 描边，色值直接对齐浅色主题，不跟随系统深色。手机端「界面」三张截图是横向 scroll-snap，不竖着排三屏。
   - **官网发布在 ghx 自己的仓库里**（`https://zjkl0330.github.io/ghx/`），由 `.github/workflows/pages.yml` 在 `site/**` 变动时把目录作为 artifact 交给 Pages（Settings → Pages 的 Source 必须是 GitHub Actions）。早先建过独立的 `<用户名>.github.io` 仓库只为让路径不带前缀，代价是多养一个仓库、官网改动要去另一处提交，已删。项目站点挂在子路径下，**页面里所有资源引用必须写相对路径**（`assets/…`，不能 `/assets/…`），只有 `canonical` / `og:url` / `og:image` 三处写绝对地址。

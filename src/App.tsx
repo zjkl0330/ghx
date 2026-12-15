@@ -328,6 +328,7 @@ import { DownloadSheet } from './ui/DownloadSheet'
 import { ZipConfirmSheet } from './ui/ZipConfirmSheet'
 import { DlHistorySheet } from './ui/DlHistorySheet'
 import { NoticeSheet } from './ui/NoticeSheet'
+import { FeedbackSheet } from './ui/FeedbackSheet'
 import { ApkStoreSheet } from './ui/ApkStoreSheet'
 import { BatchSheet } from './ui/BatchSheet'
 import { BatchPickSheet } from './ui/BatchPickSheet'
@@ -4029,6 +4030,7 @@ export default function App() {
           onOpenDashboard={openDashboard}
           onOpenGists={() => pushTo({ kind: 'gists' })}
           onOpenAbout={() => pushTo({ kind: 'about' })}
+          onOpenFeedback={() => setSheet('feedback')}
           onCheckUpdate={() => void runCheck(true)}
           onLock={lockVault}
           noticeCount={noticeList.length}
@@ -4595,6 +4597,10 @@ export default function App() {
             void openExternal(url).catch((err: Error) => showToast(err.message))
           }}
         />
+      )}
+
+      {sheet === 'feedback' && (
+        <FeedbackSheet onClose={() => closeSheetTo('none')} onToast={showToast} />
       )}
 
       {route?.kind === 'search' && (

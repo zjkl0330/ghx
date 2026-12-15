@@ -1,0 +1,13 @@
+name = "feedback"
+main = "src/index.js"
+compatibility_date = "2026-12-15"
+workers_dev = true
+
+# 反馈存储。这个 namespace 由账号侧创建；换账号时把它换成自己的 id。
+kv_namespaces = [
+  { binding = "FEEDBACK_KV", id = "e7fbd632e8b0ebfdfc6fab38f9323ceb" }
+]
+
+# 可选：管理员查看反馈时用。部署后执行
+#   npx wrangler secret put ADMIN_KEY
+# 不设置时，GET /api/feedback 直接返回 404。

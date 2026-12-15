@@ -32,6 +32,8 @@ Android 与 Windows 上的 GitHub 本地控制台。不给网页版当壳，直�
 
 第三方翻译通道、下载加速站、应用目录和 GitHub API 都不由本项目控制。停更后它们随时可能失效，继续使用时请自行评估风险。
 
+反馈入口在 App 的「我的 → 反馈与建议」，走 Cloudflare Worker（接口与部署说明见 [workers/feedback](./workers/feedback/README.md)）。项目已停更，不保证逐条回复。
+
 ## 能做什么
 
 - **账号与安全**：多 PAT 加密保险库、可选启动验证、令牌体检、审计日志、加密备份与恢复。
@@ -65,6 +67,7 @@ Android 与 Windows 上的 GitHub 本地控制台。不给网页版当壳，直�
 - [docs/USAGE.md](./docs/USAGE.md)：界面、返回键、缓存、省令牌、自述阅读、更新与安全边界
 - [FEATURES.md](./FEATURES.md)：完整功能清单（面向维护者）
 - [docs/BUILD.md](./docs/BUILD.md)：本地构建、版本与发布
+- [workers/feedback](./workers/feedback/README.md)：反馈 Worker 的接口格式与部署
 - [docs/HANDOVER.md](./docs/HANDOVER.md)：交接、签名、CI 与验收
 - [AGENTS.md](./AGENTS.md)：目录地图、核心机制、硬约束与踩过的坑
 - [ROADMAP.md](./ROADMAP.md)：历史规划与未完成项

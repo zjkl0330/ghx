@@ -30,6 +30,8 @@ interface Props {
   onOpenGists: () => void
   /** 关于：作者、功能、免责声明、官网。跟着版本走，所以不留在设置里 */
   onOpenAbout: () => void
+  /** 反馈与建议：走 Cloudflare Worker，不跳 GitHub Issues */
+  onOpenFeedback: () => void
   onCheckUpdate: () => void
   onLock: () => void
   /** 当前有几条公告没被点掉（只有「未读」语义，不是总数） */
@@ -209,6 +211,16 @@ export function ProfilePage(p: Props) {
               <i>{p.noticeCount > 0 ? `${p.noticeCount} 条未读` : '没有新公告'}</i>
             </span>
             {p.noticeCount > 0 && <span className="badge count">{p.noticeCount}</span>}
+            <Icon name="chevron" size={13} className="linkrow-arrow" />
+          </button>
+          <button className="linkrow" style={{ marginTop: 8 }} onClick={p.onOpenFeedback}>
+            <span className="act-ic">
+              <Icon name="chat" size={15} />
+            </span>
+            <span className="linkrow-main">
+              <b>反馈与建议</b>
+              <i>你的建议便是我最大的动力！</i>
+            </span>
             <Icon name="chevron" size={13} className="linkrow-arrow" />
           </button>
           {/*

@@ -81,6 +81,7 @@ describe('sheetBackTarget', () => {
 
   it('APK 商店是从热门页拉起的全屏清单，返回直接收起', () => {
     expect(sheetBackTarget('apkstore', false)).toBe('none')
+    expect(sheetBackTarget('feedback', false)).toBe('none')
     expect(resolveBack(state({ sheet: 'apkstore', tab: 'hot' }))).toEqual({ kind: 'sheet', to: 'none' })
   })
 

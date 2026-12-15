@@ -43,8 +43,9 @@ describe('作者', () => {
       if (a.href === null) continue
       expect(a.href.startsWith('https://')).toBe(true)
     }
-    // 原作者只有 QQ，没有公开主页：不能编一个链接出来
-    expect(AUTHORS[0].href).toBeNull()
+    // 827802685 是 GitHub 账号，不是 QQ 号；链接指向 GitHub 主页
+    expect(AUTHORS[0].handle).toBe('@827802685')
+    expect(AUTHORS[0].href).toBe('https://github.com/827802685')
   })
 
   it('官网页面把两位作者都写上了，连那句介绍也一致', () => {

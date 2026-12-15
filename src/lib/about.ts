@@ -28,7 +28,7 @@ export const LICENSE = 'MIT'
 export interface Author {
   /** 界面上的主标题 */
   name: string
-  /** 一行身份：QQ 号 / GitHub 账号 */
+  /** 一行身份：GitHub 账号 */
   handle: string
   role: string
   /** 做了什么。只写能确认的，不替人补故事 */
@@ -42,10 +42,10 @@ export interface Author {
 export const AUTHORS: Author[] = [
   {
     name: '827802685',
-    handle: 'QQ 827802685',
+    handle: '@827802685',
     role: '原作者',
     note: 'ghx 最初由他写出来：仓库管理、令牌保险库、代码浏览这套骨架。',
-    href: null,
+    href: 'https://github.com/827802685',
     avatar: '827802685',
   },
   {

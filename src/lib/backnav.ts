@@ -61,6 +61,8 @@ export type SheetName =
    * 而不是把整个 App 退掉。
    */
   | 'notice'
+  /** 反馈与建议（我的 → 反馈与建议） */
+  | 'feedback'
 
 /** 首页页签：底栏第一项就是「首页」，返回时回到它 */
 export const HOME_TAB = 'repos'
