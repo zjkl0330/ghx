@@ -40,6 +40,9 @@ function json(data, status = 200) {
   })
 }
 
+/** 部署版本标记，只出现在 /health，方便确认边缘跑的是哪一版 */
+const REV = '2026-12-15-fb3'
+
 function clean(value, max) {
   return String(value ?? '').replace(/\r\n?/g, '\n').trim().slice(0, max)
 }
@@ -103,25 +106,66 @@ async function notifyTelegram(env, item, image) {
   if (!token || !chat) return
   const base = `https://api.telegram.org/bot${token}`
   try {
+    let res
     if (image) {
+      const ext = image.mime === 'image/png' ? 'png' : image.mime === 'image/webp' ? 'webp' : 'jpg'
       const form = new FormData()
       form.append('chat_id', chat)
       form.append('caption', telegramText(item, 1024))
-      form.append('photo', new Blob([base64Bytes(image.base64)], { type: image.mime }), 'feedback.jpg')
-      await fetch(`${base}/sendPhoto`, { method: 'POST', body: form })
-      return
+      form.append('photo', new Blob([base64Bytes(image.base64)], { type: image.mime }), `feedback.${ext}`)
+      res = await fetch(`${base}/sendPhoto`, { method: 'POST', body: form })
+    } else {
+      res = await fetch(`${base}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: chat,
+          text: telegramText(item, 4096),
+          disable_web_page_preview: true,
+        }),
+      })
     }
-    await fetch(`${base}/sendMessage`, {
+    const detail = (await res.text()).slice(0, 300)
+    // 留一条最近结果，管理员自检时能确认文字/图片真的发出去了
+    await env.FEEDBACK_KV.put(
+      'tg:last',
+      JSON.stringify({
+        ok: res.ok,
+        status: res.status,
+        at: nowIso(),
+        kind: image ? 'photo' : 'text',
+        detail,
+      }),
+      { expirationTtl: 60 * 60 * 24 },
+    )
+    if (!res.ok) {
+      // 不抛错：推送只是通知，别影响已经存好的反馈
+      console.warn('telegram_notify_failed', res.status, detail)
+    }
+  } catch (err) {
+    console.warn('telegram_notify_error', String(err).slice(0, 200))
+  }
+}
+
+/** 管理员自检：发一条测试消息，返回 Telegram 的原始结果，便于确认 token / chat 是否正确 */
+async function telegramTest(env) {
+  const token = env.TELEGRAM_BOT_TOKEN
+  const chat = env.TELEGRAM_CHAT_ID
+  if (!token || !chat) return { ok: false, error: 'telegram_not_configured' }
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         chat_id: chat,
-        text: telegramText(item, 4096),
+        text: 'ghx 反馈机器人连通性测试：看到这条说明 TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID 都可用。',
         disable_web_page_preview: true,
       }),
     })
-  } catch {
-    // 网络不通就只留 KV，不打扰提交
+    const detail = (await res.text()).slice(0, 300)
+    return { ok: res.ok, status: res.status, detail }
+  } catch (err) {
+    return { ok: false, error: String(err).slice(0, 200) }
   }
 }
 
@@ -413,7 +457,7 @@ export default {
       return new Response(null, { status: 204, headers: CORS })
     }
     if (url.pathname === '/health') {
-      return json({ ok: true })
+      return json({ ok: true, rev: REV })
     }
     if (url.pathname === '/admin' && request.method === 'GET') {
       return admin(request, env)
@@ -423,6 +467,17 @@ export default {
     }
     if (url.pathname === '/api/feedback' && request.method === 'GET') {
       return list(request, env)
+    }
+    if (url.pathname === '/api/telegram-test' && request.method === 'POST') {
+      if (!env.ADMIN_KEY) return json({ ok: false, error: 'not_found' }, 404)
+      if (!isAdmin(request, env)) return json({ ok: false, error: 'unauthorized' }, 401)
+      return json(await telegramTest(env))
+    }
+    if (url.pathname === '/api/telegram-last' && request.method === 'GET') {
+      if (!env.ADMIN_KEY) return json({ ok: false, error: 'not_found' }, 404)
+      if (!isAdmin(request, env)) return json({ ok: false, error: 'unauthorized' }, 401)
+      const raw = await env.FEEDBACK_KV.get('tg:last')
+      return json({ ok: true, last: raw ? JSON.parse(raw) : null })
     }
     const pic = url.pathname.match(/^\/api\/feedback\/([0-9a-f-]{36})\/image$/)
     if (pic && request.method === 'GET') {

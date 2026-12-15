@@ -77,6 +77,13 @@ Authorization: Bearer <ADMIN_KEY>
 - 图片按需加载，不拖慢列表；
 - 没带 key 时显示一个输入框，交给浏览器记住，不写入 KV。
 
+### 管理员自检
+
+- `POST /api/telegram-test?key=<ADMIN_KEY>`：往频道发一条测试消息，返回 Telegram 的原始响应。
+- `GET /api/telegram-last?key=<ADMIN_KEY>`：最近一次推送结果（`ok` / `status` / `kind` 是 `text` 还是 `photo` / `detail`），保留 1 天。
+
+新反馈推送失败不会影响提交，只会写进 Worker 日志；这两个接口用来快速确认 bot 与频道还通。
+
 ## 存储
 
 - KV binding：`FEEDBACK_KV`
@@ -110,26 +117,22 @@ Telegram 推送是「顺手通知」，不是存储：没配 secrets 就跳过�
 
 ## 自定义域名
 
-目标域名是 `feedback.zjkl.qzz.io`（zone `zjkl.qzz.io`，id `20017d328e93a1ccd3a3b3417b42589e`）。
+已绑定 `feedback.zjkl.qzz.io`（zone `zjkl.qzz.io`，id `20017d328e93a1ccd3a3b3417b42589e`）。
 
-绑定需要 **Workers Routes: Edit** 与 **DNS: Edit** 权限；只有 Workers Scripts 权限的 token 调
-`POST /accounts/{id}/workers/domains` 会返回 `10405 Method not allowed for this authentication scheme`。
+绑定用的是 Workers Custom Domains 接口，**方法是 `PUT`**（不是 `POST`，写成 POST 会返回
+`10405 Method not allowed for this authentication scheme`）：
 
-两种做法任选：
+```bash
+curl -X PUT "https://api.cloudflare.com/client/v4/accounts/e7fbd632e8b0ebfdfc6fab38f9323ceb/workers/domains" \
+  -H "Authorization: Bearer $CF_TOKEN" \
+  -H "Content-Type: application/json" \
+  --data '{"zone_id":"20017d328e93a1ccd3a3b3417b42589e","hostname":"feedback.zjkl.qzz.io","service":"feedback","environment":"production"}'
+```
 
-1. **面板**：Cloudflare Dashboard → Workers & Pages → `feedback` → Settings → Domains & Routes →
-   Add → Custom domain → 填 `feedback.zjkl.qzz.io`，Cloudflare 会自动建 DNS 记录并签发证书。
-2. **API / Wrangler**：换一个有上述权限的 token 后执行
+也可以面板操作：Workers & Pages → `feedback` → Settings → Domains & Routes → Add → Custom domain。
+Cloudflare 会自动建 DNS 记录并签发证书，绑好后 `https://feedback.zjkl.qzz.io/health` 返回 `{"ok":true}`。
 
-   ```bash
-   curl -X POST "https://api.cloudflare.com/client/v4/accounts/e7fbd632e8b0ebfdfc6fab38f9323ceb/workers/domains" \
-     -H "Authorization: Bearer $CF_TOKEN" \
-     -H "Content-Type: application/json" \
-     --data '{"zone_id":"20017d328e93a1ccd3a3b3417b42589e","hostname":"feedback.zjkl.qzz.io","service":"feedback","environment":"production"}'
-   ```
-
-绑定生效后 `https://feedback.zjkl.qzz.io/health` 应返回 `{"ok":true}`。客户端已经按这个地址发请求，
-不需要再改代码；没绑好之前会自动回退到 workers.dev。
+客户端已经按这个地址发请求；没绑好或解析失败时会自动回退到 workers.dev。
 
 `wrangler.toml` 里 `name = "feedback"`、`workers_dev = true`，workers.dev 地址保留作备用：
 
