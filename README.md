@@ -29,7 +29,7 @@ Android 与 Windows 上的 GitHub 本地控制台。不给网页版当壳，直�
 
 第三方翻译通道、下载加速站、应用目录和 GitHub API 都不由本项目控制，随时可能变化；遇到失效欢迎反馈。
 
-反馈会尽量看。项目保持最低每周一更，你的建议便是我最大的动力。接口与部署说明见 [workers/feedback](./workers/feedback/README.md)。
+反馈会尽量看。项目保持最低每周一更，你的建议便是我最大的动力。表单可填称呼、内容和一张截图，邮箱选填；接口与部署说明见 [workers/feedback](./workers/feedback/README.md)。
 
 ## 能做什么
 
