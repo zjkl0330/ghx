@@ -13,5 +13,13 @@
     "  link        可选，必须是 http(s)，正文下方会多一个「查看详情」按钮。",
     "把 notices 留成空数组 [] 就等于「当前没有公告」。"
   ],
-  "notices": []
+  "notices": [
+    {
+      "id": "eol-2026-12-11",
+      "title": "ghx 已停止维护",
+      "body": "代码停在 **2.0.1（预发布）**，稳定版是 **2.0.0**（2026-12-11）。\n\n停更原因是无法继续承担持续的 token / 接口费用，也没有精力继续维护。源码与已发布安装包继续保留，代码仍按 MIT 协议可用；但不再发布更新、修复 bug，也不再处理 Issue / PR。\n\n第三方翻译、加速站、应用目录和 GitHub API 随时可能失效，继续使用时请自行评估风险。\n\n感谢 **腾讯 WorkBuddy** 与 **Trae** 在开发过程中的帮助。",
+      "level": "warn",
+      "link": "https://github.com/zjkl0330/ghx/blob/main/NOTICE.md"
+    }
+  ]
 }

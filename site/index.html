@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light">
-<title>ghx · 把 GitHub 装进本机</title>
-<meta name="description" content="ghx 是 Android 与 Windows 上的 GitHub 客户端：不套网页壳，直接调 REST API，github.com 打不开的时候照样能管仓库、看代码、处理 Issue。无后端、无遥测，MIT 开源。">
+<title>ghx · 已停止维护 · GitHub 本地控制台</title>
+<meta name="description" content="ghx 是 Android 与 Windows 上的 GitHub 客户端，已于 2026-12-11 停止维护：代码停在 2.0.1 预发布，稳定版 2.0.0。源码与安装包继续保留，代码按 MIT 协议开放。">
 <link rel="icon" href="assets/ghx-logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/ghx-touch.png">
 <link rel="canonical" href="https://zjkl0330.github.io/ghx/">
 <meta name="theme-color" content="#ffffff">
 <meta property="og:type" content="website">
-<meta property="og:title" content="ghx · 把 GitHub 装进本机">
-<meta property="og:description" content="Android / Windows 上的 GitHub 本地控制台。不套网页壳，直接调 REST API；无后端、无遥测。">
+<meta property="og:title" content="ghx · 已停止维护 · GitHub 本地控制台">
+<meta property="og:description" content="ghx 已于 2026-12-11 停止维护：代码停在 2.0.1 预发布，稳定版 2.0.0；源码与安装包继续保留，代码按 MIT 协议开放。">
 <meta property="og:url" content="https://zjkl0330.github.io/ghx/">
 <meta property="og:image" content="https://zjkl0330.github.io/ghx/assets/og.png">
 <meta property="og:image:width" content="1200">
@@ -84,6 +84,35 @@
     align-items: center;
     gap: 18px;
     height: 58px;
+  }
+
+  /* ---- 停更公告 ---- */
+  .eol {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 18px;
+    padding: 14px 16px;
+    border: 1px solid #e8c26a;
+    border-radius: 14px;
+    background: #fff8e6;
+  }
+  .eol b { color: #7a4b00; font-size: 14px; }
+  .eol p { margin: 3px 0 0; color: #6b5a33; font-size: 13px; }
+  .eol .btn { flex: none; }
+  .thanks {
+    margin-top: 18px;
+    padding: 12px 14px;
+    border: 1px solid var(--line-soft);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--text-dim);
+    font-size: 13px;
+  }
+  .thanks b { color: var(--text-2); }
+  @media (max-width: 640px) {
+    .eol { flex-direction: column; align-items: flex-start; }
   }
 
   .brand {
@@ -514,19 +543,29 @@
       ghx <span>GitHub 本地控制台</span>
     </a>
     <nav class="links" aria-label="页面导航">
+      <a href="#status">公告</a>
       <a href="#features">功能</a>
       <a href="#shots">界面</a>
       <a href="#authors">作者</a>
       <a href="#legal">免责</a>
+      <a href="https://github.com/zjkl0330/ghx/blob/main/README.en.md">EN</a>
     </nav>
     <a class="btn sm" href="https://github.com/zjkl0330/ghx/releases">
       <svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>
-      下载
+      下载最终版
     </a>
   </div>
 </header>
 
 <main>
+  <section id="status" class="eol wrap" role="status">
+    <div>
+      <b>ghx 已停止维护（2026-12-11）</b>
+      <p>代码停在 2.0.1（预发布），稳定版是 2.0.0。无法继续承担 token / 接口费用，也没有精力继续维护；源码与安装包继续保留，但不再更新与修复。感谢腾讯 WorkBuddy 与 Trae 的帮助。</p>
+    </div>
+    <a class="btn sm" href="https://github.com/zjkl0330/ghx/blob/main/NOTICE.md">查看公告</a>
+  </section>
+
   <section class="hero wrap">
     <div class="hero-copy">
       <span class="eyebrow">Android · Windows · 手表</span>
@@ -535,13 +574,14 @@
       <div class="cta">
         <a class="btn primary" href="https://github.com/zjkl0330/ghx/releases">
           <svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>
-          下载最新版
+          下载稳定版 2.0.0
         </a>
         <a class="btn" href="https://github.com/zjkl0330/ghx">
           <svg class="ic" aria-hidden="true"><use href="#i-star"/></svg>
           查看源码
         </a>
       </div>
+      <p class="muted" style="margin:10px 0 0;font-size:12.5px;color:var(--text-dim)">稳定版 2.0.0 · 代码停在 2.0.1 预发布 · 2026-12-11 停更 · 代码仍按 MIT 协议开放</p>
       <ul class="facts">
         <li>无后端</li>
         <li>无遥测</li>
@@ -653,6 +693,9 @@
         </div>
       </article>
     </div>
+    <div class="thanks">
+      开发、排查与文档整理过程中得到 <b>腾讯 WorkBuddy</b> 与 <b>Trae</b> 的帮助，特此致谢。也感谢每一位使用、反馈和点 Star 的人。
+    </div>
   </section>
 
   <section id="legal" class="wrap">
@@ -686,11 +729,12 @@
       <nav class="foot-links" aria-label="相关链接">
         <a href="https://github.com/zjkl0330/ghx">源码仓库</a>
         <a href="https://github.com/zjkl0330/ghx/releases">发布与下载</a>
-        <a href="https://github.com/zjkl0330/ghx/issues">问题反馈</a>
-        <a href="https://github.com/zjkl0330/ghx/blob/main/README.md">使用说明</a>
+        <a href="https://github.com/zjkl0330/ghx/blob/main/NOTICE.md">停止维护公告</a>
+        <a href="https://github.com/zjkl0330/ghx/blob/main/README.en.md">English</a>
       </nav>
     </div>
     <p class="foot-note">
+      ghx 已于 2026-12-11 停止维护：最后稳定版 2.0.0，代码停在 2.0.1 预发布。源码与安装包继续保留，不再提供更新与支持。<br>
       官网只有这一页静态说明：没有统计脚本，不收集任何数据。安装包一律从 GitHub Releases 取。<br>
       非 GitHub 官方产品，与 GitHub, Inc. 无隶属关系。© 2026 ghx · MIT
     </p>

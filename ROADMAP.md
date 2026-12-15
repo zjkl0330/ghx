@@ -1,5 +1,7 @@
 # ROADMAP.md — 往 GitHub 网页端功能补全
 
+> **项目已于 2026-12-11 停止维护，代码停在 2.0.1（预发布），最后稳定版 2.0.0。** 本文件只保留历史规划，不再推进；公告见 [NOTICE.md](./NOTICE.md)。
+>
 > 目标：用户打不开 github.com，所以网页端能做的事，App 里都要能做。
 > 边界：纯客户端直连 REST，无后端。需要 `client_secret` / webhook 接收 / FCM 的功能不做。
 > 每完成一批发一个小版本（patch +1，满 10 进 minor）。
