@@ -2,10 +2,12 @@ name = "feedback"
 main = "src/index.js"
 compatibility_date = "2026-12-15"
 workers_dev = true
+account_id = "e7fbd632e8b0ebfdfc6fab38f9323ceb"
 
-# 反馈存储。这个 namespace 由账号侧创建；换账号时把它换成自己的 id。
+# 反馈存储。这条 namespace 是在 bai account 下创建的 `ghx-feedback`。
+# 换账号时重新建一个，把 id 换掉。
 kv_namespaces = [
-  { binding = "FEEDBACK_KV", id = "e7fbd632e8b0ebfdfc6fab38f9323ceb" }
+  { binding = "FEEDBACK_KV", id = "ad768875e1654873b0e67ef5b7b276aa" }
 ]
 
 # 可选：管理员查看反馈时用。部署后执行

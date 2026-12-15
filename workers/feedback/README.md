@@ -57,11 +57,12 @@ Authorization: Bearer <ADMIN_KEY>
 ## 存储
 
 - KV binding：`FEEDBACK_KV`
-- namespace id：`e7fbd632e8b0ebfdfc6fab38f9323ceb`（在 `wrangler.toml` 里）
+- namespace：`ghx-feedback`，id `ad768875e1654873b0e67ef5b7b276aa`（在 `wrangler.toml` 里）
+- 账号 id：`e7fbd632e8b0ebfdfc6fab38f9323ceb`（bai account）
 - 反馈保留 180 天；限流 key 保留 60 秒
 - 不存 IP；只存 `country`、截断后的 UA、版本与平台
 
-换账号部署时，先在 Cloudflare 建一个同名 KV namespace，把 `wrangler.toml` 里的 `id` 换掉。
+换账号部署时，先在 Cloudflare 建一个同名 KV namespace，把 `wrangler.toml` 里的 `account_id` 与 `id` 换掉。
 
 ## 部署
 
