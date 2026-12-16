@@ -7,6 +7,7 @@
  *   GET  /api/feedback               → 管理员查看最近反馈（需要 ADMIN_KEY）
  *   GET  /api/feedback/:id/image     → 管理员查看配图（需要 ADMIN_KEY）
  *   GET  /admin                      → 网页版收件箱（?key=ADMIN_KEY）
+ *   GET  /apk/latest                 → 安装包国内镜像（KV 里的 release APK）
  *   OPTIONS *                        → CORS 预检
  *
  * 存储：KV binding FEEDBACK_KV，条目 180 天过期。
@@ -26,6 +27,15 @@ const RATE_SECONDS = 60
 
 const IMAGE_RE = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/
 
+/**
+ * 安装包镜像：GitHub 的 objects.githubusercontent.com 在国内经常下载不完整，
+ * 手机装的时候报「安装包已损坏」。把 release APK 放一份到 KV，用已经绑好的
+ * 自定义域名直链下载，至少国内能拿到完整文件。
+ */
+const APK_VERSION = '2.0.2'
+const APK_KEY = `apk:${APK_VERSION}`
+const APK_NAME = `ghx-${APK_VERSION}-debug.apk`
+
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -41,7 +51,7 @@ function json(data, status = 200) {
 }
 
 /** 部署版本标记，只出现在 /health，方便确认边缘跑的是哪一版 */
-const REV = '2026-12-15-fb3'
+const REV = '2026-12-16-fb4'
 
 function clean(value, max) {
   return String(value ?? '').replace(/\r\n?/g, '\n').trim().slice(0, max)
@@ -458,6 +468,19 @@ export default {
     }
     if (url.pathname === '/health') {
       return json({ ok: true, rev: REV })
+    }
+    if ((url.pathname === '/apk/latest' || url.pathname === `/apk/${APK_VERSION}`) && request.method === 'GET') {
+      const buf = await env.FEEDBACK_KV.get(APK_KEY, 'arrayBuffer')
+      if (!buf) return json({ ok: false, error: 'apk_not_uploaded' }, 404)
+      return new Response(buf, {
+        headers: {
+          'Content-Type': 'application/vnd.android.package-archive',
+          'Content-Disposition': `attachment; filename="${APK_NAME}"`,
+          'Content-Length': String(buf.byteLength),
+          'Cache-Control': 'public, max-age=86400',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      })
     }
     if (url.pathname === '/admin' && request.method === 'GET') {
       return admin(request, env)

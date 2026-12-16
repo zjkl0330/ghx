@@ -145,6 +145,25 @@ https://feedback.zjkl0501.workers.dev/api/feedback
 1. 客户端 `src/lib/feedback.ts` 的 `FEEDBACK_ENDPOINT` / `FEEDBACK_FALLBACK_ENDPOINT`
 2. 本目录 `wrangler.toml` 的 `name`
 
+## 安装包镜像
+
+GitHub 的 release 资源走 `objects.githubusercontent.com`，国内下载经常只拿到一半，手机上就报
+「安装包已损坏」。Worker 顺手提供一份直链：
+
+- `GET /apk/latest`、`GET /apk/2.0.2`：从 KV 读 `apk:2.0.2`，以
+  `application/vnd.android.package-archive` 返回，文件名 `ghx-2.0.2-debug.apk`。
+
+发新版后更新镜像：
+
+```bash
+cd workers/feedback
+npx wrangler kv key put "apk:2.0.2" \
+  --namespace-id ad768875e1654873b0e67ef5b7b276aa \
+  --path ../../ghx-2.0.2-debug.apk --remote
+```
+
+然后改 `src/index.js` 里的 `APK_VERSION` / `APK_NAME` 再 `deploy`。KV 单值上限 25MB，当前包 21.4MB。
+
 ## 本地自测
 
 ```bash
