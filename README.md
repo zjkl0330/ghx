@@ -70,6 +70,10 @@ Android 与 Windows 上的 GitHub 本地控制台。不给网页版当壳，直�
 - [ROADMAP.md](./ROADMAP.md)：历史规划与未完成项
 - [RULES.md](./RULES.md)：交付形态与行为守则
 
+## 赞赏
+
+如果 ghx 帮到了你，可以到[官网关于页](https://zjkl0330.github.io/ghx/about.html#reward)扫码请我喝杯可乐。赞赏完全自愿，不打赏也照样每周更新。
+
 ## 许可
 
 代码以 MIT 协议发布。
