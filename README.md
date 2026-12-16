@@ -72,7 +72,9 @@ Android 与 Windows 上的 GitHub 本地控制台。不给网页版当壳，直�
 
 ## 赞赏
 
-如果 ghx 帮到了你，可以到[官网关于页](https://zjkl0330.github.io/ghx/about.html#reward)扫码请我喝杯可乐。赞赏完全自愿，不打赏也照样每周更新。
+如果 ghx 帮到了你，可以扫码请我喝杯可乐。完全自愿，不打赏也照样每周更新。
+
+<p align="center"><img src="docs/assets/reward.png" width="220" alt="白的赞赏码"></p>
 
 ## 许可
 
