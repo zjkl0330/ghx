@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>功能 · ghx</title>
+<meta name="description" content="ghx 的完整功能清单：令牌保险库、仓库与文件、提交与分支、Issue 与 PR、Actions、通知、Gist、多端支持，以及界面截图。">
+<link rel="icon" href="assets/ghx-logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/ghx-touch.png">
+<link rel="canonical" href="https://zjkl0330.github.io/ghx/features.html">
+<meta name="theme-color" content="#ffffff">
+<meta property="og:type" content="website">
+<meta property="og:title" content="功能 · ghx">
+<meta property="og:description" content="令牌、仓库、代码、提交、Issue / PR、Actions、通知与 Gist，都在一个客户端里。">
+<meta property="og:url" content="https://zjkl0330.github.io/ghx/features.html">
+<meta property="og:image" content="https://zjkl0330.github.io/ghx/assets/og.png">
+<meta property="og:site_name" content="ghx">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8.5" cy="8.5" r="3.6"/><path d="M11.2 11.2 19 19"/><path d="M16.2 16.2l2-2"/><path d="M18.6 18.6l2-2"/></symbol>
+  <symbol id="i-repo" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="M9 8l-4 4 4 4"/><path d="M15 8l4 4-4 4"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="7" cy="6" r="2.2"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="9" r="2.2"/><path d="M7 8.3v7.4"/><path d="M17 11.3c0 3.2-3.4 3.4-6.2 4.3"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4.5 6.5a2 2 0 012-2h11a2 2 0 012 2v7a2 2 0 01-2 2H10l-4 3.6V15.5h-.5a1 1 0 01-1-1z"/></symbol>
+  <symbol id="i-trend" viewBox="0 0 24 24"><path d="M4 16.5l5-5 3.4 3.4L20 7.5"/><path d="M15.2 7.5H20v4.8"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 19.5V11"/><path d="M9.5 19.5V5"/><path d="M15 19.5v-6"/><path d="M20.5 19.5V8"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10"/><path d="M8 10.5l4 4 4-4"/><path d="M5 19.5h14"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 5h5v5"/><path d="M19 5l-7 7"/><path d="M11 5H6.5A1.5 1.5 0 005 6.5v11A1.5 1.5 0 006.5 19h11a1.5 1.5 0 001.5-1.5V13"/></symbol>
+</svg>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./">
+      <img src="assets/ghx-logo.svg" alt="ghx 图标" width="28" height="28">
+      ghx <span>GitHub 本地控制台</span>
+    </a>
+    <nav class="links" aria-label="页面导航">
+      <a href="./">首页</a>
+      <a href="features.html" class="on">功能</a>
+      <a href="mirrors.html">加速</a>
+      <a href="about.html">关于</a>
+      <a href="https://github.com/zjkl0330/ghx/blob/main/README.en.md">EN</a>
+    </nav>
+    <a class="btn sm" href="https://github.com/zjkl0330/ghx/releases">
+      <svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>
+      下载最新版
+    </a>
+  </div>
+</header>
+
+<main>
+  <section class="wrap page-head">
+    <span class="eyebrow">Features</span>
+    <h1>能做什么</h1>
+    <p class="lede">四组能力，覆盖日常真的会做的事 —— 不是把接口列表抄一遍。完整清单在仓库的 <a href="https://github.com/zjkl0330/ghx/blob/main/FEATURES.md">FEATURES.md</a>。</p>
+  </section>
+
+  <section class="wrap">
+    <div class="feats">
+      <article class="feat">
+        <span class="ib"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg></span>
+        <h3>令牌保险库</h3>
+        <p>多把 PAT 用 AES-256-GCM 加密落盘，明文只在请求瞬间出现在内存；主 / 副密钥分开存，可开启动验证。</p>
+      </article>
+      <article class="feat">
+        <span class="ib"><svg class="ic" aria-hidden="true"><use href="#i-repo"/></svg></span>
+        <h3>仓库管理</h3>
+        <p>新建、改简介与话题、转公开 / 私有、归档、删除；批量动作逐条回执，公开转私有强制二次确认。</p>
+      </article>
+      <article class="feat">
+        <span class="ib"><svg class="ic" aria-hidden="true"><use href="#i-code"/></svg></span>
+        <h3>代码浏览与编辑</h3>
+        <p>逐级进目录，文件带行号、图片直接预览；改文件用 sha 做乐观锁，不会被别人的提交悄悄盖掉。</p>
+      </article>
+      <article class="feat">
+        <span class="ib"><svg class="ic" aria-hidden="true"><use href="#i-branch"/></svg></span>
+        <h3>提交与分支</h3>
+        <p>文件级历史、逐文件 diff、分支与标签的增删改；任意两个分支可对比，领先落后一眼看清。</p>
+      </article>
+      <article class="feat">
+        <span class="ib"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg></span>
+        <h3>Issue 与 PR</h3>
+        <p>筛选、评论、改状态、看改动、审阅，都在 App 里完成，不用切回浏览器。</p>
+      </article>
+      <article class="feat">
+        <span class="ib"><svg class="ic" aria-hidden="true"><use href="#i-trend"/></svg></span>
+        <h3>热门榜单</h3>
+        <p>三个来源：GitHub 新仓库、原站 Trending 快照、HelloGitHub 中文精选，可一键 star。</p>
+      </article>
+      <article class="feat">
+        <span class="ib"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg></span>
+        <h3>数据看板</h3>
+        <p>仓库 / Star / 提交 / 连续活跃四项指标，活动柱状图与贡献日历点开就能看当天明细。</p>
+      </article>
+      <article class="feat">
+        <span class="ib"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg></span>
+        <h3>下载加速</h3>
+        <p>安装包、发行版附件、源码 ZIP 走同一条候选线路：可自动测速选最快，也能手动指定。</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="shots" class="wrap">
+    <div class="sec-head">
+      <h2>界面</h2>
+      <p>原生控件、系统字体；下面几张是浅色主题，深色一套同样齐 —— 强调色、玻璃、状态栏图标会一起换。</p>
+    </div>
+    <div class="shots">
+      <figure class="shot">
+        <img src="assets/shots/repos.webp" alt="仓库列表：英文简介自动翻成中文并标「译」" width="420" height="909" loading="lazy">
+        <figcaption>仓库 · 简介自动机翻</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="assets/shots/stars.webp" alt="星标列表：可按语言筛选，也能直接取消 star" width="420" height="909" loading="lazy">
+        <figcaption>星标 · 按语言与文件夹分组</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="assets/shots/hot.webp" alt="热门榜单：今日 / 本周 / 本月，按日均涨星排序" width="420" height="909" loading="lazy">
+        <figcaption>热门 · 三个来源可切</figcaption>
+      </figure>
+    </div>
+    <div class="cta" style="margin-top:22px">
+      <a class="btn primary" href="https://github.com/zjkl0330/ghx/releases">
+        <svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>
+        下载最新版
+      </a>
+      <a class="btn" href="mirrors.html">国内镜像与加速</a>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div class="foot-brand">
+        <img src="assets/ghx-logo.svg" alt="" width="30" height="30">
+        <div>
+          <b>ghx</b>
+          <i>Android / Windows 上的 GitHub 本地控制台</i>
+        </div>
+      </div>
+      <nav class="foot-links" aria-label="相关链接">
+        <a href="./">首页</a>
+        <a href="features.html">功能</a>
+        <a href="mirrors.html">下载加速</a>
+        <a href="about.html">关于</a>
+        <a href="https://github.com/zjkl0330/ghx">源码仓库</a>
+        <a href="https://github.com/zjkl0330/ghx/releases">发布与下载</a>
+        <a href="https://github.com/zjkl0330/ghx/blob/main/README.en.md">English</a>
+      </nav>
+    </div>
+    <p class="foot-note">
+      ghx 持续更新中，最低每周一更；欢迎在 App 的「我的 → 反馈与建议」提建议。源码与安装包继续保留。<br>
+      官网只有这几页静态说明：没有统计脚本，不收集任何数据。安装包以 GitHub Releases 为准，国内镜像与它是同一个包。<br>
+      非 GitHub 官方产品，与 GitHub, Inc. 无隶属关系。© 2026 ghx · MIT
+    </p>
+  </div>
+</footer>
+
+</body>
+</html>

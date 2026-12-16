@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light">
 <title>ghx · 把 GitHub 装进本机</title>
-<meta name="description" content="ghx 是 Android 与 Windows 上的 GitHub 客户端：不套网页壳，直接调 REST API，github.com 打不开的时候照样能管仓库、看代码、处理 Issue。最低每周一更，欢迎在 App 内反馈。">
+<meta name="description" content="ghx 是 Android 与 Windows 上的 GitHub 客户端：不套网页壳，直接调 REST API，github.com 打不开的时候照样能管仓库、看代码、处理 Issue。最低每周一更，欢迎反馈。">
 <link rel="icon" href="assets/ghx-logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/ghx-touch.png">
 <link rel="canonical" href="https://zjkl0330.github.io/ghx/">
@@ -19,654 +19,7 @@
 <meta property="og:image:height" content="630">
 <meta property="og:site_name" content="ghx">
 <meta name="twitter:card" content="summary_large_image">
-<style>
-  :root {
-    --bg: #ffffff;
-    --surface: #f6f8fa;
-    --surface-2: #eef1f4;
-    --line: #d0d7de;
-    --line-soft: #e6eaef;
-    --text: #191c20;
-    --text-2: #353b42;
-    --text-dim: #57606a;
-    --accent: #0969da;
-    --accent-soft: #eaf2fd;
-    --accent-line: #b6d4f8;
-    --green: #1a7f37;
-    --radius: 14px;
-    --shadow-sm: 0 1px 2px rgba(31, 35, 40, 0.06);
-    --shadow-md: 0 12px 32px rgba(31, 35, 40, 0.1);
-    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
-      "Microsoft YaHei", "Noto Sans SC", "Source Han Sans SC", sans-serif;
-    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
-  }
-
-  * { box-sizing: border-box; }
-
-  html { scroll-behavior: smooth; }
-
-  body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--text);
-    font-family: var(--font);
-    font-size: 15px;
-    line-height: 1.65;
-    -webkit-font-smoothing: antialiased;
-    text-rendering: optimizeLegibility;
-  }
-
-  a { color: var(--accent); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-
-  .wrap {
-    width: 100%;
-    max-width: 1060px;
-    margin: 0 auto;
-    padding: 0 22px;
-  }
-
-  .sprite { display: none; }
-
-  /* ---- 顶栏 ---- */
-  .top {
-    position: sticky;
-    top: 0;
-    z-index: 20;
-    background: rgba(255, 255, 255, 0.84);
-    backdrop-filter: blur(16px) saturate(180%);
-    -webkit-backdrop-filter: blur(16px) saturate(180%);
-    border-bottom: 1px solid var(--line-soft);
-  }
-
-  .top .wrap {
-    display: flex;
-    align-items: center;
-    gap: 18px;
-    height: 58px;
-  }
-
-  /* ---- 更新状态条 ---- */
-  .statusbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    margin-top: 18px;
-    padding: 14px 16px;
-    border: 1px solid var(--accent-line);
-    border-radius: 14px;
-    background: var(--accent-soft);
-  }
-  .statusbar b { color: var(--accent); font-size: 14px; }
-  .statusbar p { margin: 3px 0 0; color: var(--text-2); font-size: 13px; }
-  .statusbar .btn { flex: none; }
-  .thanks {
-    margin-top: 18px;
-    padding: 12px 14px;
-    border: 1px solid var(--line-soft);
-    border-radius: 12px;
-    background: var(--surface);
-    color: var(--text-dim);
-    font-size: 13px;
-  }
-  .thanks b { color: var(--text-2); }
-  @media (max-width: 640px) {
-    .statusbar { flex-direction: column; align-items: flex-start; }
-  }
-
-  .brand {
-    display: inline-flex;
-    align-items: center;
-    gap: 9px;
-    color: var(--text);
-    font-weight: 700;
-    font-size: 16px;
-    letter-spacing: -0.2px;
-  }
-  .brand:hover { text-decoration: none; }
-  .brand img {
-    width: 28px;
-    height: 28px;
-    border-radius: 8px;
-    border: 1px solid var(--line-soft);
-    box-shadow: var(--shadow-sm);
-  }
-  .brand span { color: var(--text-dim); font-weight: 500; font-size: 12px; }
-
-  nav.links { display: flex; gap: 18px; margin-left: auto; }
-  nav.links a { color: var(--text-dim); font-size: 13px; }
-  nav.links a:hover { color: var(--text); text-decoration: none; }
-
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    height: 38px;
-    padding: 0 15px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--surface);
-    color: var(--text);
-    font: inherit;
-    font-size: 13.5px;
-    font-weight: 600;
-    white-space: nowrap;
-    box-shadow: var(--shadow-sm);
-    transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
-  }
-  .btn:hover { text-decoration: none; border-color: #b9c1ca; background: #f0f3f6; }
-  .btn:active { transform: translateY(1px); }
-  .btn.primary {
-    background: var(--accent);
-    border-color: #0757b8;
-    color: #fff;
-    box-shadow: 0 6px 16px rgba(9, 105, 218, 0.22);
-  }
-  .btn.primary:hover { background: #0757b8; }
-  .btn.sm { height: 32px; padding: 0 12px; font-size: 12.5px; border-radius: 9px; }
-  .btn .ic { width: 15px; height: 15px; }
-
-  .ic {
-    width: 18px;
-    height: 18px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    flex: none;
-  }
-
-  /* ---- 首屏 ---- */
-  .hero {
-    display: grid;
-    grid-template-columns: 1.02fr 0.98fr;
-    align-items: start;
-    gap: 48px;
-    padding: 58px 22px 26px;
-  }
-
-  .hero-copy { padding-top: 22px; }
-
-  .eyebrow {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    font-size: 11.5px;
-    font-weight: 600;
-    letter-spacing: 0.4px;
-    color: var(--accent);
-    background: var(--accent-soft);
-    border: 1px solid var(--accent-line);
-    border-radius: 999px;
-    padding: 4px 10px;
-  }
-
-  h1 {
-    margin: 16px 0 0;
-    font-size: clamp(33px, 5.2vw, 50px);
-    line-height: 1.12;
-    letter-spacing: -1.4px;
-    font-weight: 780;
-  }
-
-  .lede {
-    margin: 16px 0 0;
-    max-width: 40ch;
-    font-size: 15.5px;
-    line-height: 1.75;
-    color: var(--text-dim);
-  }
-
-  .cta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
-  .cta .btn { height: 42px; padding: 0 20px; font-size: 14px; }
-
-  .facts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin: 22px 0 0;
-    padding: 0;
-    list-style: none;
-  }
-  .facts li {
-    font-size: 12px;
-    color: var(--text-dim);
-    background: var(--surface);
-    border: 1px solid var(--line-soft);
-    border-radius: 999px;
-    padding: 4px 10px;
-  }
-  .facts li::before {
-    content: "";
-    display: inline-block;
-    width: 6px;
-    height: 6px;
-    margin-right: 6px;
-    border-radius: 50%;
-    background: var(--green);
-    vertical-align: 1px;
-  }
-
-  .hero-art {
-    position: relative;
-    display: flex;
-    justify-content: center;
-  }
-  .hero-art::before {
-    content: "";
-    position: absolute;
-    inset: 8% 6% 4%;
-    background: radial-gradient(60% 60% at 50% 40%, rgba(9, 105, 218, 0.16), transparent 70%);
-    filter: blur(18px);
-    z-index: 0;
-  }
-  /* 首屏这张图只截到「仓库列表」一屏：整张 909px 会把首屏撑成一堵墙，
-   * 底部用渐变淡出，比硬裁一条直线干净 */
-  .hero-art .frame {
-    position: relative;
-    z-index: 1;
-    width: min(296px, 74%);
-    max-height: 556px;
-    overflow: hidden;
-    border-radius: 22px;
-    border: 1px solid var(--line);
-    box-shadow: 0 24px 60px rgba(31, 35, 40, 0.18), 0 2px 6px rgba(31, 35, 40, 0.06);
-    /* 截图是浅色的，兜底色也必须是白的：写死 #0d1117 的话，图片解码完之前
-     * 会先露出一个黑框，和整页白底撞得很难看 */
-    background: var(--bg);
-  }
-  .hero-art .frame img {
-    display: block;
-    width: 100%;
-    height: auto;
-  }
-
-  /* ---- 通用分区 ---- */
-  section { padding: 54px 0 8px; }
-
-  .sec-head { margin-bottom: 22px; }
-  .sec-head h2 {
-    margin: 0;
-    font-size: 24px;
-    letter-spacing: -0.5px;
-    font-weight: 720;
-  }
-  .sec-head p {
-    margin: 7px 0 0;
-    font-size: 13.5px;
-    color: var(--text-dim);
-  }
-
-  /* ---- 功能 ---- */
-  .feats {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(238px, 1fr));
-    gap: 12px;
-  }
-
-  .feat {
-    padding: 17px 17px 16px;
-    border: 1px solid var(--line-soft);
-    border-radius: var(--radius);
-    background: #fff;
-    box-shadow: var(--shadow-sm);
-    transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
-  }
-  .feat:hover {
-    border-color: #c6ced8;
-    box-shadow: 0 10px 26px rgba(31, 35, 40, 0.08);
-    transform: translateY(-1px);
-  }
-  .feat .ib {
-    display: grid;
-    place-items: center;
-    width: 34px;
-    height: 34px;
-    border-radius: 9px;
-    color: var(--accent);
-    background: var(--accent-soft);
-    border: 1px solid var(--accent-line);
-  }
-  .feat h3 {
-    margin: 12px 0 0;
-    font-size: 14px;
-    font-weight: 650;
-    letter-spacing: -0.1px;
-  }
-  .feat p {
-    margin: 6px 0 0;
-    font-size: 12.5px;
-    line-height: 1.65;
-    color: var(--text-dim);
-  }
-
-  /* ---- 下载加速 ---- */
-  .mirrors {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(248px, 1fr));
-    gap: 12px;
-  }
-
-  .mirror {
-    position: relative;
-    padding: 15px 16px;
-    border: 1px solid var(--line-soft);
-    border-radius: var(--radius);
-    background: #fff;
-    box-shadow: var(--shadow-sm);
-    overflow: hidden;
-    transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
-  }
-  .mirror:hover {
-    border-color: #c6ced8;
-    box-shadow: 0 10px 26px rgba(31, 35, 40, 0.08);
-    transform: translateY(-1px);
-  }
-  /* 扫光：不改布局，只在悬停时掠过一条淡蓝高光 */
-  .mirror::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(115deg, transparent 35%, rgba(9, 105, 218, 0.07) 50%, transparent 65%);
-    transform: translateX(-120%);
-    transition: transform 0.7s ease;
-    pointer-events: none;
-  }
-  .mirror:hover::after { transform: translateX(120%); }
-
-  .mirror .mhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .mirror b { font-size: 13.5px; letter-spacing: -0.1px; }
-  .mirror .base {
-    margin-top: 5px;
-    font-family: var(--mono);
-    font-size: 11.5px;
-    color: var(--text-dim);
-    word-break: break-all;
-  }
-  .mirror .note { margin: 6px 0 0; font-size: 11.5px; color: var(--text-dim); }
-
-  .speed {
-    flex: none;
-    font-family: var(--mono);
-    font-size: 10.5px;
-    padding: 1px 8px;
-    border-radius: 999px;
-    border: 1px solid;
-    white-space: nowrap;
-  }
-  .speed.fast { color: #1a7f37; background: #e9f6ee; border-color: #b7e0c5; }
-  .speed.mid { color: #9a6700; background: #fff8e6; border-color: #efd58c; }
-  .speed.off { color: #6e7781; background: var(--surface); border-color: var(--line-soft); }
-
-  .codecard {
-    position: relative;
-    margin-top: 14px;
-    border: 1px solid #21262d;
-    border-radius: 12px;
-    background: #0d1117;
-    overflow: hidden;
-    box-shadow: 0 14px 32px rgba(13, 17, 23, 0.16);
-  }
-  .codecard .bar {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 9px 12px;
-    background: #161b22;
-    border-bottom: 1px solid #21262d;
-  }
-  .codecard .dot { width: 9px; height: 9px; border-radius: 50%; background: #ff5f57; }
-  .codecard .dot.y { background: #febc2e; }
-  .codecard .dot.g { background: #28c840; }
-  .codecard .cname { margin-left: 6px; font-family: var(--mono); font-size: 11px; color: #8b949e; }
-  .codecard pre { margin: 0; padding: 14px 16px 16px; overflow-x: auto; }
-  .codecard code {
-    font-family: var(--mono);
-    font-size: 12px;
-    line-height: 1.9;
-    color: #c9d1d9;
-    white-space: pre;
-  }
-  .codecard .copy {
-    margin-left: auto;
-    height: 25px;
-    padding: 0 10px;
-    font: inherit;
-    font-size: 11px;
-    color: #c9d1d9;
-    background: #21262d;
-    border: 1px solid #30363d;
-    border-radius: 7px;
-    cursor: pointer;
-    transition: background 0.15s ease, color 0.15s ease;
-  }
-  .codecard .copy:hover { background: #30363d; color: #fff; }
-  .codecard .copy.ok { color: #3fb950; border-color: #238636; }
-
-  .term { position: relative; }
-  /* 终端扫描线：纯装饰，重复渐变很便宜 */
-  .term::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.028) 0 1px, transparent 1px 3px);
-    pointer-events: none;
-  }
-  .term .prompt { color: #3fb950; }
-  .term .ok { color: #58a6ff; }
-  .caret {
-    display: inline-block;
-    width: 7px;
-    height: 13px;
-    margin-left: 2px;
-    background: #58a6ff;
-    vertical-align: -2px;
-    animation: caret-blink 1s steps(1) infinite;
-  }
-  @keyframes caret-blink { 50% { opacity: 0; } }
-
-  .hosts {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    margin-top: 14px;
-    padding: 16px 18px;
-    border: 1px solid var(--accent-line);
-    border-radius: var(--radius);
-    background: var(--accent-soft);
-  }
-  .hosts b { font-size: 13.5px; color: var(--accent); }
-  .hosts p { margin: 4px 0 0; font-size: 12.5px; color: var(--text-2); }
-  .hosts .btn { flex: none; background: #fff; }
-  @media (max-width: 640px) {
-    .hosts { flex-direction: column; align-items: flex-start; }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .mirror::after { display: none; }
-    .caret { animation: none; }
-  }
-
-  /* ---- 截图 ---- */
-  /* 三列固定轨道，一律靠左排。
-   * 早先用 `1fr`，而格子里的内容有固有最小宽度（图 420px），`1fr` 的最小值
-   * 就变成 min-content —— 三列被撑到 420px、第三张溢出容器，到了手机上
-   * 又叠一层 flex 横滑，看起来就是「一列变体 + 右边被切一半」。
-   * 固定 `minmax(0, 1fr)` 明确允许收缩，图片再由 max-width 收窄。 */
-  .shots {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    justify-content: start;
-    gap: 16px;
-    align-items: start;
-  }
-  .shot { margin: 0; min-width: 0; }
-  .shot img {
-    display: block;
-    /* 网格/flex 里的图片不会自动收窄：不给 max-width，浏览器按固有宽度
-     * 2000px+ 排版，三列全被顶宽、第三张直接被挤到视口外 —— 看起来就是
-     * 「手机上一列一张、右边还露出一截」。 */
-    max-width: 100%;
-    width: 100%;
-    height: auto;
-    border-radius: 18px;
-    border: 1px solid var(--line);
-    background: var(--surface);
-    box-shadow: 0 14px 34px rgba(31, 35, 40, 0.1);
-  }
-  .shot figcaption {
-    margin-top: 10px;
-    font-size: 12px;
-    color: var(--text-dim);
-    text-align: center;
-  }
-
-  /* ---- 作者 ---- */
-  .authors {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-    gap: 12px;
-  }
-  .author {
-    display: flex;
-    gap: 15px;
-    padding: 18px;
-    border: 1px solid var(--line-soft);
-    border-radius: var(--radius);
-    background: #fff;
-    box-shadow: var(--shadow-sm);
-  }
-  .author img {
-    width: 56px;
-    height: 56px;
-    flex: none;
-    border-radius: 50%;
-    object-fit: cover;
-    border: 1px solid var(--line);
-    background: var(--surface-2);
-  }
-  .author .who { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-  .author .who b { font-size: 15px; letter-spacing: -0.1px; }
-  .author .role {
-    font-size: 10.5px;
-    color: var(--accent);
-    background: var(--accent-soft);
-    border: 1px solid var(--accent-line);
-    border-radius: 999px;
-    padding: 2px 8px;
-    line-height: 1.5;
-  }
-  .author .handle { margin-top: 2px; font-family: var(--mono); font-size: 11.5px; color: var(--text-dim); }
-  .author p { margin: 8px 0 0; font-size: 12.5px; line-height: 1.65; color: var(--text-2); }
-  .author .go { display: inline-flex; align-items: center; gap: 4px; margin-top: 8px; font-size: 12px; }
-
-  /* ---- 免责 ---- */
-  .legal {
-    padding: 20px 22px;
-    border: 1px solid var(--line-soft);
-    border-radius: var(--radius);
-    background: var(--surface);
-  }
-  .legal ul { margin: 0; padding-left: 18px; display: grid; gap: 11px; }
-  .legal li { font-size: 13px; line-height: 1.75; color: var(--text-dim); }
-  .legal li::marker { color: #9aa4ae; }
-  .legal li b { color: var(--text-2); font-weight: 650; }
-
-  /* ---- 页脚 ---- */
-  footer {
-    margin-top: 64px;
-    border-top: 1px solid var(--line-soft);
-    background: var(--surface);
-    padding: 34px 0 40px;
-  }
-  .foot {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 22px 40px;
-    justify-content: space-between;
-  }
-  .foot-brand { display: flex; align-items: center; gap: 10px; }
-  .foot-brand img { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line-soft); }
-  .foot-brand b { font-size: 14px; }
-  .foot-brand i { display: block; font-style: normal; font-size: 11.5px; color: var(--text-dim); }
-
-  .foot-links { display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: 12.5px; }
-  .foot-links a { color: var(--text-dim); }
-  .foot-links a:hover { color: var(--text); }
-
-  .foot-note {
-    margin: 22px 0 0;
-    font-size: 11.5px;
-    line-height: 1.8;
-    color: #6e7781;
-  }
-
-  @media (max-width: 860px) {
-    .hero {
-      grid-template-columns: 1fr;
-      gap: 28px;
-      padding-top: 44px;
-      text-align: left;
-    }
-    /* 手机首屏不放整张截图：一张 700px 高的长图会把标题顶到第二屏。
-     * 截图在下面的「界面」一节里照样有，首屏只留话。 */
-    .hero-art { display: none; }
-    .hero-copy { padding-top: 0; }
-    nav.links { display: none; }
-    .top .wrap { gap: 10px; }
-    section { padding-top: 44px; }
-    /* 平板竖屏也放不下三列：420px 宽的图挤成 1/3 就只剩 100px 出头，
-     * 界面细节全糊成色块。两列是这一档的下限。 */
-    .shots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
-
-  @media (max-width: 620px) {
-    /* 手机上三张长截图竖着排要滚三屏，改成可以横着拨的一排 */
-    .shots {
-      display: flex;
-      gap: 12px;
-      overflow-x: auto;
-      scroll-snap-type: x mandatory;
-      padding-bottom: 6px;
-      scrollbar-width: none;
-      /* 右侧留 8px 再收回来：不留的话下一张卡着容器边被裁成一条竖线，
-       * 看着像图坏了；留出来才是「那张图还在，往右拨」。 */
-      padding-right: 8px;
-      -webkit-overflow-scrolling: touch;
-    }
-    .shots::-webkit-scrollbar { display: none; }
-    /* 横滑排里必须把 grid-template-columns 抹掉：上一档（≤860px）给的是
-     * `repeat(2, 1fr)`，改成 flex 后这条仍然生效，浏览器会按它把 flex 行
-     * 当成两列去排 —— 结果是「两列变体 + 一半被挤出容器」，看上去像被切成两栏。
-     * 写 none 而不是 initial，是因为 grid 的初始值就是 none。 */
-    .shots { grid-template-columns: none; }
-    .shot { flex: 0 0 70%; min-width: 0; scroll-snap-align: start; }
-    .shot img { border-radius: 16px; }
-    .lede { font-size: 14.5px; }
-    .legal { padding: 16px 16px 18px; }
-  }
-
-  @media (max-width: 420px) {
-    .wrap { padding: 0 16px; }
-    .hero { padding-left: 16px; padding-right: 16px; }
-    .cta .btn { flex: 1; }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    html { scroll-behavior: auto; }
-    * { transition: none !important; }
-  }
-
-  :focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-    border-radius: 6px;
-  }
-</style>
+<link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
 
@@ -674,12 +27,8 @@
   <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8.5" cy="8.5" r="3.6"/><path d="M11.2 11.2 19 19"/><path d="M16.2 16.2l2-2"/><path d="M18.6 18.6l2-2"/></symbol>
   <symbol id="i-repo" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></symbol>
   <symbol id="i-code" viewBox="0 0 24 24"><path d="M9 8l-4 4 4 4"/><path d="M15 8l4 4-4 4"/></symbol>
-  <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="7" cy="6" r="2.2"/><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="9" r="2.2"/><path d="M7 8.3v7.4"/><path d="M17 11.3c0 3.2-3.4 3.4-6.2 4.3"/></symbol>
   <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4.5 6.5a2 2 0 012-2h11a2 2 0 012 2v7a2 2 0 01-2 2H10l-4 3.6V15.5h-.5a1 1 0 01-1-1z"/></symbol>
-  <symbol id="i-trend" viewBox="0 0 24 24"><path d="M4 16.5l5-5 3.4 3.4L20 7.5"/><path d="M15.2 7.5H20v4.8"/></symbol>
-  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 19.5V11"/><path d="M9.5 19.5V5"/><path d="M15 19.5v-6"/><path d="M20.5 19.5V8"/></symbol>
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10"/><path d="M8 10.5l4 4 4-4"/><path d="M5 19.5h14"/></symbol>
-  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M4 12h16"/><path d="M12 4c2.4 2.3 3.6 5 3.6 8s-1.2 5.7-3.6 8c-2.4-2.3-3.6-5-3.6-8S9.6 6.3 12 4z"/></symbol>
   <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 5h5v5"/><path d="M19 5l-7 7"/><path d="M11 5H6.5A1.5 1.5 0 005 6.5v11A1.5 1.5 0 006.5 19h11a1.5 1.5 0 001.5-1.5V13"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.8l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.9l5.8-.8z"/></symbol>
 </svg>
@@ -691,12 +40,10 @@
       ghx <span>GitHub 本地控制台</span>
     </a>
     <nav class="links" aria-label="页面导航">
-      <a href="#status">公告</a>
-      <a href="#features">功能</a>
-      <a href="#mirrors">加速</a>
-      <a href="#shots">界面</a>
-      <a href="#authors">作者</a>
-      <a href="#legal">免责</a>
+      <a href="./" class="on">首页</a>
+      <a href="features.html">功能</a>
+      <a href="mirrors.html">加速</a>
+      <a href="about.html">关于</a>
       <a href="https://github.com/zjkl0330/ghx/blob/main/README.en.md">EN</a>
     </nav>
     <a class="btn sm" href="https://github.com/zjkl0330/ghx/releases">
@@ -725,9 +72,9 @@
           <svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>
           下载最新版
         </a>
-        <a class="btn" href="https://github.com/zjkl0330/ghx">
-          <svg class="ic" aria-hidden="true"><use href="#i-star"/></svg>
-          查看源码
+        <a class="btn" href="mirrors.html">
+          <svg class="ic" aria-hidden="true"><use href="#i-external"/></svg>
+          国内镜像
         </a>
       </div>
       <p class="muted" style="margin:10px 0 0;font-size:12.5px;color:var(--text-dim)">当前稳定版 2.0.2 · 最低每周一更 · 欢迎反馈</p>
@@ -746,31 +93,21 @@
     </div>
   </section>
 
-  <section id="features" class="wrap">
+  <section class="wrap">
     <div class="sec-head">
-      <h2>能做什么</h2>
-      <p>四组能力，覆盖日常真的会做的事 —— 不是把接口列表抄一遍。</p>
+      <h2>先看四件事</h2>
+      <p>完整能力在「功能」页；这里只挑最常用的四个。</p>
     </div>
     <div class="feats">
       <article class="feat">
         <span class="ib"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg></span>
         <h3>令牌保险库</h3>
-        <p>多把 PAT 用 AES-256-GCM 加密落盘，明文只在请求瞬间出现在内存；主 / 副密钥分开存，可开启动验证。</p>
+        <p>多把 PAT 用 AES-256-GCM 加密落盘，明文只在请求瞬间出现在内存；可开启动验证。</p>
       </article>
       <article class="feat">
         <span class="ib"><svg class="ic" aria-hidden="true"><use href="#i-repo"/></svg></span>
         <h3>仓库管理</h3>
-        <p>新建、改简介与话题、转公开 / 私有、归档、删除；批量动作逐条回执，公开转私有强制二次确认。</p>
-      </article>
-      <article class="feat">
-        <span class="ib"><svg class="ic" aria-hidden="true"><use href="#i-code"/></svg></span>
-        <h3>代码浏览与编辑</h3>
-        <p>逐级进目录，文件带行号、图片直接预览；改文件用 sha 做乐观锁，不会被别人的提交悄悄盖掉。</p>
-      </article>
-      <article class="feat">
-        <span class="ib"><svg class="ic" aria-hidden="true"><use href="#i-branch"/></svg></span>
-        <h3>提交与分支</h3>
-        <p>文件级历史、逐文件 diff、分支与标签的增删改；任意两个分支可对比，领先落后一眼看清。</p>
+        <p>新建、改简介与话题、转公开 / 私有、归档、删除；批量动作逐条回执。</p>
       </article>
       <article class="feat">
         <span class="ib"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg></span>
@@ -778,184 +115,26 @@
         <p>筛选、评论、改状态、看改动、审阅，都在 App 里完成，不用切回浏览器。</p>
       </article>
       <article class="feat">
-        <span class="ib"><svg class="ic" aria-hidden="true"><use href="#i-trend"/></svg></span>
-        <h3>热门榜单</h3>
-        <p>三个来源：GitHub 新仓库、原站 Trending 快照、HelloGitHub 中文精选，可一键 star。</p>
-      </article>
-      <article class="feat">
-        <span class="ib"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg></span>
-        <h3>数据看板</h3>
-        <p>仓库 / Star / 提交 / 连续活跃四项指标，活动柱状图与贡献日历点开就能看当天明细。</p>
-      </article>
-      <article class="feat">
         <span class="ib"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg></span>
         <h3>下载加速</h3>
         <p>安装包、发行版附件、源码 ZIP 走同一条候选线路：可自动测速选最快，也能手动指定。</p>
       </article>
     </div>
-  </section>
 
-  <section id="mirrors" class="wrap">
-    <div class="sec-head">
-      <h2>下载加速</h2>
-      <p>GitHub 直连不稳时，把原始链接接在加速站后面。速率来自 App 内置测速（2026-12-15 实测，仅供参考）；0 KB/s 表示这次没响应，不代表永久失效。</p>
-    </div>
-
-    <div class="mirrors">
-      <article class="mirror">
-        <div class="mhead"><b>gh-proxy.com</b><span class="speed fast">138.7 KB/s</span></div>
-        <div class="base">https://gh-proxy.com</div>
-        <p class="note">当前最快，Release 安装包与附件都走它。</p>
-      </article>
-      <article class="mirror">
-        <div class="mhead"><b>ghproxy.imciel.com</b><span class="speed fast">123.1 KB/s</span></div>
-        <div class="base">https://ghproxy.imciel.com</div>
-        <p class="note">速度接近，作为第二条线路。</p>
-      </article>
-      <article class="mirror">
-        <div class="mhead"><b>gitproxy.click</b><span class="speed off">0.4 KB/s</span></div>
-        <div class="base">https://gitproxy.click</div>
-        <p class="note">几乎不通，只当保底。</p>
-      </article>
-      <article class="mirror">
-        <div class="mhead"><b>ghfast.top</b><span class="speed off">0 KB/s</span></div>
-        <div class="base">https://ghfast.top</div>
-        <p class="note">这次测速超时。</p>
-      </article>
-      <article class="mirror">
-        <div class="mhead"><b>ghproxy.net</b><span class="speed off">0 KB/s</span></div>
-        <div class="base">https://ghproxy.net</div>
-        <p class="note">这次测速超时。</p>
-      </article>
-      <article class="mirror">
-        <div class="mhead"><b>gh.zjkl0330.dpdns.org</b><span class="speed off">0 KB/s</span></div>
-        <div class="base">https://gh.zjkl0330.dpdns.org</div>
-        <p class="note">旧版继承的自建线路，这次没响应。</p>
-      </article>
-      <article class="mirror">
-        <div class="mhead"><b>gh.zjkl.dpdns.org</b><span class="speed off">0 KB/s</span></div>
-        <div class="base">https://gh.zjkl.dpdns.org</div>
-        <p class="note">旧版继承的自建线路，这次没响应。</p>
-      </article>
-    </div>
-
-    <div class="codecard">
-      <div class="bar">
-        <span class="dot"></span><span class="dot y"></span><span class="dot g"></span>
-        <span class="cname">拼接方式 · 点右上角复制</span>
-        <button class="copy" type="button" data-copy="mirror-example">复制</button>
-      </div>
-      <pre><code id="mirror-example">https://gh-proxy.com/https://github.com/zjkl0330/ghx/releases/download/v2.0.2/ghx-2.0.2-debug.apk</code></pre>
-    </div>
-    <p class="foot-note" style="margin-top:8px">路径形式：<code>https://&lt;加速站&gt;/https://github.com/...</code>，raw、Release、源码 ZIP 同理；只换前面的域名，后面的 GitHub 链接原样保留。</p>
-
-    <h3 style="margin:26px 0 4px;font-size:14px">加速站清单</h3>
-    <p class="foot-note" style="margin-top:0">同一份地址单独放一遍，方便整段复制到 App 的自定义线路里。</p>
-    <div class="codecard">
-      <div class="bar">
-        <span class="dot"></span><span class="dot y"></span><span class="dot g"></span>
-        <span class="cname">mirrors.txt</span>
-        <button class="copy" type="button" data-copy="mirror-list">复制</button>
-      </div>
-      <pre><code id="mirror-list">https://gh-proxy.com
-https://ghproxy.imciel.com
-https://gitproxy.click
-https://ghfast.top
-https://ghproxy.net
-https://gh.zjkl0330.dpdns.org
-https://gh.zjkl.dpdns.org</code></pre>
-    </div>
-
-    <div class="hosts">
-      <div>
-        <b>专用加速站 · hosts</b>
-        <p>自建 Cloudflare Workers GitHub 代理：访问密钥、边缘缓存、IP 授权，部署与配置都在仓库里。</p>
-      </div>
-      <a class="btn sm" href="https://github.com/zjkl0330/hosts">
-        <svg class="ic" aria-hidden="true" style="width:13px;height:13px"><use href="#i-external"/></svg>
-        github.com/zjkl0330/hosts
+    <div class="page-links">
+      <a class="plink" href="features.html">
+        <b>全部功能 →</b>
+        <span>仓库、代码、提交、Actions、通知、Gist 与多端支持。</span>
+      </a>
+      <a class="plink" href="mirrors.html">
+        <b>下载加速 →</b>
+        <span>加速站清单、链接拼接方式，以及自建专用代理。</span>
+      </a>
+      <a class="plink" href="about.html">
+        <b>作者与免责 →</b>
+        <span>谁在做这个项目、致谢与使用边界。</span>
       </a>
     </div>
-
-    <div class="codecard term" style="margin-top:14px">
-      <div class="bar">
-        <span class="dot"></span><span class="dot y"></span><span class="dot g"></span>
-        <span class="cname">verify.sh</span>
-      </div>
-      <pre><code><span class="prompt">$</span> <span id="typed" data-text="shasum -a 256 ghx-2.0.2-debug.apk">shasum -a 256 ghx-2.0.2-debug.apk</span><span class="caret"></span>
-<span class="ok">73270b38517bff5dea656999dc31e07496e62fd8dbfc255ecc6a870906ccbee1</span>  ghx-2.0.2-debug.apk</code></pre>
-    </div>
-
-  </section>
-
-  <section id="shots" class="wrap">
-    <div class="sec-head">
-      <h2>界面</h2>
-      <p>原生控件、系统字体；下面几张是浅色主题，深色一套同样齐 —— 强调色、玻璃、状态栏图标会一起换。</p>
-    </div>
-    <div class="shots">
-      <figure class="shot">
-        <img src="assets/shots/repos.webp" alt="仓库列表：英文简介自动翻成中文并标「译」" width="420" height="909" loading="lazy">
-        <figcaption>仓库 · 简介自动机翻</figcaption>
-      </figure>
-      <figure class="shot">
-        <img src="assets/shots/stars.webp" alt="星标列表：可按语言筛选，也能直接取消 star" width="420" height="909" loading="lazy">
-        <figcaption>星标 · 按语言与文件夹分组</figcaption>
-      </figure>
-      <figure class="shot">
-        <img src="assets/shots/hot.webp" alt="热门榜单：今日 / 本周 / 本月，按日均涨星排序" width="420" height="909" loading="lazy">
-        <figcaption>热门 · 三个来源可切</figcaption>
-      </figure>
-    </div>
-  </section>
-
-  <section id="authors" class="wrap">
-    <div class="sec-head">
-      <h2>作者</h2>
-      <p>两个人：一个起头，一个接着维护。</p>
-    </div>
-    <div class="authors">
-      <article class="author">
-        <img src="assets/avatars/827802685.webp" alt="827802685 的头像" width="56" height="56" loading="lazy">
-        <div>
-          <div class="who"><b>827802685</b><span class="role">原作者</span></div>
-          <div class="handle"><a href="https://github.com/827802685">@827802685</a></div>
-          <p>ghx 最初由他写出来：仓库管理、令牌保险库、代码浏览这套骨架。</p>
-        </div>
-      </article>
-      <article class="author">
-        <img src="assets/avatars/zjkl0330.webp" alt="zjkl0330 的头像" width="56" height="56" loading="lazy">
-        <div>
-          <div class="who"><b>zjkl0330</b><span class="role">现在的维护者</span></div>
-          <div class="handle">@zjkl0330</div>
-          <p>接手后继续维护：下载加速、热门榜单、手表版与 Windows 桌面版。</p>
-          <a class="go" href="https://github.com/zjkl0330">
-            <svg class="ic" aria-hidden="true" style="width:13px;height:13px"><use href="#i-external"/></svg>
-            GitHub
-          </a>
-        </div>
-      </article>
-    </div>
-    <div class="thanks">
-      开发、排查与文档整理过程中得到 <b>腾讯 WorkBuddy</b> 与 <b>Trae</b> 的帮助，特此致谢。也感谢每一位使用、反馈和点 Star 的人。
-    </div>
-  </section>
-
-  <section id="legal" class="wrap">
-    <div class="sec-head">
-      <h2>免责声明</h2>
-      <p>用之前请确认你清楚下面几条 —— 尤其是第二、三条。</p>
-    </div>
-    <div class="legal">
-      <ul>
-        <li><b>这不是 GitHub 官方产品。</b>本项目与 GitHub, Inc. 没有隶属、合作或背书关系；GitHub 名称、Octocat 图形与相关徽标归 GitHub, Inc. 所有。</li>
-        <li><b>令牌由你自己保管。</b>客户端没有后端，PAT 以 AES-256-GCM 密文存在本机；设备丢失、被别人解锁、贴进聊天窗口或截图，都可能泄露，异常请立刻到 GitHub 撤销该令牌。</li>
-        <li><b>写操作不可撤销。</b>删除仓库、公开转私有（会永久失去 star 与 watcher）、归档、覆盖远端文件、发布或删除发行版，按下去就是真的改了你自己的账号。</li>
-        <li><b>第三方依赖随时会变。</b>GitHub API、免费翻译通道、应用目录、各路加速站都不由本项目控制，改接口、限流、关停都会让对应功能失效，不承诺可用性。</li>
-        <li><b>请合规使用。</b>遵守 GitHub 服务条款、API 使用条款与所在地法律，不要拿它做刷量、批量注册、抓取他人数据这类事情。</li>
-      </ul>
-    </div>
-    <p class="foot-note" style="margin-top:14px">代码按 MIT 协议「原样」提供，不附带任何明示或默示担保，作者不对使用本软件造成的任何直接或间接损失负责。</p>
   </section>
 </main>
 
@@ -970,68 +149,22 @@ https://gh.zjkl.dpdns.org</code></pre>
         </div>
       </div>
       <nav class="foot-links" aria-label="相关链接">
+        <a href="./">首页</a>
+        <a href="features.html">功能</a>
+        <a href="mirrors.html">下载加速</a>
+        <a href="about.html">关于</a>
         <a href="https://github.com/zjkl0330/ghx">源码仓库</a>
         <a href="https://github.com/zjkl0330/ghx/releases">发布与下载</a>
-        <a href="#mirrors">下载加速</a>
-        <a href="https://github.com/zjkl0330/hosts">专用加速站</a>
-        <a href="https://github.com/zjkl0330/ghx/blob/main/workers/feedback/README.md">反馈建议</a>
         <a href="https://github.com/zjkl0330/ghx/blob/main/README.en.md">English</a>
       </nav>
     </div>
     <p class="foot-note">
       ghx 持续更新中，最低每周一更；欢迎在 App 的「我的 → 反馈与建议」提建议。源码与安装包继续保留。<br>
-      官网只有这一页静态说明：没有统计脚本，不收集任何数据。安装包以 GitHub Releases 为准，国内镜像与它是同一个包。<br>
+      官网只有这几页静态说明：没有统计脚本，不收集任何数据。安装包以 GitHub Releases 为准，国内镜像与它是同一个包。<br>
       非 GitHub 官方产品，与 GitHub, Inc. 无隶属关系。© 2026 ghx · MIT
     </p>
   </div>
 </footer>
-
-<script>
-(function () {
-  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var typed = document.getElementById('typed');
-  if (typed && !reduce) {
-    var full = typed.getAttribute('data-text') || typed.textContent || '';
-    var i = 0;
-    typed.textContent = '';
-    (function tick() {
-      typed.textContent = full.slice(0, ++i);
-      if (i < full.length) window.setTimeout(tick, 34);
-    })();
-  }
-
-  function fallbackCopy(text) {
-    var ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    document.execCommand('copy');
-    document.body.removeChild(ta);
-  }
-
-  document.querySelectorAll('.copy[data-copy]').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      var target = document.getElementById(btn.getAttribute('data-copy'));
-      if (!target) return;
-      function done(ok) {
-        btn.textContent = ok ? '已复制' : '复制失败';
-        if (ok) btn.classList.add('ok');
-        window.setTimeout(function () {
-          btn.textContent = '复制';
-          btn.classList.remove('ok');
-        }, 1500);
-      }
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(target.innerText).then(function () { done(true); }, function () { done(false); });
-      } else {
-        try { fallbackCopy(target.innerText); done(true); } catch (e) { done(false); }
-      }
-    });
-  });
-})();
-</script>
 
 </body>
 </html>

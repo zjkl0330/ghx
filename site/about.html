@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>关于 · ghx</title>
+<meta name="description" content="ghx 的作者、致谢与免责声明：谁是原作者、谁在维护，以及令牌、写操作和第三方依赖的使用边界。">
+<link rel="icon" href="assets/ghx-logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/ghx-touch.png">
+<link rel="canonical" href="https://zjkl0330.github.io/ghx/about.html">
+<meta name="theme-color" content="#ffffff">
+<meta property="og:type" content="website">
+<meta property="og:title" content="关于 · ghx">
+<meta property="og:description" content="作者、致谢与使用边界。">
+<meta property="og:url" content="https://zjkl0330.github.io/ghx/about.html">
+<meta property="og:image" content="https://zjkl0330.github.io/ghx/assets/og.png">
+<meta property="og:site_name" content="ghx">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10"/><path d="M8 10.5l4 4 4-4"/><path d="M5 19.5h14"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 5h5v5"/><path d="M19 5l-7 7"/><path d="M11 5H6.5A1.5 1.5 0 005 6.5v11A1.5 1.5 0 006.5 19h11a1.5 1.5 0 001.5-1.5V13"/></symbol>
+</svg>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./">
+      <img src="assets/ghx-logo.svg" alt="ghx 图标" width="28" height="28">
+      ghx <span>GitHub 本地控制台</span>
+    </a>
+    <nav class="links" aria-label="页面导航">
+      <a href="./">首页</a>
+      <a href="features.html">功能</a>
+      <a href="mirrors.html">加速</a>
+      <a href="about.html" class="on">关于</a>
+      <a href="https://github.com/zjkl0330/ghx/blob/main/README.en.md">EN</a>
+    </nav>
+    <a class="btn sm" href="https://github.com/zjkl0330/ghx/releases">
+      <svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>
+      下载最新版
+    </a>
+  </div>
+</header>
+
+<main>
+  <section class="wrap page-head">
+    <span class="eyebrow">About</span>
+    <h1>关于 ghx</h1>
+    <p class="lede">两个人：一个起头，一个接着维护。下面还有致谢、赞赏方式与使用边界。</p>
+  </section>
+
+  <section id="authors" class="wrap">
+    <div class="sec-head">
+      <h2>作者</h2>
+      <p>代码在仓库里，历史也在提交里。</p>
+    </div>
+    <div class="authors">
+      <article class="author">
+        <img src="assets/avatars/827802685.webp" alt="827802685 的头像" width="56" height="56" loading="lazy">
+        <div>
+          <div class="who"><b>827802685</b><span class="role">原作者</span></div>
+          <div class="handle"><a href="https://github.com/827802685">@827802685</a></div>
+          <p>ghx 最初由他写出来：仓库管理、令牌保险库、代码浏览这套骨架。</p>
+        </div>
+      </article>
+      <article class="author">
+        <img src="assets/avatars/zjkl0330.webp" alt="zjkl0330 的头像" width="56" height="56" loading="lazy">
+        <div>
+          <div class="who"><b>zjkl0330</b><span class="role">现在的维护者</span></div>
+          <div class="handle">@zjkl0330</div>
+          <p>接手后继续维护：下载加速、热门榜单、手表版与 Windows 桌面版。</p>
+          <a class="go" href="https://github.com/zjkl0330">
+            <svg class="ic" aria-hidden="true" style="width:13px;height:13px"><use href="#i-external"/></svg>
+            GitHub
+          </a>
+        </div>
+      </article>
+    </div>
+    <div class="thanks">
+      开发、排查与文档整理过程中得到 <b>腾讯 WorkBuddy</b> 与 <b>Trae</b> 的帮助，特此致谢。也感谢每一位使用、反馈和点 Star 的人。
+    </div>
+  </section>
+
+  <section id="legal" class="wrap">
+    <div class="sec-head">
+      <h2>免责声明</h2>
+      <p>用之前请确认你清楚下面几条 —— 尤其是第二、三条。</p>
+    </div>
+    <div class="legal">
+      <ul>
+        <li><b>这不是 GitHub 官方产品。</b>本项目与 GitHub, Inc. 没有隶属、合作或背书关系；GitHub 名称、Octocat 图形与相关徽标归 GitHub, Inc. 所有。</li>
+        <li><b>令牌由你自己保管。</b>客户端没有后端，PAT 以 AES-256-GCM 密文存在本机；设备丢失、被别人解锁、贴进聊天窗口或截图，都可能泄露，异常请立刻到 GitHub 撤销该令牌。</li>
+        <li><b>写操作不可撤销。</b>删除仓库、公开转私有（会永久失去 star 与 watcher）、归档、覆盖远端文件、发布或删除发行版，按下去就是真的改了你自己的账号。</li>
+        <li><b>第三方依赖随时会变。</b>GitHub API、免费翻译通道、应用目录、各路加速站都不由本项目控制，改接口、限流、关停都会让对应功能失效，不承诺可用性。</li>
+        <li><b>请合规使用。</b>遵守 GitHub 服务条款、API 使用条款与所在地法律，不要拿它做刷量、批量注册、抓取他人数据这类事情。</li>
+      </ul>
+    </div>
+    <p class="foot-note" style="margin-top:14px">代码按 MIT 协议「原样」提供，不附带任何明示或默示担保，作者不对使用本软件造成的任何直接或间接损失负责。</p>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div class="foot-brand">
+        <img src="assets/ghx-logo.svg" alt="" width="30" height="30">
+        <div>
+          <b>ghx</b>
+          <i>Android / Windows 上的 GitHub 本地控制台</i>
+        </div>
+      </div>
+      <nav class="foot-links" aria-label="相关链接">
+        <a href="./">首页</a>
+        <a href="features.html">功能</a>
+        <a href="mirrors.html">下载加速</a>
+        <a href="about.html">关于</a>
+        <a href="https://github.com/zjkl0330/ghx">源码仓库</a>
+        <a href="https://github.com/zjkl0330/ghx/releases">发布与下载</a>
+        <a href="https://github.com/zjkl0330/ghx/blob/main/README.en.md">English</a>
+      </nav>
+    </div>
+    <p class="foot-note">
+      ghx 持续更新中，最低每周一更；欢迎在 App 的「我的 → 反馈与建议」提建议。源码与安装包继续保留。<br>
+      官网只有这几页静态说明：没有统计脚本，不收集任何数据。安装包以 GitHub Releases 为准，国内镜像与它是同一个包。<br>
+      非 GitHub 官方产品，与 GitHub, Inc. 无隶属关系。© 2026 ghx · MIT
+    </p>
+  </div>
+</footer>
+
+</body>
+</html>

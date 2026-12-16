@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>下载加速 · ghx</title>
+<meta name="description" content="ghx 安装包与 GitHub 资源的国内加速站清单、链接拼接方式、自建 Cloudflare Workers 专用代理，以及安装包 SHA-256 校验值。">
+<link rel="icon" href="assets/ghx-logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/ghx-touch.png">
+<link rel="canonical" href="https://zjkl0330.github.io/ghx/mirrors.html">
+<meta name="theme-color" content="#ffffff">
+<meta property="og:type" content="website">
+<meta property="og:title" content="下载加速 · ghx">
+<meta property="og:description" content="GitHub 直连不稳时用的加速站清单与镜像直链，附 SHA-256。">
+<meta property="og:url" content="https://zjkl0330.github.io/ghx/mirrors.html">
+<meta property="og:image" content="https://zjkl0330.github.io/ghx/assets/og.png">
+<meta property="og:site_name" content="ghx">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10"/><path d="M8 10.5l4 4 4-4"/><path d="M5 19.5h14"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 5h5v5"/><path d="M19 5l-7 7"/><path d="M11 5H6.5A1.5 1.5 0 005 6.5v11A1.5 1.5 0 006.5 19h11a1.5 1.5 0 001.5-1.5V13"/></symbol>
+</svg>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./">
+      <img src="assets/ghx-logo.svg" alt="ghx 图标" width="28" height="28">
+      ghx <span>GitHub 本地控制台</span>
+    </a>
+    <nav class="links" aria-label="页面导航">
+      <a href="./">首页</a>
+      <a href="features.html">功能</a>
+      <a href="mirrors.html" class="on">加速</a>
+      <a href="about.html">关于</a>
+      <a href="https://github.com/zjkl0330/ghx/blob/main/README.en.md">EN</a>
+    </nav>
+    <a class="btn sm" href="https://github.com/zjkl0330/ghx/releases">
+      <svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>
+      下载最新版
+    </a>
+  </div>
+</header>
+
+<main>
+  <section class="wrap page-head">
+    <span class="eyebrow">Download</span>
+    <h1>下载加速</h1>
+    <p class="lede">GitHub 直连不稳时，把原始链接接在加速站后面。速率来自 App 内置测速（2026-12-15 实测，仅供参考）；0 KB/s 表示这次没响应，不代表永久失效。</p>
+    <div class="cta">
+      <a class="btn primary" href="https://feedback.zjkl.qzz.io/apk/latest">
+        <svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>
+        国内镜像直链
+      </a>
+      <a class="btn" href="https://github.com/zjkl0330/ghx/releases">
+        GitHub Releases
+      </a>
+    </div>
+  </section>
+
+  <section class="wrap">
+    <div class="mirrors">
+      <article class="mirror">
+        <div class="mhead"><b>gh-proxy.com</b><span class="speed fast">138.7 KB/s</span></div>
+        <div class="base">https://gh-proxy.com</div>
+        <p class="note">当前最快，Release 安装包与附件都走它。</p>
+      </article>
+      <article class="mirror">
+        <div class="mhead"><b>ghproxy.imciel.com</b><span class="speed fast">123.1 KB/s</span></div>
+        <div class="base">https://ghproxy.imciel.com</div>
+        <p class="note">速度接近，作为第二条线路。</p>
+      </article>
+      <article class="mirror">
+        <div class="mhead"><b>gitproxy.click</b><span class="speed off">0.4 KB/s</span></div>
+        <div class="base">https://gitproxy.click</div>
+        <p class="note">几乎不通，只当保底。</p>
+      </article>
+      <article class="mirror">
+        <div class="mhead"><b>ghfast.top</b><span class="speed off">0 KB/s</span></div>
+        <div class="base">https://ghfast.top</div>
+        <p class="note">这次测速超时。</p>
+      </article>
+      <article class="mirror">
+        <div class="mhead"><b>ghproxy.net</b><span class="speed off">0 KB/s</span></div>
+        <div class="base">https://ghproxy.net</div>
+        <p class="note">这次测速超时。</p>
+      </article>
+      <article class="mirror">
+        <div class="mhead"><b>gh.zjkl0330.dpdns.org</b><span class="speed off">0 KB/s</span></div>
+        <div class="base">https://gh.zjkl0330.dpdns.org</div>
+        <p class="note">旧版继承的自建线路，这次没响应。</p>
+      </article>
+      <article class="mirror">
+        <div class="mhead"><b>gh.zjkl.dpdns.org</b><span class="speed off">0 KB/s</span></div>
+        <div class="base">https://gh.zjkl.dpdns.org</div>
+        <p class="note">旧版继承的自建线路，这次没响应。</p>
+      </article>
+    </div>
+
+    <div class="codecard">
+      <div class="bar">
+        <span class="dot"></span><span class="dot y"></span><span class="dot g"></span>
+        <span class="cname">拼接方式 · 点右上角复制</span>
+        <button class="copy" type="button" data-copy="mirror-example">复制</button>
+      </div>
+      <pre><code id="mirror-example">https://gh-proxy.com/https://github.com/zjkl0330/ghx/releases/download/v2.0.2/ghx-2.0.2-debug.apk</code></pre>
+    </div>
+    <p class="foot-note" style="margin-top:8px">路径形式：<code>https://&lt;加速站&gt;/https://github.com/...</code>，raw、Release、源码 ZIP 同理；只换前面的域名，后面的 GitHub 链接原样保留。</p>
+
+    <h3 style="margin:26px 0 4px;font-size:14px">加速站清单</h3>
+    <p class="foot-note" style="margin-top:0">同一份地址单独放一遍，方便整段复制到 App 的自定义线路里。</p>
+    <div class="codecard">
+      <div class="bar">
+        <span class="dot"></span><span class="dot y"></span><span class="dot g"></span>
+        <span class="cname">mirrors.txt</span>
+        <button class="copy" type="button" data-copy="mirror-list">复制</button>
+      </div>
+      <pre><code id="mirror-list">https://gh-proxy.com
+https://ghproxy.imciel.com
+https://gitproxy.click
+https://ghfast.top
+https://ghproxy.net
+https://gh.zjkl0330.dpdns.org
+https://gh.zjkl.dpdns.org</code></pre>
+    </div>
+
+    <div class="hosts">
+      <div>
+        <b>专用加速站 · hosts</b>
+        <p>自建 Cloudflare Workers GitHub 代理：访问密钥、边缘缓存、IP 授权，部署与配置都在仓库里。</p>
+      </div>
+      <a class="btn sm" href="https://github.com/zjkl0330/hosts">
+        <svg class="ic" aria-hidden="true" style="width:13px;height:13px"><use href="#i-external"/></svg>
+        github.com/zjkl0330/hosts
+      </a>
+    </div>
+
+    <div class="codecard term" style="margin-top:14px">
+      <div class="bar">
+        <span class="dot"></span><span class="dot y"></span><span class="dot g"></span>
+        <span class="cname">verify.sh</span>
+      </div>
+      <pre><code><span class="prompt">$</span> <span id="typed" data-text="shasum -a 256 ghx-2.0.2-debug.apk">shasum -a 256 ghx-2.0.2-debug.apk</span><span class="caret"></span>
+<span class="ok">73270b38517bff5dea656999dc31e07496e62fd8dbfc255ecc6a870906ccbee1</span>  ghx-2.0.2-debug.apk</code></pre>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div class="foot-brand">
+        <img src="assets/ghx-logo.svg" alt="" width="30" height="30">
+        <div>
+          <b>ghx</b>
+          <i>Android / Windows 上的 GitHub 本地控制台</i>
+        </div>
+      </div>
+      <nav class="foot-links" aria-label="相关链接">
+        <a href="./">首页</a>
+        <a href="features.html">功能</a>
+        <a href="mirrors.html">下载加速</a>
+        <a href="about.html">关于</a>
+        <a href="https://github.com/zjkl0330/ghx">源码仓库</a>
+        <a href="https://github.com/zjkl0330/ghx/releases">发布与下载</a>
+        <a href="https://github.com/zjkl0330/ghx/blob/main/README.en.md">English</a>
+      </nav>
+    </div>
+    <p class="foot-note">
+      ghx 持续更新中，最低每周一更；欢迎在 App 的「我的 → 反馈与建议」提建议。源码与安装包继续保留。<br>
+      官网只有这几页静态说明：没有统计脚本，不收集任何数据。安装包以 GitHub Releases 为准，国内镜像与它是同一个包。<br>
+      非 GitHub 官方产品，与 GitHub, Inc. 无隶属关系。© 2026 ghx · MIT
+    </p>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var typed = document.getElementById('typed');
+  if (typed && !reduce) {
+    var full = typed.getAttribute('data-text') || typed.textContent || '';
+    var i = 0;
+    typed.textContent = '';
+    (function tick() {
+      typed.textContent = full.slice(0, ++i);
+      if (i < full.length) window.setTimeout(tick, 34);
+    })();
+  }
+
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+  }
+
+  document.querySelectorAll('.copy[data-copy]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var target = document.getElementById(btn.getAttribute('data-copy'));
+      if (!target) return;
+      function done(ok) {
+        btn.textContent = ok ? '已复制' : '复制失败';
+        if (ok) btn.classList.add('ok');
+        window.setTimeout(function () {
+          btn.textContent = '复制';
+          btn.classList.remove('ok');
+        }, 1500);
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(target.innerText).then(function () { done(true); }, function () { done(false); });
+      } else {
+        try { fallbackCopy(target.innerText); done(true); } catch (e) { done(false); }
+      }
+    });
+  });
+})();
+</script>
+
+</body>
+</html>
