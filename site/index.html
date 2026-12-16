@@ -343,6 +343,154 @@
     color: var(--text-dim);
   }
 
+  /* ---- 下载加速 ---- */
+  .mirrors {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(248px, 1fr));
+    gap: 12px;
+  }
+
+  .mirror {
+    position: relative;
+    padding: 15px 16px;
+    border: 1px solid var(--line-soft);
+    border-radius: var(--radius);
+    background: #fff;
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+  }
+  .mirror:hover {
+    border-color: #c6ced8;
+    box-shadow: 0 10px 26px rgba(31, 35, 40, 0.08);
+    transform: translateY(-1px);
+  }
+  /* 扫光：不改布局，只在悬停时掠过一条淡蓝高光 */
+  .mirror::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(115deg, transparent 35%, rgba(9, 105, 218, 0.07) 50%, transparent 65%);
+    transform: translateX(-120%);
+    transition: transform 0.7s ease;
+    pointer-events: none;
+  }
+  .mirror:hover::after { transform: translateX(120%); }
+
+  .mirror .mhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .mirror b { font-size: 13.5px; letter-spacing: -0.1px; }
+  .mirror .base {
+    margin-top: 5px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text-dim);
+    word-break: break-all;
+  }
+  .mirror .note { margin: 6px 0 0; font-size: 11.5px; color: var(--text-dim); }
+
+  .speed {
+    flex: none;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    border: 1px solid;
+    white-space: nowrap;
+  }
+  .speed.fast { color: #1a7f37; background: #e9f6ee; border-color: #b7e0c5; }
+  .speed.mid { color: #9a6700; background: #fff8e6; border-color: #efd58c; }
+  .speed.off { color: #6e7781; background: var(--surface); border-color: var(--line-soft); }
+
+  .codecard {
+    position: relative;
+    margin-top: 14px;
+    border: 1px solid #21262d;
+    border-radius: 12px;
+    background: #0d1117;
+    overflow: hidden;
+    box-shadow: 0 14px 32px rgba(13, 17, 23, 0.16);
+  }
+  .codecard .bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 12px;
+    background: #161b22;
+    border-bottom: 1px solid #21262d;
+  }
+  .codecard .dot { width: 9px; height: 9px; border-radius: 50%; background: #ff5f57; }
+  .codecard .dot.y { background: #febc2e; }
+  .codecard .dot.g { background: #28c840; }
+  .codecard .cname { margin-left: 6px; font-family: var(--mono); font-size: 11px; color: #8b949e; }
+  .codecard pre { margin: 0; padding: 14px 16px 16px; overflow-x: auto; }
+  .codecard code {
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.9;
+    color: #c9d1d9;
+    white-space: pre;
+  }
+  .codecard .copy {
+    margin-left: auto;
+    height: 25px;
+    padding: 0 10px;
+    font: inherit;
+    font-size: 11px;
+    color: #c9d1d9;
+    background: #21262d;
+    border: 1px solid #30363d;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .codecard .copy:hover { background: #30363d; color: #fff; }
+  .codecard .copy.ok { color: #3fb950; border-color: #238636; }
+
+  .term { position: relative; }
+  /* 终端扫描线：纯装饰，重复渐变很便宜 */
+  .term::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.028) 0 1px, transparent 1px 3px);
+    pointer-events: none;
+  }
+  .term .prompt { color: #3fb950; }
+  .term .ok { color: #58a6ff; }
+  .caret {
+    display: inline-block;
+    width: 7px;
+    height: 13px;
+    margin-left: 2px;
+    background: #58a6ff;
+    vertical-align: -2px;
+    animation: caret-blink 1s steps(1) infinite;
+  }
+  @keyframes caret-blink { 50% { opacity: 0; } }
+
+  .hosts {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 14px;
+    padding: 16px 18px;
+    border: 1px solid var(--accent-line);
+    border-radius: var(--radius);
+    background: var(--accent-soft);
+  }
+  .hosts b { font-size: 13.5px; color: var(--accent); }
+  .hosts p { margin: 4px 0 0; font-size: 12.5px; color: var(--text-2); }
+  .hosts .btn { flex: none; background: #fff; }
+  @media (max-width: 640px) {
+    .hosts { flex-direction: column; align-items: flex-start; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mirror::after { display: none; }
+    .caret { animation: none; }
+  }
+
   /* ---- 截图 ---- */
   /* 三列固定轨道，一律靠左排。
    * 早先用 `1fr`，而格子里的内容有固有最小宽度（图 420px），`1fr` 的最小值
@@ -545,6 +693,7 @@
     <nav class="links" aria-label="页面导航">
       <a href="#status">公告</a>
       <a href="#features">功能</a>
+      <a href="#mirrors">加速</a>
       <a href="#shots">界面</a>
       <a href="#authors">作者</a>
       <a href="#legal">免责</a>
@@ -552,7 +701,7 @@
     </nav>
     <a class="btn sm" href="https://github.com/zjkl0330/ghx/releases">
       <svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>
-      下载最终版
+      下载最新版
     </a>
   </div>
 </header>
@@ -646,6 +795,99 @@
     </div>
   </section>
 
+  <section id="mirrors" class="wrap">
+    <div class="sec-head">
+      <h2>下载加速</h2>
+      <p>GitHub 直连不稳时，把原始链接接在加速站后面。速率来自 App 内置测速（2026-12-15 实测，仅供参考）；0 KB/s 表示这次没响应，不代表永久失效。</p>
+    </div>
+
+    <div class="mirrors">
+      <article class="mirror">
+        <div class="mhead"><b>gh-proxy.com</b><span class="speed fast">138.7 KB/s</span></div>
+        <div class="base">https://gh-proxy.com</div>
+        <p class="note">当前最快，Release 安装包与附件都走它。</p>
+      </article>
+      <article class="mirror">
+        <div class="mhead"><b>ghproxy.imciel.com</b><span class="speed fast">123.1 KB/s</span></div>
+        <div class="base">https://ghproxy.imciel.com</div>
+        <p class="note">速度接近，作为第二条线路。</p>
+      </article>
+      <article class="mirror">
+        <div class="mhead"><b>gitproxy.click</b><span class="speed off">0.4 KB/s</span></div>
+        <div class="base">https://gitproxy.click</div>
+        <p class="note">几乎不通，只当保底。</p>
+      </article>
+      <article class="mirror">
+        <div class="mhead"><b>ghfast.top</b><span class="speed off">0 KB/s</span></div>
+        <div class="base">https://ghfast.top</div>
+        <p class="note">这次测速超时。</p>
+      </article>
+      <article class="mirror">
+        <div class="mhead"><b>ghproxy.net</b><span class="speed off">0 KB/s</span></div>
+        <div class="base">https://ghproxy.net</div>
+        <p class="note">这次测速超时。</p>
+      </article>
+      <article class="mirror">
+        <div class="mhead"><b>gh.zjkl0330.dpdns.org</b><span class="speed off">0 KB/s</span></div>
+        <div class="base">https://gh.zjkl0330.dpdns.org</div>
+        <p class="note">旧版继承的自建线路，这次没响应。</p>
+      </article>
+      <article class="mirror">
+        <div class="mhead"><b>gh.zjkl.dpdns.org</b><span class="speed off">0 KB/s</span></div>
+        <div class="base">https://gh.zjkl.dpdns.org</div>
+        <p class="note">旧版继承的自建线路，这次没响应。</p>
+      </article>
+    </div>
+
+    <div class="codecard">
+      <div class="bar">
+        <span class="dot"></span><span class="dot y"></span><span class="dot g"></span>
+        <span class="cname">拼接方式 · 点右上角复制</span>
+        <button class="copy" type="button" data-copy="mirror-example">复制</button>
+      </div>
+      <pre><code id="mirror-example">https://gh-proxy.com/https://github.com/zjkl0330/ghx/releases/download/v2.0.2/ghx-2.0.2-debug.apk</code></pre>
+    </div>
+    <p class="foot-note" style="margin-top:8px">路径形式：<code>https://&lt;加速站&gt;/https://github.com/...</code>，raw、Release、源码 ZIP 同理；只换前面的域名，后面的 GitHub 链接原样保留。</p>
+
+    <h3 style="margin:26px 0 4px;font-size:14px">加速站清单</h3>
+    <p class="foot-note" style="margin-top:0">同一份地址单独放一遍，方便整段复制到 App 的自定义线路里。</p>
+    <div class="codecard">
+      <div class="bar">
+        <span class="dot"></span><span class="dot y"></span><span class="dot g"></span>
+        <span class="cname">mirrors.txt</span>
+        <button class="copy" type="button" data-copy="mirror-list">复制</button>
+      </div>
+      <pre><code id="mirror-list">https://gh-proxy.com
+https://ghproxy.imciel.com
+https://gitproxy.click
+https://ghfast.top
+https://ghproxy.net
+https://gh.zjkl0330.dpdns.org
+https://gh.zjkl.dpdns.org</code></pre>
+    </div>
+
+    <div class="hosts">
+      <div>
+        <b>专用加速站 · hosts</b>
+        <p>自建 Cloudflare Workers GitHub 代理：访问密钥、边缘缓存、IP 授权，部署与配置都在仓库里。</p>
+      </div>
+      <a class="btn sm" href="https://github.com/zjkl0330/hosts">
+        <svg class="ic" aria-hidden="true" style="width:13px;height:13px"><use href="#i-external"/></svg>
+        github.com/zjkl0330/hosts
+      </a>
+    </div>
+
+    <div class="codecard term" style="margin-top:14px">
+      <div class="bar">
+        <span class="dot"></span><span class="dot y"></span><span class="dot g"></span>
+        <span class="cname">verify.sh</span>
+      </div>
+      <pre><code><span class="prompt">$</span> <span id="typed" data-text="shasum -a 256 ghx-2.0.2-debug.apk">shasum -a 256 ghx-2.0.2-debug.apk</span><span class="caret"></span>
+<span class="ok">73270b38517bff5dea656999dc31e07496e62fd8dbfc255ecc6a870906ccbee1</span>  ghx-2.0.2-debug.apk</code></pre>
+    </div>
+
+  </section>
+
   <section id="shots" class="wrap">
     <div class="sec-head">
       <h2>界面</h2>
@@ -730,17 +972,66 @@
       <nav class="foot-links" aria-label="相关链接">
         <a href="https://github.com/zjkl0330/ghx">源码仓库</a>
         <a href="https://github.com/zjkl0330/ghx/releases">发布与下载</a>
+        <a href="#mirrors">下载加速</a>
+        <a href="https://github.com/zjkl0330/hosts">专用加速站</a>
         <a href="https://github.com/zjkl0330/ghx/blob/main/workers/feedback/README.md">反馈建议</a>
         <a href="https://github.com/zjkl0330/ghx/blob/main/README.en.md">English</a>
       </nav>
     </div>
     <p class="foot-note">
       ghx 持续更新中，最低每周一更；欢迎在 App 的「我的 → 反馈与建议」提建议。源码与安装包继续保留。<br>
-      官网只有这一页静态说明：没有统计脚本，不收集任何数据。安装包一律从 GitHub Releases 取。<br>
+      官网只有这一页静态说明：没有统计脚本，不收集任何数据。安装包以 GitHub Releases 为准，国内镜像与它是同一个包。<br>
       非 GitHub 官方产品，与 GitHub, Inc. 无隶属关系。© 2026 ghx · MIT
     </p>
   </div>
 </footer>
+
+<script>
+(function () {
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var typed = document.getElementById('typed');
+  if (typed && !reduce) {
+    var full = typed.getAttribute('data-text') || typed.textContent || '';
+    var i = 0;
+    typed.textContent = '';
+    (function tick() {
+      typed.textContent = full.slice(0, ++i);
+      if (i < full.length) window.setTimeout(tick, 34);
+    })();
+  }
+
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+  }
+
+  document.querySelectorAll('.copy[data-copy]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var target = document.getElementById(btn.getAttribute('data-copy'));
+      if (!target) return;
+      function done(ok) {
+        btn.textContent = ok ? '已复制' : '复制失败';
+        if (ok) btn.classList.add('ok');
+        window.setTimeout(function () {
+          btn.textContent = '复制';
+          btn.classList.remove('ok');
+        }, 1500);
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(target.innerText).then(function () { done(true); }, function () { done(false); });
+      } else {
+        try { fallbackCopy(target.innerText); done(true); } catch (e) { done(false); }
+      }
+    });
+  });
+})();
+</script>
 
 </body>
 </html>
