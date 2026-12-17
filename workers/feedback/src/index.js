@@ -34,7 +34,7 @@ const IMAGE_RE = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/
  * 手机装的时候报「安装包已损坏」。把 release APK 放一份到 KV，用已经绑好的
  * 自定义域名直链下载，至少国内能拿到完整文件。
  */
-const APK_VERSION = '2.0.2'
+const APK_VERSION = '2.0.3'
 const APK_KEY = `apk:${APK_VERSION}`
 const APK_NAME = `ghx-${APK_VERSION}-debug.apk`
 
@@ -53,7 +53,7 @@ function json(data, status = 200) {
 }
 
 /** 部署版本标记，只出现在 /health，方便确认边缘跑的是哪一版 */
-const REV = '2026-12-17-fb5'
+const REV = '2026-12-17-fb6'
 
 function clean(value, max) {
   return String(value ?? '').replace(/\r\n?/g, '\n').trim().slice(0, max)
