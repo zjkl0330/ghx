@@ -714,3 +714,31 @@ nav.links a.on::after {
   .reward { flex-direction: column; align-items: flex-start; }
   .reward img { width: 160px; height: 160px; }
 }
+
+/* ---- 反馈墙 ---- */
+.fbwall { display: grid; gap: 12px; }
+.fbcard {
+  padding: 16px 18px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: #fff;
+  box-shadow: var(--shadow-sm);
+}
+.fbcard .fhead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.fbcard .who { font-size: 13.5px; font-weight: 650; }
+.fbcard .when { flex: none; font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
+.fbcard p { margin: 7px 0 0; font-size: 13px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
+.fbcard img {
+  display: block;
+  margin-top: 10px;
+  max-width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.fbempty { padding: 52px 0; text-align: center; color: var(--text-dim); font-size: 13px; }

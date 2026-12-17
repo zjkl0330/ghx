@@ -24,6 +24,8 @@ import {
  */
 
 const SITE = readFileSync(new URL('../../../site/index.html', import.meta.url), 'utf-8')
+// 官网拆成多页后，作者与免责搬到了 about.html；事实校验跟着页面走
+const ABOUT = readFileSync(new URL('../../../site/about.html', import.meta.url), 'utf-8')
 
 describe('作者', () => {
   it('就是两个人，角色分别是原作者与维护者', () => {
@@ -50,8 +52,8 @@ describe('作者', () => {
 
   it('官网页面把两位作者都写上了，连那句介绍也一致', () => {
     for (const a of AUTHORS) {
-      expect(SITE).toContain(a.name)
-      expect(SITE).toContain(a.note)
+      expect(ABOUT).toContain(a.name)
+      expect(ABOUT).toContain(a.note)
     }
   })
 })
@@ -87,7 +89,7 @@ describe('免责声明', () => {
 
   it('官网上一条不少（两边文案允许不同，但要点不能丢）', () => {
     for (const key of ['GitHub, Inc.', '令牌由你自己保管', '不可撤销', '第三方依赖', '合规']) {
-      expect(SITE).toContain(key)
+      expect(ABOUT).toContain(key)
     }
   })
 })

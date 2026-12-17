@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>反馈墙 · ghx</title>
+<meta name="description" content="ghx 的公开反馈墙：按时间倒序展示大家提交的建议与问题，只公开称呼、内容和图片，邮箱不会公开。">
+<link rel="icon" href="assets/ghx-logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/ghx-touch.png">
+<link rel="canonical" href="https://zjkl0330.github.io/ghx/feedback.html">
+<meta name="theme-color" content="#ffffff">
+<meta property="og:type" content="website">
+<meta property="og:title" content="反馈墙 · ghx">
+<meta property="og:description" content="按时间倒序展示收到的反馈；邮箱不会公开。">
+<meta property="og:url" content="https://zjkl0330.github.io/ghx/feedback.html">
+<meta property="og:image" content="https://zjkl0330.github.io/ghx/assets/og.png">
+<meta property="og:site_name" content="ghx">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+
+<svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10"/><path d="M8 10.5l4 4 4-4"/><path d="M5 19.5h14"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4.5 6.5a2 2 0 012-2h11a2 2 0 012 2v7a2 2 0 01-2 2H10l-4 3.6V15.5h-.5a1 1 0 01-1-1z"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 5h5v5"/><path d="M19 5l-7 7"/><path d="M11 5H6.5A1.5 1.5 0 005 6.5v11A1.5 1.5 0 006.5 19h11a1.5 1.5 0 001.5-1.5V13"/></symbol>
+</svg>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./">
+      <img src="assets/ghx-logo.svg" alt="ghx 图标" width="28" height="28">
+      ghx <span>GitHub 本地控制台</span>
+    </a>
+    <nav class="links" aria-label="页面导航">
+      <a href="./">首页</a>
+      <a href="features.html">功能</a>
+      <a href="mirrors.html">加速</a>
+      <a href="feedback.html" class="on">反馈</a>
+      <a href="about.html">关于</a>
+      <a href="https://github.com/zjkl0330/ghx/blob/main/README.en.md">EN</a>
+    </nav>
+    <a class="btn sm" href="https://github.com/zjkl0330/ghx/releases">
+      <svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>
+      下载最新版
+    </a>
+  </div>
+</header>
+
+<main>
+  <section class="wrap page-head">
+    <span class="eyebrow">Feedback</span>
+    <h1>反馈墙</h1>
+    <p class="lede">这里按时间倒序展示收到的反馈。只公开称呼、内容和图片；邮箱只用于回信，不会公开。提交入口在 App 的「我的 → 反馈与建议」。</p>
+    <p class="foot-note" id="fbcount" style="margin-top:8px">加载中…</p>
+  </section>
+
+  <section class="wrap">
+    <div id="wall" class="fbwall">
+      <div class="fbempty">加载中…</div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div class="foot-brand">
+        <img src="assets/ghx-logo.svg" alt="" width="30" height="30">
+        <div>
+          <b>ghx</b>
+          <i>Android / Windows 上的 GitHub 本地控制台</i>
+        </div>
+      </div>
+      <nav class="foot-links" aria-label="相关链接">
+        <a href="./">首页</a>
+        <a href="features.html">功能</a>
+        <a href="mirrors.html">下载加速</a>
+        <a href="feedback.html">反馈墙</a>
+        <a href="about.html">关于</a>
+        <a href="https://github.com/zjkl0330/ghx">源码仓库</a>
+        <a href="https://github.com/zjkl0330/ghx/releases">发布与下载</a>
+        <a href="https://github.com/zjkl0330/ghx/blob/main/README.en.md">English</a>
+      </nav>
+    </div>
+    <p class="foot-note">
+      ghx 持续更新中，最低每周一更；欢迎在 App 的「我的 → 反馈与建议」提建议。源码与安装包继续保留。<br>
+      官网只有这几页静态说明：没有统计脚本，不收集任何数据。安装包以 GitHub Releases 为准，国内镜像与它是同一个包。<br>
+      非 GitHub 官方产品，与 GitHub, Inc. 无隶属关系。© 2026 ghx · MIT
+    </p>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var API = 'https://feedback.zjkl.qzz.io/api/feedback/public?limit=200';
+  var wall = document.getElementById('wall');
+  var count = document.getElementById('fbcount');
+  var fmt = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  function when(iso) {
+    var d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? String(iso || '') : fmt.format(d);
+  }
+
+  function card(item) {
+    var root = el('article', 'fbcard');
+    var head = el('div', 'fhead');
+    head.appendChild(el('div', 'who', item.name || '匿名'));
+    head.appendChild(el('div', 'when', when(item.createdAt)));
+    root.appendChild(head);
+    root.appendChild(el('p', null, item.message || ''));
+    if (item.hasImage) {
+      var img = document.createElement('img');
+      img.loading = 'lazy';
+      img.alt = '反馈配图';
+      img.src = 'https://feedback.zjkl.qzz.io/api/feedback/' + encodeURIComponent(item.id) + '/public-image';
+      root.appendChild(img);
+    }
+    return root;
+  }
+
+  fetch(API)
+    .then(function (res) { return res.json(); })
+    .then(function (data) {
+      wall.textContent = '';
+      var items = (data && data.items) || [];
+      count.textContent = '共 ' + items.length + ' 条 · 邮箱不会公开';
+      if (!items.length) {
+        wall.appendChild(el('div', 'fbempty', '还没有反馈。装好 App 后到「我的 → 反馈与建议」写第一条吧。'));
+        return;
+      }
+      var frag = document.createDocumentFragment();
+      items.forEach(function (item) { frag.appendChild(card(item)); });
+      wall.appendChild(frag);
+    })
+    .catch(function () {
+      wall.textContent = '';
+      wall.appendChild(el('div', 'fbempty', '反馈墙暂时加载不出来，稍后再试。'));
+      count.textContent = '读取失败';
+    });
+})();
+</script>
+
+</body>
+</html>

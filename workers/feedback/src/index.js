@@ -6,6 +6,8 @@
  *   POST /api/feedback               → 提交一条反馈（文字 + 可选称呼 / 邮箱 / 图片）
  *   GET  /api/feedback               → 管理员查看最近反馈（需要 ADMIN_KEY）
  *   GET  /api/feedback/:id/image     → 管理员查看配图（需要 ADMIN_KEY）
+ *   GET  /api/feedback/public        → 官网反馈墙（只含称呼 / 内容 / 图片 / 时间）
+ *   GET  /api/feedback/:id/public-image → 反馈墙配图
  *   GET  /admin                      → 网页版收件箱（?key=ADMIN_KEY）
  *   GET  /apk/latest                 → 安装包国内镜像（KV 里的 release APK）
  *   OPTIONS *                        → CORS 预检
@@ -51,7 +53,7 @@ function json(data, status = 200) {
 }
 
 /** 部署版本标记，只出现在 /health，方便确认边缘跑的是哪一版 */
-const REV = '2026-12-16-fb4'
+const REV = '2026-12-17-fb5'
 
 function clean(value, max) {
   return String(value ?? '').replace(/\r\n?/g, '\n').trim().slice(0, max)
@@ -251,6 +253,52 @@ async function submit(request, env, ctx) {
   else await notify
 
   return json({ ok: true, id })
+}
+
+async function publicList(request, env) {
+  const url = new URL(request.url)
+  const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || 100), 1), 500)
+  const listed = await env.FEEDBACK_KV.list({ prefix: 'fb:', limit })
+  const items = []
+  for (const key of listed.keys) {
+    const raw = await env.FEEDBACK_KV.get(key.name)
+    if (!raw) continue
+    try {
+      const item = JSON.parse(raw)
+      // 公开墙只给这三样：称呼、内容、图片；邮箱 / 版本 / UA / 地区一律不出
+      items.push({
+        id: item.id,
+        name: item.name || null,
+        message: item.message || '',
+        hasImage: !!item.hasImage,
+        createdAt: item.createdAt,
+      })
+    } catch {
+      // 坏掉的一条不拖垮整页
+    }
+  }
+  items.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+  return new Response(JSON.stringify({ ok: true, items }), {
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'public, max-age=60',
+      ...CORS,
+    },
+  })
+}
+
+async function publicImage(request, env, id) {
+  const raw = await env.FEEDBACK_KV.get(`img:${id}`)
+  if (!raw) return json({ ok: false, error: 'not_found' }, 404)
+  const parsed = parseImage(raw)
+  if (!parsed) return json({ ok: false, error: 'broken_image' }, 500)
+  return new Response(base64Bytes(parsed.base64), {
+    headers: {
+      'Content-Type': parsed.mime,
+      'Cache-Control': 'public, max-age=86400',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  })
 }
 
 async function list(request, env) {
@@ -490,6 +538,13 @@ export default {
     }
     if (url.pathname === '/api/feedback' && request.method === 'GET') {
       return list(request, env)
+    }
+    if (url.pathname === '/api/feedback/public' && request.method === 'GET') {
+      return publicList(request, env)
+    }
+    const pubPic = url.pathname.match(/^\/api\/feedback\/([0-9a-f-]{36})\/public-image$/)
+    if (pubPic && request.method === 'GET') {
+      return publicImage(request, env, pubPic[1])
     }
     if (url.pathname === '/api/telegram-test' && request.method === 'POST') {
       if (!env.ADMIN_KEY) return json({ ok: false, error: 'not_found' }, 404)

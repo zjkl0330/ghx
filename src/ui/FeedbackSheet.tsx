@@ -37,6 +37,7 @@ export function FeedbackSheet(p: { onClose: () => void; onToast: (s: string) => 
 
   const count = cleanFeedback(message).length
   const mailProblem = emailProblem(email)
+  const textProblem = message.trim() ? feedbackProblem(message) : null
 
   async function pick(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
@@ -126,6 +127,11 @@ export function FeedbackSheet(p: { onClose: () => void; onToast: (s: string) => 
               <div className="hint" style={{ textAlign: 'right' }}>
                 {count}/{FEEDBACK_MAX}
               </div>
+              {textProblem && (
+                <div className="hint" style={{ color: 'var(--red)' }}>
+                  {textProblem}
+                </div>
+              )}
             </div>
 
             <div className="field">
@@ -203,7 +209,7 @@ export function FeedbackSheet(p: { onClose: () => void; onToast: (s: string) => 
               <button
                 className="btn primary"
                 onClick={() => void send()}
-                disabled={busy || picBusy || !!feedbackProblem(message) || !!mailProblem}
+                disabled={busy || picBusy}
               >
                 <Icon name="chat" size={14} />
                 {busy ? '提交中…' : '提交'}
@@ -211,6 +217,8 @@ export function FeedbackSheet(p: { onClose: () => void; onToast: (s: string) => 
             </div>
             <div className="hint" style={{ marginTop: 8, textAlign: 'center' }}>
               只发送这段文字、图片与版本 / 平台信息，不会带上令牌或仓库数据。
+              <br />
+              称呼、内容和图片会展示在官网反馈墙；邮箱只用于回信，不会公开。
             </div>
           </>
         )}

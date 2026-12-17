@@ -65,6 +65,16 @@ Authorization: Bearer <ADMIN_KEY>
 { "ok": true, "items": [{ "id": "…", "message": "…", "name": "小明", "hasImage": true, "createdAt": "…" }] }
 ```
 
+### `GET /api/feedback/public?limit=100`
+
+官网反馈墙用，不需要 key。只返回称呼、内容、图片标记与时间，**不含邮箱、版本、平台、UA、地区**：
+
+```json
+{ "ok": true, "items": [{ "id": "…", "name": "小明", "message": "…", "hasImage": true, "createdAt": "…" }] }
+```
+
+`limit` 上限 500。配图走 `GET /api/feedback/:id/public-image`，同样是公开的。
+
 ### `GET /api/feedback/:id/image`
 
 取某条反馈的配图，同样需要 `ADMIN_KEY`（Header 或 `?key=`）。返回原始图片字节，`404` 表示没有图或已过期。
