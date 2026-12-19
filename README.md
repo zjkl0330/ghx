@@ -45,7 +45,7 @@ Android 与 Windows 上的 GitHub 本地控制台。不给网页版当壳，直�
 ## 安装
 
 - **Android**：从 [Releases](https://github.com/zjkl0330/ghx/releases) 下载 `ghx-<版本>-debug.apk`，要求 Android 6.0+（minSdk 23）。
-- **国内镜像**：GitHub 下载不完整、手机提示「安装包已损坏」时，用 [feedback.zjkl.qzz.io/apk/latest](https://feedback.zjkl.qzz.io/apk/latest)，同一个包（21.4 MB）。
+- **国内镜像**：GitHub 下载不完整、手机提示「安装包已损坏」时，用 [feedback.zjkl.qzz.io/apk/2.0.4](https://feedback.zjkl.qzz.io/apk/2.0.4)，同一个包（21.4 MB）。
 - **Windows**：从 [Releases](https://github.com/zjkl0330/ghx/releases) 下载 `ghx-<版本>-win-x64.exe`，单文件免安装，要求 Windows 10 / 11 x64。
 - **官网**：[zjkl0330.github.io/ghx](https://zjkl0330.github.io/ghx/)，安装包仍只从 Releases 取。
 

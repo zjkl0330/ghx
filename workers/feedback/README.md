@@ -17,7 +17,7 @@ ghx「我的 → 反馈与建议」的后端。Cloudflare Workers + KV，单文�
   "name": "小明",
   "email": "me@example.com",
   "image": "data:image/jpeg;base64,...",
-  "version": "2.0.3",
+  "version": "2.0.4",
   "platform": "android",
   "source": "ghx"
 }
@@ -160,16 +160,17 @@ https://feedback.zjkl0501.workers.dev/api/feedback
 GitHub 的 release 资源走 `objects.githubusercontent.com`，国内下载经常只拿到一半，手机上就报
 「安装包已损坏」。Worker 顺手提供一份直链：
 
-- `GET /apk/latest`、`GET /apk/2.0.3`：从 KV 读 `apk:2.0.3`，以
-  `application/vnd.android.package-archive` 返回，文件名 `ghx-2.0.3-debug.apk`。
+- `GET /apk/2.0.4`：从 KV 读 `apk:2.0.4`，以
+  `application/vnd.android.package-archive` 返回，文件名 `ghx-2.0.4-debug.apk`；版本号地址长缓存。
+- `GET /apk/latest`：同一个包，只缓存 60 秒，换包后最多一分钟生效。
 
 发新版后更新镜像：
 
 ```bash
 cd workers/feedback
-npx wrangler kv key put "apk:2.0.3" \
+npx wrangler kv key put "apk:2.0.4" \
   --namespace-id ad768875e1654873b0e67ef5b7b276aa \
-  --path ../../ghx-2.0.3-debug.apk --remote
+  --path ../../ghx-2.0.4-debug.apk --remote
 ```
 
 然后改 `src/index.js` 里的 `APK_VERSION` / `APK_NAME` 再 `deploy`。KV 单值上限 25MB，当前包 21.4MB。
@@ -182,7 +183,7 @@ npx wrangler@latest dev
 curl -s http://127.0.0.1:8787/health
 curl -s -X POST http://127.0.0.1:8787/api/feedback \
   -H 'Content-Type: application/json' \
-  -d '{"message":"这个功能很好用","name":"小明","email":"me@example.com","version":"2.0.3","platform":"android","source":"ghx"}'
+  -d '{"message":"这个功能很好用","name":"小明","email":"me@example.com","version":"2.0.4","platform":"android","source":"ghx"}'
 ```
 
 带图片时把 `image` 换成一张小图的 data URL 即可。`/admin?key=...` 也能在本地打开。
