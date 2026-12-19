@@ -108,6 +108,8 @@ export function CodePage(p: {
   onEdit: (path: string, sha: string) => void
   /** 在当前目录新建文件：把目录带到编辑器里预填，省得手敲 `docs/` 前缀 */
   onNewFile: (dir: string) => void
+  /** 只读模式（无令牌）：新建、上传、编辑这些写入入口全部收起 */
+  readOnly?: boolean
   onPickRef: () => void
   /**
    * 看提交历史。传空串 = 整个仓库的历史，传路径 = 只看动过这个路径的提交。
@@ -380,14 +382,18 @@ export function CodePage(p: {
         {!loading && !error && kind === 'dir' && (
           <>
             <div className="dirbar">
-              <button className="btn ghost tiny" onClick={() => p.onNewFile(p.path)}>
-                <Icon name="plus" size={13} />
-                <span>新建文件</span>
-              </button>
-              <button className="btn ghost tiny" onClick={() => void upload()} disabled={upBusy}>
-                <Icon name={upBusy ? 'clock' : 'upload'} size={13} />
-                <span>{upBusy ? '上传中…' : '上传文件'}</span>
-              </button>
+              {!p.readOnly && (
+                <button className="btn ghost tiny" onClick={() => p.onNewFile(p.path)}>
+                  <Icon name="plus" size={13} />
+                  <span>新建文件</span>
+                </button>
+              )}
+              {!p.readOnly && (
+                <button className="btn ghost tiny" onClick={() => void upload()} disabled={upBusy}>
+                  <Icon name={upBusy ? 'clock' : 'upload'} size={13} />
+                  <span>{upBusy ? '上传中…' : '上传文件'}</span>
+                </button>
+              )}
               <button
                 className="btn ghost tiny dir-copy"
                 onClick={() => copyLink(dirLink, '本页链接')}
@@ -445,7 +451,7 @@ export function CodePage(p: {
                   >
                     <Icon name="link" size={14} />
                   </button>
-                  {it.type !== 'dir' && (
+                  {it.type !== 'dir' && !p.readOnly && (
                     <button
                       className="icon-btn"
                       onClick={(e) => {
@@ -481,10 +487,12 @@ export function CodePage(p: {
               <button className="icon-btn" onClick={() => setSheetOpen(true)} aria-label="更多操作">
                 <Icon name="dots" size={16} />
               </button>
-              <button className="btn ghost tiny" onClick={() => p.onEdit(file.item.path, file.item.sha)}>
-                <Icon name="edit" size={13} />
-                编辑
-              </button>
+              {!p.readOnly && (
+                <button className="btn ghost tiny" onClick={() => p.onEdit(file.item.path, file.item.sha)}>
+                  <Icon name="edit" size={13} />
+                  编辑
+                </button>
+              )}
             </div>
             <ReadmeSheet
               repo={docRepo}
@@ -531,10 +539,12 @@ export function CodePage(p: {
                   看文档
                 </button>
               )}
-              <button className="btn ghost tiny" onClick={() => p.onEdit(file.item.path, file.item.sha)}>
-                <Icon name="edit" size={13} />
-                编辑
-              </button>
+              {!p.readOnly && (
+                <button className="btn ghost tiny" onClick={() => p.onEdit(file.item.path, file.item.sha)}>
+                  <Icon name="edit" size={13} />
+                  编辑
+                </button>
+              )}
             </div>
 
             {findOpen && (
@@ -818,7 +828,7 @@ export function CodePage(p: {
                 </div>
               )}
 
-              {kind === 'file' && (
+              {kind === 'file' && !p.readOnly && (
                 <div className="btnrow" style={{ paddingBottom: 22 }}>
                   <button
                     className="btn primary"

@@ -18,6 +18,8 @@ interface Props {
   accountCount?: number
   /** 批量复刻之后重新拉一次列表 */
   forkTick?: number
+  /** 无令牌模式：只读列表，不显示复刻按钮 */
+  readOnly?: boolean
 }
 
 function relTime(iso: string): string {
@@ -106,7 +108,11 @@ export function ForksSheet(p: Props) {
           <div style={{ fontSize: 11.5, color: 'var(--text-3)', lineHeight: 1.55 }}>
             {forkHint(forks, p.login)}
           </div>
-          {mine ? (
+          {p.readOnly ? (
+            <div className="hint" style={{ marginTop: 9 }}>
+              无令牌模式只能看复刻列表，复刻需要令牌。
+            </div>
+          ) : mine ? (
             <>
               <button
                 className="btn blue block"

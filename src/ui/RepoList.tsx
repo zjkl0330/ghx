@@ -52,6 +52,8 @@ interface Props {
   onExitSelect: () => void
   onRefresh: () => void
   hasToken: boolean
+  /** 无令牌模式：列表是本地收藏，空状态与刷新语义都不一样 */
+  guest?: boolean
   /** 已格式化的账号显示名：校验过是 @login，未校验时退回令牌名 */
   account: string | null
   /** 真实头像；加载失败或为空时回退到首字母 */
@@ -103,8 +105,13 @@ interface Props {
   onStar?: (repo: Repo) => void
 }
 
+/** 首页仓库列表默认只铺一页，剩下的折起来 —— 仓库多的人第一屏永远是满的 */
+const PAGE_SIZE = 30
+
 export function RepoList(p: Props) {
   const [avatarFailed, setAvatarFailed] = useState(false)
+  /** 第二页往后展开没有。筛选、搜索、进批量选择都会重新算，见下面的 shown */
+  const [expanded, setExpanded] = useState(false)
   /*
    * 手表上搜索默认折叠成顶栏里的一个放大镜。
    *
@@ -117,6 +124,12 @@ export function RepoList(p: Props) {
   const ws = useWatchSearch(p.query)
   const initial = (p.account ?? '?').slice(0, 1).toUpperCase()
   const showAvatar = p.avatarUrl && !avatarFailed
+  /**
+   * 一页之外的先收起来。
+   * 批量选择时临时全展开：只选得到第一页的话，这个功能就是残的。
+   */
+  const needsFold = p.repos.length > PAGE_SIZE
+  const shown = p.selectMode || expanded ? p.repos : p.repos.slice(0, PAGE_SIZE)
 
   return (
     <>
@@ -161,17 +174,21 @@ export function RepoList(p: Props) {
         <button className="icon-btn" onClick={p.onRefresh} aria-label="刷新">
           <Icon name="refresh" size={17} />
         </button>
-        <button className="icon-btn" onClick={p.onCreate} aria-label="新建仓库" disabled={!p.canCreate}>
-          <Icon name="plus" size={17} />
-        </button>
-        <button
-          className="icon-btn"
-          onClick={p.selectMode ? p.onExitSelect : p.onEnterSelect}
-          aria-label="批量选择"
-          style={p.selectMode ? { color: 'var(--blue)' } : undefined}
-        >
-          <Icon name="select" size={17} />
-        </button>
+        {!p.guest && (
+          <button className="icon-btn" onClick={p.onCreate} aria-label="新建仓库" disabled={!p.canCreate}>
+            <Icon name="plus" size={17} />
+          </button>
+        )}
+        {!p.guest && (
+          <button
+            className="icon-btn"
+            onClick={p.selectMode ? p.onExitSelect : p.onEnterSelect}
+            aria-label="批量选择"
+            style={p.selectMode ? { color: 'var(--blue)' } : undefined}
+          >
+            <Icon name="select" size={17} />
+          </button>
+        )}
       </div>
 
       <div className="page" style={{ marginTop: 0 }}>
@@ -286,17 +303,19 @@ export function RepoList(p: Props) {
         {!p.loading && p.repos.length === 0 && !p.error && (
           <div className="empty">
             <b>{p.visibility === 'archived' ? '没有归档的仓库' : '没有匹配的仓库'}</b>
-            {!p.hasToken
-              ? '点左上角头像进「令牌保险库」，导入一个 PAT。'
-              : p.visibility === 'archived'
-                ? '归档过的仓库会出现在这里，点进去可以随时取消归档。'
-                : '换个筛选条件，或点右上角刷新。'}
+            {p.guest
+              ? '无令牌模式：去热门或搜索里找仓库，点星标就会加入本地收藏。'
+              : !p.hasToken
+                ? '点左上角头像进「令牌保险库」，导入一个 PAT。'
+                : p.visibility === 'archived'
+                  ? '归档过的仓库会出现在这里，点进去可以随时取消归档。'
+                  : '换个筛选条件，或点右上角刷新。'}
           </div>
         )}
 
         {p.repos.length > 0 && (
           <div className="rows">
-            {p.repos.map((r) => {
+            {shown.map((r) => {
               const on = p.selected.has(r.full_name)
               return (
                 <button
@@ -393,6 +412,14 @@ export function RepoList(p: Props) {
               )
             })}
           </div>
+        )}
+
+        {needsFold && !p.selectMode && (
+          <button className="foldbar" onClick={() => setExpanded((v) => !v)}>
+            {expanded
+              ? `收起，只看第一页（${PAGE_SIZE} 个）`
+              : `展开全部 ${p.repos.length} 个仓库`}
+          </button>
         )}
       </div>
     </>

@@ -38,6 +38,9 @@ import { Icon } from './icons'
 interface Props {
   baseUrl: string
   login: string | null
+  /** 无令牌模式：不读本机令牌，走 GitHub 匿名接口 */
+  guestMode: boolean
+  onGuestMode: (on: boolean) => void
   tokenCount: number
   repoCount: number
   auditCount: number
@@ -609,7 +612,15 @@ export function SettingsPage(p: Props) {
 
           <div className="section-title">账号与网络</div>
           <div className="panel">
-            <button className="linkrow" onClick={p.onOpenTokens}>
+            <div className="tgl-label">使用模式</div>
+            <SwitchRow
+              label="无令牌模式"
+              hint="不读取本机令牌，用 GitHub 匿名接口浏览公开仓库、用户与 Issue；Star 只存本机收藏。匿名配额 60 次/小时，代码搜索与写操作需要令牌。"
+              on={p.guestMode}
+              onChange={p.onGuestMode}
+            />
+
+            <button className="linkrow" style={{ marginTop: 8 }} onClick={p.onOpenTokens}>
               <span className="linkrow-main">
                 <b>令牌保险库</b>
                 <i>{p.tokenCount > 0 ? `${p.tokenCount} 个凭据 · 点此切换或校验` : '还没有令牌'}</i>

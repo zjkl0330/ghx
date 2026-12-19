@@ -76,6 +76,11 @@ export function RepoPage(p: {
    * permissions，面板会误判成「没有管理权限」。
    */
   onOpenActions?: (repo: Repo) => void
+  /**
+   * 只读模式（无令牌）：新建、流水线、设置、操作这些写入口全部收起。
+   * 读文件、看自述、下载压缩包不受影响。
+   */
+  readOnly?: boolean
 }) {
   const [meta, setMeta] = useState<Repo | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -168,7 +173,7 @@ export function RepoPage(p: {
           </>
         }
         action={
-          p.tab === 'issues' || p.tab === 'pulls'
+          !p.readOnly && (p.tab === 'issues' || p.tab === 'pulls')
             ? { label: '新建', icon: 'plus', onClick: p.onCompose }
             : undefined
         }
@@ -205,16 +210,20 @@ export function RepoPage(p: {
               <button className="chip" onClick={p.onOpenRefs}>
                 <Icon name="branch" size={12} /> 分支
               </button>
-              <button className="chip" onClick={p.onOpenWorkflows}>
-                <Icon name="bolt" size={12} /> 流水线
-              </button>
+              {!p.readOnly && (
+                <button className="chip" onClick={p.onOpenWorkflows}>
+                  <Icon name="bolt" size={12} /> 流水线
+                </button>
+              )}
               <button className="chip" onClick={p.onOpenForks}>
                 <Icon name="fork" size={12} /> 复刻
               </button>
-              <button className="chip" onClick={p.onOpenSettings}>
-                <Icon name="gear" size={12} /> 设置
-              </button>
-              {p.onOpenActions && (
+              {!p.readOnly && (
+                <button className="chip" onClick={p.onOpenSettings}>
+                  <Icon name="gear" size={12} /> 设置
+                </button>
+              )}
+              {!p.readOnly && p.onOpenActions && (
                 <button className="chip" onClick={() => p.onOpenActions?.(meta)}>
                   <Icon name="dots" size={12} /> 操作
                 </button>
@@ -251,10 +260,12 @@ export function RepoPage(p: {
                 {meta?.default_branch ?? '默认分支'} · {summarizeDir(root)}
               </span>
               <span style={{ display: 'flex', gap: 6 }}>
-                <button className="btn ghost tiny" onClick={p.onNewFile}>
-                  <Icon name="plus" size={12} />
-                  新建
-                </button>
+                {!p.readOnly && (
+                  <button className="btn ghost tiny" onClick={p.onNewFile}>
+                    <Icon name="plus" size={12} />
+                    新建
+                  </button>
+                )}
                 <button className="btn ghost tiny" onClick={p.onOpenHome}>
                   浏览
                 </button>

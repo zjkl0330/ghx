@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useKeptState } from './useKept'
 import type { GitHubClient } from '../lib/api'
 import {
@@ -39,6 +39,8 @@ type Row =
  */
 export function SearchPage(p: {
   client: GitHubClient | null
+  /** 没有令牌时不显示「代码」：GitHub 代码搜索必须登录 */
+  disableCode?: boolean
   /** owner/repo；只搜这个仓库 */
   scope?: string
   onBack: () => void
@@ -59,13 +61,27 @@ export function SearchPage(p: {
    * 退回来不该白花一次；要新鲜的自己再点一次「搜索」。
    */
   const viewKey = `searchview:${p.scope ?? 'all'}`
-  const [kind, setKind] = useKeptState<SearchKind>(`${viewKey}:kind`, p.scope ? 'code' : 'repos')
+  const [kind, setKind] = useKeptState<SearchKind>(
+    `${viewKey}:kind`,
+    p.scope && !p.disableCode ? 'code' : 'repos',
+  )
   const [term, setTerm] = useKeptState(`${viewKey}:term`, '')
   const [rows, setRows] = useKeptState<Row[] | null>(`${viewKey}:rows`, null)
   const [total, setTotal] = useKeptState(`${viewKey}:total`, 0)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [incomplete, setIncomplete] = useKeptState(`${viewKey}:incomplete`, false)
+
+  // 匿名模式下代码搜索会直接 403，切到别的标签，别让用户点了才看到失败
+  useEffect(() => {
+    if (p.disableCode && kind === 'code') setKind('repos')
+  }, [p.disableCode, kind, setKind])
+  /**
+   * 匿名接口不认 `repo:` 限定（带仓库限定的 Issue / PR / 提交搜索会 422），
+   * 所以无令牌时把「只在某个仓库里搜」降级成全区搜索，并在页头说清楚。
+   */
+  const guestScoped = !!p.disableCode && !!p.scope
+  const scope = guestScoped ? undefined : p.scope
   /** 头像取不到就退回首字母，避免列表里出现一排破图 */
   const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({})
 
@@ -96,7 +112,7 @@ export function SearchPage(p: {
           })),
         )
       } else if (k === 'code') {
-        const r = await searchCode(p.client, t, { fresh: true, repo: p.scope })
+        const r = await searchCode(p.client, t, { fresh: true, repo: scope })
         setTotal(r.total)
         setIncomplete(r.incomplete)
         setRows(
@@ -108,7 +124,7 @@ export function SearchPage(p: {
           })),
         )
       } else if (k === 'issues' || k === 'pulls') {
-        const r = await searchIssues(p.client, t, k, { fresh: true, repo: p.scope })
+        const r = await searchIssues(p.client, t, k, { fresh: true, repo: scope })
         setTotal(r.total)
         setIncomplete(r.incomplete)
         setRows(
@@ -139,7 +155,7 @@ export function SearchPage(p: {
           })),
         )
       } else {
-        const r = await searchCommits(p.client, t, { fresh: true, repo: p.scope })
+        const r = await searchCommits(p.client, t, { fresh: true, repo: scope })
         setTotal(r.total)
         setIncomplete(r.incomplete)
         setRows(
@@ -164,7 +180,7 @@ export function SearchPage(p: {
       p.onOpenUser(r.login)
       return
     }
-    const parts = splitFullName(r.full) ?? splitFullName(p.scope ?? null)
+    const parts = splitFullName(r.full) ?? splitFullName(scope ?? null)
     if (!parts) {
       p.onToast('这条结果没有仓库信息')
       return
@@ -186,21 +202,29 @@ export function SearchPage(p: {
   }
 
   const quota = searchQuotaHint(kind)
-  const kinds = p.scope ? scopeKinds : SEARCH_KINDS
+  const kinds = (scope ? scopeKinds : SEARCH_KINDS).filter(
+    (k) => !(p.disableCode && k.key === 'code'),
+  )
 
   return (
     <>
       <PageHeader
         title="搜索"
-        sub={p.scope ? `仅 ${p.scope}` : 'GitHub 全区'}
+        sub={scope ? `仅 ${scope}` : 'GitHub 全区'}
         onBack={p.onBack}
       />
 
       <div className="page" style={{ marginTop: 0 }}>
-        {p.scope && (
+        {scope && (
           <div className="scopebar">
             <Icon name="repo" size={13} />
-            <span className="ellipsis">只在 {p.scope} 里搜</span>
+            <span className="ellipsis">只在 {scope} 里搜</span>
+          </div>
+        )}
+        {guestScoped && (
+          <div className="scopebar">
+            <Icon name="warn" size={13} />
+            <span className="ellipsis">无令牌模式不能限定仓库搜索，已改为全区搜索</span>
           </div>
         )}
 
@@ -212,7 +236,7 @@ export function SearchPage(p: {
             onKeyDown={(e) => {
               if (isCommitEnter(e)) void run()
             }}
-            placeholder={p.scope ? '在这个仓库里找代码、Issue、提交' : '关键词，回车搜索'}
+            placeholder={scope ? '在这个仓库里找代码、Issue、提交' : '关键词，回车搜索'}
             autoFocus
           />
           <button className="btn ghost tiny" disabled={loading} onClick={() => void run()}>
@@ -311,7 +335,7 @@ export function SearchPage(p: {
 
         <div className="hint" style={{ padding: '12px 16px 24px' }}>
           代码搜索只搜默认分支，这是 GitHub 的限制。Issue 与 PR 分开搜，因为搜索接口会把两类混在一起。
-          {p.scope ? '限定到仓库时无法搜「仓库」和「用户」这两类。' : ''}
+          {scope ? '限定到仓库时无法搜「仓库」和「用户」这两类。' : ''}
         </div>
       </div>
     </>

@@ -158,6 +158,14 @@ import {
   type ThemePref,
 } from './lib/theme'
 import { applyFont, readFontPref, writeFontPref, type FontPref } from './lib/font'
+import { readGuestMode, writeGuestMode } from './lib/guest'
+import {
+  localStarNames,
+  readLocalStars,
+  toggleLocalStar,
+  writeLocalStars,
+  type LocalStar,
+} from './lib/local-stars'
 import { daysUntil, probeToken } from './lib/tokens'
 import { dismissBoot } from './lib/boot'
 import { applyAppearance, readAppearance, writeAppearance, type Appearance } from './lib/appearance'
@@ -321,6 +329,7 @@ import { RunSheet } from './ui/RunSheet'
 import { SettingsPage } from './ui/SettingsPage'
 import { SortSheet } from './ui/SortSheet'
 import { StarsPage } from './ui/StarsPage'
+import { LocalStarsPage } from './ui/LocalStarsPage'
 import { TokenVault } from './ui/TokenVault'
 import { UnlockScreen } from './ui/UnlockScreen'
 import { UpdateSheet, type UpdatePhase } from './ui/UpdateSheet'
@@ -412,6 +421,10 @@ export default function App() {
   const [guardBusy, setGuardBusy] = useState(false)
   const [guardError, setGuardError] = useState<string | null>(null)
   const [themePref, setThemePref] = useState<ThemePref>(() => readThemePref())
+  /** 无令牌模式：不读本机令牌，所有请求走匿名接口；Star 只存本地收藏 */
+  const [guestMode, setGuestMode] = useState<boolean>(() => readGuestMode())
+  const [localStars, setLocalStars] = useState<LocalStar[]>(() => readLocalStars())
+  const localStarSet = useMemo(() => localStarNames(localStars), [localStars])
   /** 界面字体：默认随包内置的 OPPO Sans，可切回系统字体 */
   const [fontPref, setFontPref] = useState<FontPref>(() => readFontPref())
   /** 外观选项：首屏已由 index.html 应用到 <html>，这里接管后续变更 */
@@ -1875,6 +1888,12 @@ export default function App() {
       setSheet('none')
       return
     }
+    // 无令牌模式下列表是本地收藏 —— 这里选了具体账号，就该退出游客身份，
+    // 否则 client 有了、列表还停在收藏上，两边对不上
+    if (guestMode) {
+      writeGuestMode(false)
+      setGuestMode(false)
+    }
     setSwitching(id)
     try {
       await activate(id)
@@ -1895,6 +1914,48 @@ export default function App() {
       setSwitching(null)
     }
   }
+
+  /**
+   * 切换无令牌模式。
+   *
+   * 开：不读令牌，列表换成本地收藏，所有页面走匿名接口；
+   * 关：按优先级接回默认令牌，原来的数据都还在。
+   * 一个令牌都没有时不允许关，否则切回去也是一片空白。
+   */
+  const changeGuestMode = useCallback(
+    async (on: boolean) => {
+      setSheet('none')
+      setSelected(new Set())
+      setSelectMode(false)
+      if (on) {
+        writeGuestMode(true)
+        setGuestMode(true)
+        setClient(null)
+        setActiveId(null)
+        setUnread(0)
+        setTab('repos')
+        // 作废还在飞的令牌列表请求，别让它回来把游客列表盖掉
+        loadSeq.current += 1
+        setLoadingRepos(false)
+        setRepos(localStars.map((x) => x.repo))
+        setSnapshotAt(null)
+        showToast('无令牌模式：Star 只存本机')
+        return
+      }
+      // 切回令牌模式：路由栈交给 activate 按账号的现场重建
+      setRouteStack([])
+      const pick = pickDefaultToken(records, tokenOrder)
+      if (!pick) {
+        showToast('还没有令牌，先在保险库导入一个')
+        return
+      }
+      writeGuestMode(false)
+      setGuestMode(false)
+      await activate(pick.record.id)
+      showToast('已切回令牌模式')
+    },
+    [activate, localStars, records, tokenOrder, showToast],
+  )
 
   /** 解锁成功后的统一入口：载入列表、按优先级激活默认令牌、记一条审计。 */
   const enterVault = useCallback(
@@ -1934,6 +1995,18 @@ export default function App() {
         await refreshAudit()
       }
 
+      if (guestMode) {
+        // 无令牌模式：不激活任何令牌，列表用本地收藏顶上
+        setClient(null)
+        setActiveId(null)
+        loadSeq.current += 1
+        setLoadingRepos(false)
+        setRepos(localStars.map((x) => x.repo))
+        setSnapshotAt(null)
+        setUnread(0)
+        return
+      }
+
       const pick = pickDefaultToken(list, order)
       if (!pick) return
       await activate(pick.record.id, list)
@@ -1942,7 +2015,7 @@ export default function App() {
       if (note) showToast(note)
       else if (pick.allUnusable) showToast('所有令牌都已失效，请到令牌保险库检查')
     },
-    [activate, refreshAudit, showToast],
+    [activate, refreshAudit, showToast, guestMode, localStars],
   )
 
   /**
@@ -3366,6 +3439,14 @@ export default function App() {
    */
   const quickStar = useCallback(
     async (r: Repo) => {
+      if (guestMode) {
+        const res = toggleLocalStar(localStars, r)
+        setLocalStars(res.list)
+        writeLocalStars(res.list)
+        setRepos(res.list.map((x) => x.repo))
+        showToast(res.starred ? '已加入本地收藏' : '已取消本地收藏')
+        return
+      }
       const on = starredSet.has(r.full_name)
       if (multiAccounts.length > 1) {
         void openMulti(on ? 'unstar' : 'star', r)
@@ -3389,7 +3470,7 @@ export default function App() {
         showToast((e as Error).message)
       }
     },
-    [starredSet, multiAccounts.length, client, openMulti, showToast],
+    [starredSet, multiAccounts.length, client, openMulti, showToast, guestMode, localStars],
   )
 
   const runMulti = useCallback(async () => {
@@ -3895,20 +3976,33 @@ export default function App() {
             setSelectMode(false)
             setSelected(new Set())
           }}
-          onRefresh={() => client && void loadRepos(client, activeId, true)}
-          hasToken={records.length > 0}
+          onRefresh={() => {
+            if (guestMode) {
+              setRepos(localStars.map((x) => x.repo))
+              return
+            }
+            if (client) void loadRepos(client, activeId, true)
+          }}
+          hasToken={!guestMode && records.length > 0}
+          guest={guestMode}
           account={
-            activeRecord ? (activeRecord.login ? `@${activeRecord.login}` : activeRecord.name) : null
+            guestMode
+              ? '游客模式 · 本地收藏'
+              : activeRecord
+                ? activeRecord.login
+                  ? `@${activeRecord.login}`
+                  : activeRecord.name
+                : null
           }
-          avatarUrl={activeRecord?.avatarUrl ?? null}
+          avatarUrl={guestMode ? null : (activeRecord?.avatarUrl ?? null)}
           onOpenProfile={() => pushTo({ kind: 'profile' })}
           onOpenAccounts={() => setSheet('accounts')}
-          accountCount={records.length}
-          unread={unread}
-          onOpenNotifications={() => pushTo({ kind: 'notifications' })}
+          accountCount={guestMode ? 0 : records.length}
+          unread={guestMode ? 0 : unread}
+          onOpenNotifications={guestMode ? undefined : () => pushTo({ kind: 'notifications' })}
           descZh={descZh}
           onOpenRepo={(r) => openDetail(r)}
-          tokenDays={tokenWarnDays !== null && tokenWarnDays <= 14 ? tokenWarnDays : null}
+          tokenDays={guestMode ? null : tokenWarnDays !== null && tokenWarnDays <= 14 ? tokenWarnDays : null}
           onOpenTokens={() => pushTo({ kind: 'tokens' })}
           updateVersion={updateResult?.hasUpdate ? (updateResult.info?.version ?? null) : null}
           updateBeta={!!updateResult?.info?.prerelease}
@@ -3919,7 +4013,7 @@ export default function App() {
           pins={pins}
           onTogglePin={(r) => void toggleRepoPin(r.full_name)}
           pkgBadges={pkgBadges}
-          starred={starredSet}
+          starred={guestMode ? localStarSet : starredSet}
           onStar={(r) => void quickStar(r)}
           dl={bgDl}
           onOpenDownload={() => {
@@ -3934,11 +4028,19 @@ export default function App() {
             setCreateError(null)
             setSheet('create')
           }}
-          canCreate={!!client}
+          canCreate={!!client && !guestMode}
         />
       )}
 
-      {!route && tab === 'stars' && (
+      {!route && tab === 'stars' && guestMode && (
+        <LocalStarsPage
+          items={localStars}
+          onOpenRepo={(r) => openDetail(r)}
+          onUnstar={(r) => void quickStar(r)}
+        />
+      )}
+
+      {!route && tab === 'stars' && !guestMode && (
         <StarsPage
           client={client}
           login={activeRecord?.login ?? null}
@@ -3965,7 +4067,16 @@ export default function App() {
         />
       )}
 
-      {!route && tab === 'dashboard' && (
+      {!route && tab === 'dashboard' && guestMode && (
+        <div className="page">
+          <div className="empty">
+            <b>无令牌模式没有数据看板</b>
+            看板统计的是登录账号的仓库与提交；到设置里关掉无令牌模式即可查看。
+          </div>
+        </div>
+      )}
+
+      {!route && tab === 'dashboard' && !guestMode && (
         <DashboardPage
           client={client}
           login={activeRecord?.login ?? null}
@@ -4042,6 +4153,8 @@ export default function App() {
         <SettingsPage
           baseUrl={baseUrl}
           login={activeRecord?.login ?? null}
+          guestMode={guestMode}
+          onGuestMode={(on) => void changeGuestMode(on)}
           tokenCount={records.length}
           repoCount={repos.length}
           auditCount={audit.length}
@@ -4224,7 +4337,8 @@ export default function App() {
       {route?.kind === 'repo' && (
         <RepoPage
           registerBack={registerLocalBack}
-          client={client}
+          client={client ?? guestClient}
+          readOnly={guestMode}
           owner={route.owner}
           repo={route.repo}
           tab={route.tab ?? 'code'}
@@ -4314,7 +4428,7 @@ export default function App() {
 
       {route?.kind === 'issue' && (
         <IssuePage
-          client={client}
+          client={client ?? guestClient}
           owner={route.owner}
           repo={route.repo}
           number={route.number}
@@ -4334,7 +4448,7 @@ export default function App() {
 
       {route?.kind === 'pull' && (
         <PullPage
-          client={client}
+          client={client ?? guestClient}
           owner={route.owner}
           repo={route.repo}
           number={route.number}
@@ -4356,7 +4470,8 @@ export default function App() {
       {route?.kind === 'code' && (
         <CodePage
           registerBack={registerLocalBack}
-          client={client}
+          client={client ?? guestClient}
+          readOnly={guestMode}
           owner={route.owner}
           repo={route.repo}
           path={route.path}
@@ -4430,7 +4545,7 @@ export default function App() {
           <div className="page" style={{ marginTop: 0 }}>
           <ReadmeSheet
             repo={detailRepo ?? (routeRepo ?? ({ owner: route.owner, name: route.repo, full_name: `${route.owner}/${route.repo}`, default_branch: route.ref || 'main' } as Repo))}
-            client={client}
+            client={client ?? guestClient}
             mirror={mirror}
             autoTranslate={scope.readme}
             channel={translateChannel}
@@ -4451,7 +4566,7 @@ export default function App() {
 
       {route?.kind === 'commits' && (
         <CommitsPage
-          client={client}
+          client={client ?? guestClient}
           owner={route.owner}
           repo={route.repo}
           path={route.path}
@@ -4463,7 +4578,7 @@ export default function App() {
 
       {route?.kind === 'commit' && (
         <CommitPage
-          client={client}
+          client={client ?? guestClient}
           owner={route.owner}
           repo={route.repo}
           sha={route.sha}
@@ -4496,7 +4611,7 @@ export default function App() {
 
       {route?.kind === 'refs' && (
         <RefsPage
-          client={client}
+          client={client ?? guestClient}
           owner={route.owner}
           repo={route.repo}
           defaultBranch={routeRepo?.default_branch ?? 'main'}
@@ -4513,7 +4628,7 @@ export default function App() {
 
       {route?.kind === 'compare' && (
         <ComparePage
-          client={client}
+          client={client ?? guestClient}
           owner={route.owner}
           repo={route.repo}
           base={route.base}
@@ -4605,7 +4720,8 @@ export default function App() {
 
       {route?.kind === 'search' && (
         <SearchPage
-          client={client}
+          client={client ?? guestClient}
+          disableCode={!client}
           scope={route.repo}
           onBack={popTo}
           onToast={showToast}
@@ -4662,7 +4778,7 @@ export default function App() {
       {route?.kind === 'user' && (
         <UserPage
           registerBack={registerLocalBack}
-          client={client}
+          client={client ?? guestClient}
           login={route.login}
           selfLogin={activeRecord?.login ?? null}
           mirror={mirror}
@@ -4904,6 +5020,9 @@ export default function App() {
           registerBack={registerLocalBack}
           repo={detailRepo}
           client={client}
+          guest={guestMode}
+          guestStarred={localStarSet.has(detailRepo.full_name)}
+          onGuestStar={() => void quickStar(detailRepo)}
           login={activeRecord?.login ?? null}
           mirror={mirror}
           descZh={descZh[detailRepo.full_name] ?? null}
@@ -4946,7 +5065,7 @@ export default function App() {
             setSubReturn('detail')
             setSheet('forks')
           }}
-          onMultiStar={multiAccounts.length > 1 ? (kind) => void openMulti(kind) : undefined}
+          onMultiStar={!guestMode && multiAccounts.length > 1 ? (kind) => void openMulti(kind) : undefined}
           accountCount={multiAccounts.length}
           starTick={starTick}
           onOpenReadme={() => {
@@ -4981,7 +5100,7 @@ export default function App() {
       {sheet === 'releases' && detailRepo && (
         <ReleasesSheet
           repo={detailRepo}
-          client={client}
+          client={client ?? guestClient}
           mirror={mirror}
           autoTranslate={scope.release}
           channel={translateChannel}
@@ -5016,13 +5135,14 @@ export default function App() {
       {sheet === 'forks' && forksRepo && (
         <ForksSheet
           repo={forksRepo}
-          client={client}
+          client={client ?? guestClient}
+          readOnly={guestMode}
           login={activeRecord?.login ?? null}
           onClose={() => closeSheetTo(subReturn)}
           onToast={showToast}
           onAudit={(detail) => void logAudit('fork', forksRepo.full_name, detail)}
           onOpenRepo={(r) => openDetail(r, 'forks')}
-          onMultiFork={multiAccounts.length > 1 ? () => void openMulti('fork') : undefined}
+          onMultiFork={!guestMode && multiAccounts.length > 1 ? () => void openMulti('fork') : undefined}
           accountCount={multiAccounts.length}
           forkTick={forkTick}
         />
@@ -5031,7 +5151,7 @@ export default function App() {
       {sheet === 'stargazers' && detailRepo && (
         <StargazersSheet
           repo={detailRepo}
-          client={client}
+          client={client ?? guestClient}
           login={activeRecord?.login ?? null}
           onClose={() => closeSheetTo(subReturn)}
           onToast={showToast}
@@ -5065,7 +5185,7 @@ export default function App() {
       {sheet === 'readme' && detailRepo && (
         <ReadmeSheet
           repo={detailRepo}
-          client={client}
+          client={client ?? guestClient}
           mirror={mirror}
           autoTranslate={scope.readme}
           channel={translateChannel}

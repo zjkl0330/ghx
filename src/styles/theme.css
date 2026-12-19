@@ -863,6 +863,17 @@ textarea {
   border-top: 1px solid var(--line);
 }
 
+/* 仓库列表的折叠开关：一页之后的内容先收起来，点这里展开/收起 */
+.foldbar {
+  display: block;
+  width: 100%;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--blue);
+  text-align: center;
+}
+
 .row {
   display: flex;
   align-items: flex-start;

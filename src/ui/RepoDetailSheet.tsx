@@ -54,6 +54,11 @@ interface Props {
    * 只有一个账号时不传，保持「点一下直接 star」的老手感。
    */
   onMultiStar?: (kind: 'star' | 'unstar') => void
+  /** 无令牌模式：Star 只写本机收藏，不请求 GitHub */
+  guest?: boolean
+  /** 本机是否已收藏（guest 模式下作为初始状态） */
+  guestStarred?: boolean
+  onGuestStar?: () => void
   /** 令牌里一共有几个账号，用来写那一行的副标题 */
   accountCount?: number
   /** 外部（多账号批量 star 之后）要重新查一次 star 状态时递增 */
@@ -181,7 +186,12 @@ export function RepoDetailSheet(p: Props) {
     setConfirmDelete(false)
     setTyped('')
     setEditing(false)
-    if (!p.client) return () => { alive = false }
+    if (!p.client) {
+      if (p.guest) setStarred(!!p.guestStarred)
+      return () => {
+        alive = false
+      }
+    }
     p.client
       .isStarred(owner, name)
       .then((v) => {
@@ -193,7 +203,7 @@ export function RepoDetailSheet(p: Props) {
     return () => {
       alive = false
     }
-  }, [p.client, owner, name, p.starTick])
+  }, [p.client, owner, name, p.starTick, p.guest, p.guestStarred])
 
   /**
    * 语言构成，画占比条用。
@@ -337,6 +347,12 @@ export function RepoDetailSheet(p: Props) {
           ? '当前已 star'
           : '当前未 star',
     async () => {
+      if (p.guest) {
+        p.onGuestStar?.()
+        setStarred(!starred)
+        p.onToast(starred ? '已取消本地收藏' : '已加入本地收藏')
+        return
+      }
       if (!p.client) throw new Error('未连接令牌')
       const next = !starred
       // 多账号模式下不在这一层动手，交给选择面板统一执行
@@ -413,9 +429,12 @@ export function RepoDetailSheet(p: Props) {
   acts.readme = action('readme', 'book', '项目自述', 'README 原文，可一键翻成中文', async () =>
     p.onOpenReadme(),
   )
-  acts.workflows = action('workflows', 'play', '工作流', '查看 Actions、启停与手动运行', async () =>
-    p.onOpenWorkflows(),
-  )
+  // 工作流接口匿名不可读，无令牌模式直接收起这一项
+  if (!p.guest) {
+    acts.workflows = action('workflows', 'play', '工作流', '查看 Actions、启停与手动运行', async () =>
+      p.onOpenWorkflows(),
+    )
+  }
   acts.releases = action('releases', 'package', '发行版', '查看标签、附件与下载', async () =>
     p.onOpenReleases(),
   )
