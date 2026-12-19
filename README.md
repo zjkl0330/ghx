@@ -25,7 +25,7 @@ Android 与 Windows 上的 GitHub 本地控制台。不给网页版当壳，直�
 | 当前版本 | **2.0.4（正式版）** |
 | 更新节奏 | **最低每周一更** |
 | 反馈入口 | App →「我的」→「反馈与建议」 |
-| 仍然保留 | 源码、Release、MIT 许可 |
+| 仍然保留 | 源码、Release、Apache-2.0 许可 |
 
 第三方翻译通道、下载加速站、应用目录和 GitHub API 都不由本项目控制，随时可能变化；遇到失效欢迎反馈。
 
@@ -78,7 +78,7 @@ Android 与 Windows 上的 GitHub 本地控制台。不给网页版当壳，直�
 
 ## 许可
 
-代码以 MIT 协议发布。
+代码以 [Apache License 2.0](./LICENSE) 发布，版权与免责条款见 [LICENSE](./LICENSE) 与 [NOTICE](./NOTICE)。2.0.4 及更早的发行版仍按 MIT 协议；从下一个版本起，源码与新发行版统一为 Apache-2.0。
 
 界面默认字体为 **OPPO Sans 4.0**，随包内置、不联网可用；字体版权归 OPPO 广东移动通信有限公司所有，按 [OPPO Sans 字体许可](licenses/OPPO%20Sans%204.0.txt)随本软件原样分发。
 

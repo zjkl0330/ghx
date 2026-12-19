@@ -23,7 +23,7 @@ export const REPO_URL = 'https://github.com/zjkl0330/ghx'
 export const RELEASES_URL = 'https://github.com/zjkl0330/ghx/releases'
 export const ISSUES_URL = 'https://github.com/zjkl0330/ghx/issues'
 
-export const LICENSE = 'MIT'
+export const LICENSE = 'Apache-2.0'
 
 export interface Author {
   /** 界面上的主标题 */

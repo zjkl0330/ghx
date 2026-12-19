@@ -70,9 +70,9 @@ describe('链接', () => {
     }
   })
 
-  it('许可证是 MIT', () => {
-    expect(LICENSE).toBe('MIT')
-    expect(SITE).toContain('MIT')
+  it('许可证是 Apache-2.0', () => {
+    expect(LICENSE).toBe('Apache-2.0')
+    expect(ABOUT).toContain('Apache License 2.0')
   })
 })
 

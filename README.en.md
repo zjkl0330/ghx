@@ -89,6 +89,6 @@ Thanks also to everyone who used ghx, reported issues and starred the project.
 
 ## License
 
-Source code is released under the MIT license.
+Source code is released under the [Apache License 2.0](./LICENSE). See [LICENSE](./LICENSE) and [NOTICE](./NOTICE) for terms and notices. Releases up to 2.0.4 remain under the MIT license; the next release and all future ones use Apache-2.0.
 
 The bundled UI font is **OPPO Sans 4.0**, distributed unmodified under the [OPPO Sans font license](licenses/OPPO%20Sans%204.0.txt). GitHub names and the Octocat graphic are trademarks of GitHub, Inc.; this project is not affiliated with or endorsed by GitHub.

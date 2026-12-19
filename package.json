@@ -4,6 +4,7 @@
   "version": "2.0.4",
   "description": "GitHub 本地控制台（Android / Windows 桌面）",
   "author": "zjkl0330",
+  "license": "Apache-2.0",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
@@ -66,6 +67,8 @@
       "dist/**/*",
       "electron/**/*",
       "package.json",
+      "LICENSE",
+      "NOTICE",
       "!electron/icon.svg"
     ],
     "asar": true,
