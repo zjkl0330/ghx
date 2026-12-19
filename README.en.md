@@ -12,7 +12,7 @@ ghx does not wrap the GitHub website. It talks to the REST API directly, so you 
   <img src="docs/screenshots/04-hot.png" width="246" alt="Trending repositories" />
 </p>
 
-> **Actively maintained.** At least one update per week. Current stable version **2.0.3**.
+> **Actively maintained.** At least one update per week. Current stable version **2.0.4**.
 > Feedback is welcome: open the app, go to **Me → Feedback & Suggestions**. **Your suggestions are my greatest motivation!**
 > Special thanks to **Tencent WorkBuddy** and **Trae** for their help.
 > 中文说明：[README.md](README.md)

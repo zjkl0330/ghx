@@ -613,6 +613,11 @@ body,
   height: 100%;
 }
 
+/* 页面最底层的画布也铺主题色：放大/缩放时窗口边缘不会先露出浏览器默认的白 */
+html {
+  background: var(--bg);
+}
+
 body {
   background: var(--bg);
   color: var(--text);
@@ -6396,6 +6401,35 @@ button.ustat:active {
   html[data-desktop='1'] {
     --content-max: 860px;
   }
+}
+
+/*
+ * 高缩放（Windows 150% 以上）或页面放大到很高时，860px 的列会在窗口里缩成
+ * 中间一条，两边留下大片空白 —— 浅色主题下就是用户看到的白边。
+ * 这里让内容列直接铺满；窗口本身仍然是 1100 左右的 DIP，不会变成超宽行。
+ */
+@media (min-width: 900px) and (min-resolution: 1.5dppx) {
+  html[data-desktop='1'] {
+    --content-max: 100%;
+  }
+}
+
+/*
+ * 桌面窗口两侧（内容列之外）跟正文共用同一层氛围光。
+ * .app 的不透明底色会盖住中间，只有两侧露出来；这样即使列没有铺满，
+ * 也不会出现「中间带色、两边纯色」的硬边。
+ */
+html[data-desktop='1'][data-bg='glow'] body {
+  background-image:
+    radial-gradient(120% 52% at 14% -8%, rgba(var(--accent-rgb), 0.16), transparent 62%),
+    radial-gradient(90% 42% at 96% 2%, rgba(var(--accent-rgb), 0.08), transparent 60%);
+  background-attachment: fixed;
+}
+
+html[data-desktop='1'][data-theme='light'][data-bg='glow'] body {
+  background-image:
+    radial-gradient(120% 52% at 14% -8%, rgba(var(--accent-rgb), 0.1), transparent 62%),
+    radial-gradient(90% 42% at 96% 2%, rgba(var(--accent-rgb), 0.05), transparent 60%);
 }
 
 /*

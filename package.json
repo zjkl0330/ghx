@@ -1,7 +1,7 @@
 {
   "name": "ghx",
   "private": true,
-  "version": "2.0.3",
+  "version": "2.0.4",
   "description": "GitHub 本地控制台（Android / Windows 桌面）",
   "author": "zjkl0330",
   "type": "module",
@@ -78,7 +78,7 @@
           ]
         }
       ],
-      "icon": "electron/icon.png",
+      "icon": "electron/icon.ico",
       "artifactName": "ghx-${version}-win-x64.${ext}"
     },
     "portable": {

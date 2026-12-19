@@ -157,7 +157,7 @@ function createWindow() {
     title: 'ghx · GitHub 控制台',
     show: false,
     autoHideMenuBar: true,
-    icon: path.join(ROOT, 'electron', 'icon.png'),
+    icon: path.join(ROOT, 'electron', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     webPreferences: {
       // 页面是纯前端，不需要任何 Node 能力；preload 只暴露版本号这类只读信息
       nodeIntegration: false,
