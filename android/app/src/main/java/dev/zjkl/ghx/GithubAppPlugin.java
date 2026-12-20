@@ -1,10 +1,7 @@
 package dev.zjkl.ghx;
 
 import android.content.ActivityNotFoundException;
-import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
 import android.net.Uri;
 
 import com.getcapacitor.JSObject;
@@ -12,8 +9,6 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
-
-import java.util.List;
 
 /**
  * 「在 GitHub App 中打开」的原生通道。
@@ -23,9 +18,11 @@ import java.util.List;
  * 可能没把 github.com 的 App Links 默认交给 GitHub App（选择状态被禁用、
  * 或用户选了浏览器），于是点了只进浏览器，甚至弹选择器。
  *
- * 这里改成显式指定 GitHub App 的包名，绕过系统选择。只有确认 GitHub App
- * 能接这个地址时才发起；接不住就返回 `opened=false`，让网页层走原来的
- * 隐式跳转兜底。
+ * 这里改成显式指定 GitHub App 的包名，绕过系统选择。不再用
+ * queryIntentActivities 预检：Android 11+ 的包可见性在部分 ROM（ColorOS 等）
+ * 上会把查询结果裁成空列表，导致明明装了 GitHub App 也被判成「接不住」。
+ * 直接发起显式 Intent，只有系统真的抛异常时才返回 `opened=false`，
+ * 让网页层走原来的隐式跳转兜底。
  */
 @CapacitorPlugin(name = "GithubApp")
 public class GithubAppPlugin extends Plugin {
@@ -47,9 +44,8 @@ public class GithubAppPlugin extends Plugin {
             call.reject("只支持 github.com / gist.github.com 的 https 地址");
             return;
         }
-        Context ctx = getContext();
         Intent explicit = explicitIntent(url);
-        if (ctx == null || !canResolve(ctx, explicit)) {
+        if (getActivity() == null) {
             JSObject ret = new JSObject();
             ret.put("opened", false);
             ret.put("package", GITHUB_PACKAGE);
@@ -62,8 +58,9 @@ public class GithubAppPlugin extends Plugin {
             ret.put("opened", true);
             ret.put("package", GITHUB_PACKAGE);
             call.resolve(ret);
-        } catch (ActivityNotFoundException e) {
-            // 解析通过但真正启动时 App 被卸载/禁用，按未打开处理，由网页层兜底
+        } catch (ActivityNotFoundException | SecurityException e) {
+            // 没装 GitHub App、被卸载/禁用、或 ROM 拒绝跨应用启动：
+            // 按未打开处理，由网页层兜底
             JSObject ret = new JSObject();
             ret.put("opened", false);
             ret.put("package", GITHUB_PACKAGE);
@@ -79,20 +76,4 @@ public class GithubAppPlugin extends Plugin {
         return i;
     }
 
-    /**
-     * GitHub App 能不能接这个地址。
-     *
-     * 用 queryIntentActivities 而不是 resolveActivity：显式指定包名时
-     * resolveActivity 可能返回 null（没有默认处理者），而 query 能列出候选。
-     * 只要列表非空就说明该包里至少有一个 Activity 匹配这个 VIEW Intent。
-     */
-    static boolean canResolve(Context ctx, Intent intent) {
-        try {
-            PackageManager pm = ctx.getPackageManager();
-            List<ResolveInfo> list = pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY);
-            return list != null && !list.isEmpty();
-        } catch (Throwable t) {
-            return false;
-        }
-    }
 }
