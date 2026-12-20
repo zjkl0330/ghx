@@ -1,14 +1,24 @@
 /**
- * 把 GitHub 网页地址交给系统，由系统在「GitHub App」与「浏览器」之间自己挑。
+ * 把 GitHub 网页地址交给 GitHub App。
  *
- * 为什么不直接用 `openExternal`：那条路走 Capacitor 的 Browser 插件（Custom Tabs），
- * Intent 里写死了浏览器包名，系统没有挑选余地 —— 装了 GitHub App 也只会开浏览器。
- * 这里改成把 WebView 的地址直接设成 `https://github.com/...`：Capacitor 的
- * `Bridge.launchIntent()` 只放行本站地址，其余一律 `ACTION_VIEW` 交给系统解析，
- * GitHub App 的 App Links 验过就直接进 App，没装或没验过就弹系统选择器、或落回默认浏览器。
+ * 早先的做法是：原生端把 WebView 地址改成 `https://github.com/...`，由 Capacitor 的
+ * `Bridge.launchIntent()` 转成隐式 ACTION_VIEW，让系统在 GitHub App 与浏览器之间挑。
+ * 问题是系统的 App Links 默认处理者可能不是 GitHub App（选择被禁用、或用户选过浏览器），
+ * 于是点了只进浏览器、甚至弹系统选择器 —— 装了 GitHub App 也用不上。
  *
+ * 现在原生端优先走自写的 `GithubApp` 插件：显式指定 `com.github.android` 发 VIEW Intent，
+ * 确认能解析才发起；插件不可用或明确没打开时，退回原来的隐式跳转兜底。
  * 桌面壳（Electron）没有 GitHub App，只有浏览器 —— 调用方据此换文案。
  */
+
+import { Capacitor, registerPlugin } from '@capacitor/core'
+
+/** 原生插件 `GithubApp`（见 android/.../GithubAppPlugin.java） */
+interface GithubAppBridge {
+  open(options: { url: string }): Promise<{ opened?: boolean; package?: string }>
+}
+
+const GithubApp = registerPlugin<GithubAppBridge>('GithubApp')
 
 /** 只认这两个主机。别的地址交出去等于把系统 Intent 当跳板 */
 const HOSTS = new Set(['github.com', 'gist.github.com'])
@@ -31,6 +41,8 @@ export function isGithubWebUrl(raw: string): boolean {
   }
   // 只认 https：http 过不了 App Links 校验，Android 9+ 还默认禁明文
   if (u.protocol !== 'https:') return false
+  // 带 userinfo 的地址看着像 GitHub，实际可能被解析器读成别的主机，和原生侧一样挡掉
+  if (u.username || u.password) return false
   if (!HOSTS.has(u.hostname.toLowerCase())) return false
   // 光有域名不够：/ 或空路径打开的是首页，交给系统没意义
   return u.pathname.length > 1
@@ -58,19 +70,24 @@ export function hasGithubApp(): boolean {
 }
 
 function isNative(): boolean {
-  const cap = (globalThis as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor
-  return typeof cap?.isNativePlatform === 'function' && cap.isNativePlatform()
+  return Capacitor.isNativePlatform()
 }
 
 /**
  * 交出跳转。返回 false 表示地址不合法、或浏览器把新标签拦了。
  *
- * 原生端没法知道系统最终开了 App 还是浏览器（`ActivityNotFoundException` 在 Java 侧被吞掉），
- * 所以文案不写死结果。
+ * 原生端优先显式唤起 GitHub App；插件没装或报告没打开时退回隐式 ACTION_VIEW。
+ * 隐式那条路没法知道系统最终开了 App 还是浏览器，所以兜底成功后仍按「已交给系统」算。
  */
 export async function openInGithubApp(url: string): Promise<boolean> {
   if (!isGithubWebUrl(url)) return false
   if (isNative()) {
+    try {
+      const res = await GithubApp.open({ url })
+      if (res?.opened) return true
+    } catch {
+      // 插件缺失或原生层拒绝时走兜底，不让点击变成没反应
+    }
     // 这次导航会被 BridgeWebViewClient 拦下并转成 ACTION_VIEW，页面本身不会跳走
     globalThis.location.assign(url)
     return true
