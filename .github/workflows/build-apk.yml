@@ -84,6 +84,11 @@ jobs:
       - name: Native logic tests (JVM)
         run: bash scripts/test-chunked.sh
 
+      # 外链判定的 JVM 测试（LinkTarget，含 GitHub App 地址白名单）：不依赖 android.*，
+      # 与上面同样几秒跑完；漏跑的话 `isGithubWebUrl` 这条闸门在 CI 里是空的。
+      - name: Link target tests (JVM)
+        run: bash scripts/test-link.sh
+
       - name: Type-check and build web
         run: pnpm build
 
