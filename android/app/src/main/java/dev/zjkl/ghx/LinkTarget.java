@@ -93,6 +93,29 @@ final class LinkTarget {
     }
 
     /**
+     * 能不能明确交给 GitHub App：只认 github.com / gist.github.com 的 https 地址，且必须有路径。
+     *
+     * 和网页层 `isGithubWebUrl` 是同一条规则的两份实现：网页层挡住伪协议，
+     * 这里再挡一次，原生插件不信任调用方传进来的字符串。
+     */
+    static boolean isGithubWebUrl(String raw) {
+        if (!isWeb(raw)) return false;
+        try {
+            URI u = new URI(raw);
+            if (!"https".equalsIgnoreCase(u.getScheme())) return false;
+            if (u.getUserInfo() != null) return false;
+            String host = u.getHost();
+            if (host == null) return false;
+            host = host.toLowerCase(Locale.ROOT);
+            if (!host.equals("github.com") && !host.equals("gist.github.com")) return false;
+            String path = u.getPath();
+            return path != null && path.length() > 1;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
      * 地址栏里显示的主机名：去掉 `www.`、统一小写。
      * 手表上一行只放得下十来个字符，`www.` 是最不值得占位的那四个。
      */

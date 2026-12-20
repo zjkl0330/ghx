@@ -19,6 +19,7 @@ public final class LinkTargetTest {
         hostCases();
         boundaryCases();
         useInAppCases();
+        githubAppCases();
 
         System.out.println();
         if (fails > 0) {
@@ -90,6 +91,23 @@ public final class LinkTargetTest {
         no("应用自己的页面永不接管", LinkTarget.useInApp("https://localhost/", false));
         no("mailto 不进内置", LinkTarget.useInApp("mailto:a@b.com", false));
         no("空地址", LinkTarget.useInApp(null, false));
+    }
+
+    /** 交给 GitHub App 的地址白名单：和网页层 isGithubWebUrl 保持同一条规则 */
+    private static void githubAppCases() {
+        yes("仓库地址", LinkTarget.isGithubWebUrl("https://github.com/zjkl0330/ghx"));
+        yes("仓库子路径", LinkTarget.isGithubWebUrl("https://github.com/zjkl0330/ghx/tree/main/src"));
+        yes("gist 地址", LinkTarget.isGithubWebUrl("https://gist.github.com/zjkl0330/abc123"));
+        yes("大写主机", LinkTarget.isGithubWebUrl("https://GitHub.com/zjkl0330/ghx?tab=readme"));
+        no("http 不进 App", LinkTarget.isGithubWebUrl("http://github.com/zjkl0330/ghx"));
+        no("别的域名", LinkTarget.isGithubWebUrl("https://evil.com/github.com/zjkl0330"));
+        no("后缀伪装", LinkTarget.isGithubWebUrl("https://github.com.evil.com/zjkl0330"));
+        no("api 子域", LinkTarget.isGithubWebUrl("https://api.github.com/repos/zjkl0330/ghx"));
+        no("只有域名", LinkTarget.isGithubWebUrl("https://github.com"));
+        no("只有斜杠", LinkTarget.isGithubWebUrl("https://github.com/"));
+        no("伪协议", LinkTarget.isGithubWebUrl("javascript:alert(1)"));
+        no("空串", LinkTarget.isGithubWebUrl(""));
+        no("null", LinkTarget.isGithubWebUrl(null));
     }
 
     private static void yes(String name, boolean ok) {

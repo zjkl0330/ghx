@@ -89,7 +89,7 @@ Capacitor 7 + React 19 + TypeScript + Vite。没有 router、没有 markdown 库
 | `storage.ts` | KV 抽象（Capacitor Preferences / localStorage / 内存） |
 | `mirrors.ts` | 下载加速站：站点表、测速、URL 拼接、**自定义站点与改地址** |
 | `update.ts` | 自更新：版本比较、加速站 URL、打开外部链接、`headReachable` 下载探活 |
-| `github-app.ts` | 跳转 GitHub App：`isGithubWebUrl`（只认 https + github.com / gist.github.com + 有路径，挡 `javascript:` 等伪协议）、`repoWebUrl`、`hasGithubApp`（桌面壳恒假）、`openInGithubApp`（原生改 WebView 地址交给 `launchIntent` 转 `ACTION_VIEW`；网页开新标签） |
+| `github-app.ts` | 跳转 GitHub App：`isGithubWebUrl`（只认 https + github.com / gist.github.com + 有路径，挡 `javascript:` 等伪协议）、`repoWebUrl`、`hasGithubApp`（桌面壳恒假）、`openInGithubApp`（原生走 `GithubApp` 插件显式指定 `com.github.android` 发 VIEW Intent，插件不可用或没打开时退回 `location.assign` 的隐式 `ACTION_VIEW`；网页开新标签） |
 | `releases.ts` `forks.ts` `workflows.ts` | 发行版/复刻/工作流的状态与校验 |
 | `readme.ts` `markdown.ts` `images.ts` | README 解码、自研 Markdown 解析为 Block（含参考式链接展开 `expandLinkRefs`）、图片路径与镜像 |
 | `imagebytes.ts` | 私有仓库图片：raw/github 地址反解成 `contents` API 路径（分支名带斜杠时给多段候选）、blob 地址 LRU |

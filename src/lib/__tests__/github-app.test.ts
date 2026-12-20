@@ -1,5 +1,22 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({
+  isNativePlatform: vi.fn(() => false),
+  open: vi.fn(async (_opts: { url: string }) => ({ opened: true, package: 'com.github.android' })),
+}))
+
+vi.mock('@capacitor/core', () => ({
+  Capacitor: { isNativePlatform: mocks.isNativePlatform },
+  registerPlugin: () => ({ open: mocks.open }),
+}))
+
 import { hasGithubApp, isGithubWebUrl, openInGithubApp, repoWebUrl } from '../github-app'
+
+beforeEach(() => {
+  mocks.isNativePlatform.mockReturnValue(false)
+  mocks.open.mockReset()
+  mocks.open.mockResolvedValue({ opened: true, package: 'com.github.android' })
+})
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -19,6 +36,8 @@ describe('isGithubWebUrl', () => {
     expect(isGithubWebUrl('https://github.com.evil.com/zjkl0330')).toBe(false)
     expect(isGithubWebUrl('https://api.github.com/repos/zjkl0330/ghx')).toBe(false)
     expect(isGithubWebUrl('https://github.com/')).toBe(false)
+    // 带 userinfo 的地址会被解析成 github.com 主机，和原生侧一样挡掉
+    expect(isGithubWebUrl('https://evil.com@github.com/zjkl0330/ghx')).toBe(false)
     expect(isGithubWebUrl('https://github.com')).toBe(false)
     expect(isGithubWebUrl('')).toBe(false)
     expect(isGithubWebUrl('不是地址')).toBe(false)
@@ -91,9 +110,28 @@ describe('openInGithubApp', () => {
     await expect(openInGithubApp('https://github.com/zjkl0330/ghx')).resolves.toBe(false)
   })
 
-  it('原生端改 WebView 地址，交给 Capacitor 转 ACTION_VIEW', async () => {
+  it('原生端优先走 GithubApp 插件，成功时不再改 WebView 地址', async () => {
+    mocks.isNativePlatform.mockReturnValue(true)
     const assign = vi.fn()
-    vi.stubGlobal('Capacitor', { isNativePlatform: () => true })
+    vi.stubGlobal('location', { assign })
+    await expect(openInGithubApp('https://github.com/zjkl0330/ghx')).resolves.toBe(true)
+    expect(mocks.open).toHaveBeenCalledWith({ url: 'https://github.com/zjkl0330/ghx' })
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it('原生端插件明确报告没打开时退回隐式跳转', async () => {
+    mocks.isNativePlatform.mockReturnValue(true)
+    mocks.open.mockResolvedValue({ opened: false, package: 'com.github.android' })
+    const assign = vi.fn()
+    vi.stubGlobal('location', { assign })
+    await expect(openInGithubApp('https://github.com/zjkl0330/ghx')).resolves.toBe(true)
+    expect(assign).toHaveBeenCalledWith('https://github.com/zjkl0330/ghx')
+  })
+
+  it('原生端插件抛错时同样退回隐式跳转，不让点击没反应', async () => {
+    mocks.isNativePlatform.mockReturnValue(true)
+    mocks.open.mockRejectedValue(new Error('not implemented'))
+    const assign = vi.fn()
     vi.stubGlobal('location', { assign })
     await expect(openInGithubApp('https://github.com/zjkl0330/ghx')).resolves.toBe(true)
     expect(assign).toHaveBeenCalledWith('https://github.com/zjkl0330/ghx')

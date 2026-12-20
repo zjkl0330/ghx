@@ -76,7 +76,7 @@
 
 ---
 
-## 2. 弹层（28 个，`src/lib/backnav.ts` 的 `SheetName`）
+## 2. 弹层（29 个，`src/lib/backnav.ts` 的 `SheetName`）
 
 | Sheet | 干什么 | 从哪进 | 保证 |
 |---|---|---|---|
@@ -108,6 +108,7 @@
 | `apkstore` | APK 商店全屏清单 | 热门页顶栏 | 检 |
 | `thread` | 通知线程详情（含评论直读） | 通知页 | 检 |
 | `notice` | 公告弹层 | 启动自动 / 我的 · 版本 | 检 |
+| `feedback` | 反馈与建议（文字 + 截图，走 GitHub Issue） | 我的 → 反馈与建议 | 检 |
 
 ---
 
@@ -166,7 +167,7 @@
 | `repo-url` | 复制仓库地址 | `https://github.com/o/r` | 检 |
 | `browser` | 在浏览器打开 | **走加速站 `repoPageUrl(mirror,…)`** | 检 |
 | `clone` | 复制克隆地址 | `https://github.com/o/r.git`，给「粘到电脑上 clone」用 | 检 |
-| `github-app` | 在 GitHub App 中打开 | 走 `github.com`，没装就退浏览器；桌面版明说没有 | 检 |
+| `github-app` | 在 GitHub App 中打开 | 原生端走 `GithubApp` 插件显式唤起 GitHub App，接不住退回隐式跳转/浏览器；桌面版明说没有 | 检 |
 | `zip` | 下载源码 ZIP | 四条候选线路探活，避开 codeload | 检 |
 | `delete` | 删除仓库 | 键入仓库名二次确认，需 `delete_repo` | 检 |
 

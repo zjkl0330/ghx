@@ -58,6 +58,8 @@ public class MainActivity extends BridgeActivity {
             registerPlugin(ExporterPlugin.class);
             // 内置浏览器：手表上没有浏览器 App 时，外链退回自己的 WebView
             registerPlugin(InAppBrowserPlugin.class);
+            // 显式唤起 GitHub App：绕过系统对 App Links 的默认处理选择
+            registerPlugin(GithubAppPlugin.class);
         } catch (Throwable t) {
             BootFailure.note(this, "registerPlugin", t);
         }
