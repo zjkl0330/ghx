@@ -125,6 +125,11 @@
       只声明 http/https 两种 scheme，不多要权限。
     -->
     <queries>
+        <!--
+          显式唤起 GitHub App：Android 11+ 声明包可见性，避免部分 ROM 的
+          包查询返回空列表，导致误判为「没装 GitHub App」。
+        -->
+        <package android:name="com.github.android" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />
