@@ -132,6 +132,19 @@ export function invalidationPrefixes(method: string, path: string): string[] | '
     return [`${repoPrefix}/forks`]
   }
 
+  // 同步上游：提交历史、分支与上游对比都变了，仓库本体的 pushed_at 也会变
+  if (p.endsWith('/merge-upstream')) {
+    const repoPrefix = p.slice(0, -'/merge-upstream'.length)
+    return [
+      `${repoPrefix}/compare`,
+      `${repoPrefix}/commits`,
+      `${repoPrefix}/branches`,
+      repoPrefix,
+      '/user/repos',
+      '/search/',
+    ]
+  }
+
   // 仓库本身（改可见度、归档、删除）：连同列表与搜索结果一起清
   if (p.startsWith('/repos/')) {
     return [p, '/user/repos', '/search/']

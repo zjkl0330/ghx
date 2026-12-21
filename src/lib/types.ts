@@ -220,6 +220,13 @@ export interface CompareResult {
   files?: CompareFile[]
 }
 
+/** POST /repos/{owner}/{repo}/merge-upstream 的响应 */
+export interface MergeUpstreamResult {
+  message?: string
+  merge_type?: 'merge' | 'fast-forward' | 'none' | string
+  base_branch?: string
+}
+
 export interface Page<T> {
   data: T
   rate: RateLimit | null

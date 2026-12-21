@@ -165,6 +165,16 @@ describe('invalidationPrefixes', () => {
     expect(invalidationPrefixes('POST', '/user/repos')).toEqual(['/user/repos', '/search/'])
   })
 
+  it('同步上游会清该仓库的 compare / commits / branches 与仓库本体', () => {
+    const p = invalidationPrefixes('POST', '/repos/a/b/merge-upstream')
+    expect(p).toContain('/repos/a/b/compare')
+    expect(p).toContain('/repos/a/b/commits')
+    expect(p).toContain('/repos/a/b/branches')
+    expect(p).toContain('/repos/a/b')
+    expect(p).toContain('/user/repos')
+    expect(p).toContain('/search/')
+  })
+
   it('无法识别的写操作整库清空', () => {
     expect(invalidationPrefixes('POST', '/somewhere/else')).toBe('all')
   })

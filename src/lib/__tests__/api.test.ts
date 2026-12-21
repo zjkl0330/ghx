@@ -188,7 +188,66 @@ describe('工作流错误翻译', () => {
   })
 
   it('409 指向停用或状态冲突', () => {
+    expect(describeError(409, { message: 'Conflict' }).length).toBeGreaterThan(0)
     expect(describeError(409, { message: 'Conflict' })).toContain('冲突')
+  })
+
+  it('同步上游有冲突时给出手动解决的提示', () => {
+    const text = describeError(409, { message: 'Merge conflict: cannot merge upstream' })
+    expect(text).toContain('冲突')
+    expect(text).toContain('手动')
+  })
+
+  it('422 的 merge/upstream 原因指向无法同步', () => {
+    const text = describeError(422, { message: 'Unable to merge upstream' })
+    expect(text).toContain('同步上游')
+  })
+})
+
+describe('mergeUpstream', () => {
+  it('POST /merge-upstream，body 只带 fork 里要更新的分支名', async () => {
+    const fn = mockFetch(200, {
+      message: 'Successfully fetched and fast-forwarded from upstream up:main',
+      merge_type: 'fast-forward',
+      base_branch: 'up:main',
+    })
+    const client = new GitHubClient({ token: 't', fetchImpl: fn })
+    const { data } = await client.mergeUpstream('me', 'fork', 'main')
+    const call = (fn as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls[0]
+    expect(call[0]).toBe('https://api.github.com/repos/me/fork/merge-upstream')
+    expect(call[1].method).toBe('POST')
+    expect(JSON.parse(call[1].body as string)).toEqual({ branch: 'main' })
+    expect(data?.merge_type).toBe('fast-forward')
+    expect(data?.base_branch).toBe('up:main')
+  })
+
+  it('409 抛 GitHubError 且带冲突文案', async () => {
+    const client = new GitHubClient({
+      token: 't',
+      fetchImpl: mockFetch(409, { message: 'Merge conflict' }),
+    })
+    const err = await client.mergeUpstream('me', 'fork', 'main').catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(GitHubError)
+    expect((err as Error).message).toContain('冲突')
+  })
+
+  it('422 抛 GitHubError', async () => {
+    const client = new GitHubClient({
+      token: 't',
+      fetchImpl: mockFetch(422, { message: 'Unable to merge upstream' }),
+    })
+    const err = await client.mergeUpstream('me', 'fork', 'main').catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(GitHubError)
+    expect((err as Error).message).toContain('同步上游')
+  })
+
+  it('非默认分支也能传，路径与 body 保持分支名原样', async () => {
+    const fn = mockFetch(200, { merge_type: 'merge', base_branch: 'up:feature/x' })
+    const client = new GitHubClient({ token: 't', fetchImpl: fn })
+    await client.mergeUpstream('me', 'fork', 'feature/x')
+    const call = (fn as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls[0]
+    expect(call[0]).toBe('https://api.github.com/repos/me/fork/merge-upstream')
+    expect(JSON.parse(call[1].body as string)).toEqual({ branch: 'feature/x' })
   })
 })
 

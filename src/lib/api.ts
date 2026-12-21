@@ -18,6 +18,7 @@ import { parseTokenExpiration } from './tokens'
 import type {
   CompareResult,
   Fork,
+  MergeUpstreamResult,
   Page,
   RateLimit,
   Release,
@@ -111,6 +112,9 @@ export function describeError(status: number, body: unknown): string {
     case 404:
       return '仓库不存在，或令牌无权访问'
     case 409:
+      if (/conflict|merge/i.test(raw.message ?? '')) {
+        return '同步冲突：fork 与上游有冲突提交，需要手动解决后再同步'
+      }
       return '资源状态冲突：工作流可能已停用，或该操作与当前状态不符'
     case 422:
       if (raw.message?.includes('workflow_dispatch')) {
@@ -121,6 +125,9 @@ export function describeError(status: number, body: unknown): string {
       }
       if (raw.message?.includes('already_exists')) {
         return '同名资源已存在'
+      }
+      if (/upstream|merge|fork/i.test(raw.message ?? '')) {
+        return '无法同步上游：fork 分支不存在、与上游没有共同历史，或上游不可用'
       }
       /*
        * 422 不止一种来源：建仓库撞上组织策略、参数不合法、search 分页越界都会用它。
@@ -1113,6 +1120,21 @@ export class GitHubClient {
       body: JSON.stringify({}),
     })
     return { data: data ? (normalizeRepo(data) as Fork) : null, rate, scopes }
+  }
+
+  /**
+   * 把 fork 的某个分支与上游同步。
+   *
+   * GitHub 只接受 fork 里「要更新」的分支名，上游对应分支由 GitHub 自动匹配，
+   * 所以这里不传上游 owner/分支。能快进就直接快进，不能时会做一次 merge；
+   * 有冲突返回 409，其它原因 422，错误由 describeError 翻译。
+   */
+  async mergeUpstream(owner: string, name: string, branch: string) {
+    const { data, rate, scopes } = await this.request<MergeUpstreamResult>(
+      `/repos/${owner}/${name}/merge-upstream`,
+      { method: 'POST', body: JSON.stringify({ branch }) },
+    )
+    return { data: data ?? null, rate, scopes }
   }
 
   /**

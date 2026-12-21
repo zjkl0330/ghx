@@ -53,3 +53,30 @@ export function forkOrigin(repo: Repo): { fullName: string; isDirect: boolean } 
   if (repo.source?.full_name) return { fullName: repo.source.full_name, isDirect: false }
   return null
 }
+
+/**
+ * 这个 fork 现在能不能直接点「同步上游分支」。
+ *
+ * 必须是有上游的 fork、未归档，并且对仓库有写权限（merge-upstream 需要写权限）。
+ * permissions 只有在 /user/repos 里才稳定存在，缺失时退回「owner 是不是自己」。
+ */
+export function canSyncFork(repo: Repo, login: string | null): boolean {
+  if (!repo.fork || !repo.parent || repo.archived) return false
+  if (repo.permissions) return repo.permissions.push
+  return !!login && repo.owner.toLowerCase() === login.toLowerCase()
+}
+
+/**
+ * 上游对比显示「已经没有落后提交」时，同步是空操作：
+ * identical 不用动，ahead 说明上游没有新提交可拉。
+ */
+export function forkUpToDate(c: CompareResult | null): boolean {
+  return !!c && c.behind_by === 0
+}
+
+/** merge-upstream 返回的 merge_type 翻成一句完成提示 */
+export function mergeUpstreamToast(mergeType: string | undefined): string {
+  if (mergeType === 'fast-forward') return '已快进同步上游'
+  if (mergeType === 'merge') return '已合并上游'
+  return '已同步上游'
+}

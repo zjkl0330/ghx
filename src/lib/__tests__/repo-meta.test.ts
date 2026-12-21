@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
+  canSyncFork,
   dateOnly,
   forkNeedsSync,
   forkOrigin,
   forkStatusText,
+  forkUpToDate,
   licenseLabel,
+  mergeUpstreamToast,
 } from '../repo-meta'
 import type { CompareResult, Repo } from '../types'
 
@@ -130,5 +133,79 @@ describe('forkOrigin', () => {
 
   it('fork 标了但 parent / source 都没有（列表接口没带）时也不显示', () => {
     expect(forkOrigin(repo({ fork: true }))).toBeNull()
+  })
+})
+
+const parentRef = {
+  full_name: 'up/up',
+  owner: 'up',
+  name: 'up',
+  description: null,
+  default_branch: 'main',
+  stargazers_count: 0,
+  forks_count: 0,
+  pushed_at: '',
+  private: false,
+  archived: false,
+}
+
+describe('canSyncFork', () => {
+  it('有上游、未归档、有写权限的 fork 才能同步', () => {
+    expect(canSyncFork(repo({ fork: true, parent: parentRef }), 'me')).toBe(true)
+  })
+
+  it('不是 fork 或没有 parent 就不显示', () => {
+    expect(canSyncFork(repo({}), 'me')).toBe(false)
+    expect(canSyncFork(repo({ fork: true }), 'me')).toBe(false)
+  })
+
+  it('已归档的 fork 是只读的，不能同步', () => {
+    expect(canSyncFork(repo({ fork: true, parent: parentRef, archived: true }), 'me')).toBe(false)
+  })
+
+  it('有 permissions 时以 push 为准，别人的仓库没有写权限', () => {
+    const r = repo({
+      fork: true,
+      parent: parentRef,
+      permissions: { admin: false, push: false, pull: true },
+    })
+    expect(canSyncFork(r, 'me')).toBe(false)
+    const w = repo({
+      fork: true,
+      parent: parentRef,
+      permissions: { admin: true, push: true, pull: true },
+    })
+    expect(canSyncFork(w, 'someone')).toBe(true)
+  })
+
+  it('permissions 缺失时退回 owner 判断，未登录一律不能', () => {
+    expect(canSyncFork(repo({ fork: true, parent: parentRef }), 'ME')).toBe(true)
+    expect(canSyncFork(repo({ fork: true, parent: parentRef }), 'other')).toBe(false)
+    expect(canSyncFork(repo({ fork: true, parent: parentRef }), null)).toBe(false)
+  })
+})
+
+describe('forkUpToDate', () => {
+  it('没有落后提交就算已经同步过', () => {
+    expect(forkUpToDate(cmp({ status: 'identical' }))).toBe(true)
+    expect(forkUpToDate(cmp({ status: 'ahead', ahead_by: 2 }))).toBe(true)
+  })
+
+  it('落后或分叉且有落后就不算同步', () => {
+    expect(forkUpToDate(cmp({ status: 'behind', behind_by: 1 }))).toBe(false)
+    expect(forkUpToDate(cmp({ status: 'diverged', behind_by: 2, ahead_by: 1 }))).toBe(false)
+  })
+
+  it('还没对比出结果时不提前判定为已同步', () => {
+    expect(forkUpToDate(null)).toBe(false)
+  })
+})
+
+describe('mergeUpstreamToast', () => {
+  it('按 merge_type 给出不同提示', () => {
+    expect(mergeUpstreamToast('fast-forward')).toBe('已快进同步上游')
+    expect(mergeUpstreamToast('merge')).toBe('已合并上游')
+    expect(mergeUpstreamToast(undefined)).toBe('已同步上游')
+    expect(mergeUpstreamToast('none')).toBe('已同步上游')
   })
 })

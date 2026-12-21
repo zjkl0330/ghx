@@ -4,7 +4,16 @@ import type { GitHubClient } from '../lib/api'
 import type { AuditEntry, CompareResult, Release, Repo, Visibility } from '../lib/types'
 import type { Route } from '../lib/routes'
 import { parseTopics, topicsToInput } from '../lib/topics'
-import { dateOnly, forkNeedsSync, forkOrigin, forkStatusText, licenseLabel } from '../lib/repo-meta'
+import {
+  canSyncFork,
+  dateOnly,
+  forkNeedsSync,
+  forkOrigin,
+  forkStatusText,
+  forkUpToDate,
+  licenseLabel,
+  mergeUpstreamToast,
+} from '../lib/repo-meta'
 import { langColor } from '../lib/lang-color'
 import { languageShares, type LangShare } from '../lib/lang-share'
 import { openExternal } from '../lib/update'
@@ -106,6 +115,7 @@ const ACTION_META: Record<DetailActionId, { label: string; icon: IconName }> = {
   workflows: { label: '工作流', icon: 'play' },
   releases: { label: '发行版', icon: 'package' },
   forks: { label: '复刻', icon: 'fork' },
+  'sync-upstream': { label: '同步上游分支', icon: 'refresh' },
   'repo-url': { label: '复制仓库地址', icon: 'copy' },
   browser: { label: '在浏览器打开', icon: 'external' },
   clone: { label: '复制克隆地址', icon: 'copy' },
@@ -141,6 +151,8 @@ export function RepoDetailSheet(p: Props) {
   /** 上游最新正式发行版；没发过版就是 null，不是错误 */
   const [upLatest, setUpLatest] = useState<Release | null>(null)
   const [upLoading, setUpLoading] = useState(false)
+  /** 同步成功后递增，触发重新对比上游与刷新最新发行版 */
+  const [upstreamTick, setUpstreamTick] = useState(0)
   /** 语言占比。null 表示还在取，空数组表示这门仓库没有可识别的语言 */
   const [langs, setLangs] = useState<LangShare[] | null>(null)
   const origin = forkOrigin(p.repo)
@@ -240,6 +252,7 @@ export function RepoDetailSheet(p: Props) {
     if (!p.client || !parent) {
       setUpstream(null)
       setUpLatest(null)
+      setUpLoading(false)
       return
     }
     let alive = true
@@ -264,7 +277,7 @@ export function RepoDetailSheet(p: Props) {
     return () => {
       alive = false
     }
-  }, [p.client, owner, name, p.repo.parent, p.repo.default_branch])
+  }, [p.client, owner, name, p.repo.parent, p.repo.default_branch, upstreamTick])
 
   async function run(key: string, fn: () => Promise<void>) {
     if (busy) return
@@ -441,6 +454,46 @@ export function RepoDetailSheet(p: Props) {
   acts.forks = action('forks', 'fork', '复刻', `${p.repo.forks_count} 份复刻 · 可复刻到自己账号`, async () =>
     p.onOpenForks(),
   )
+
+  if (canSyncFork(p.repo, p.login) && p.client && !p.guest) {
+    const syncBranch = p.repo.default_branch
+    const upToDate = forkUpToDate(upstream)
+    acts['sync-upstream'] = action(
+      'sync-upstream',
+      'refresh',
+      '同步上游分支',
+      upLoading
+        ? '正在对比上游…'
+        : upToDate
+          ? `${syncBranch} 已经包含上游提交，无需同步`
+          : upstream
+            ? `${forkStatusText(upstream)} · 同步 ${syncBranch} 到上游最新`
+            : `把 ${syncBranch} 与上游同步（先对比状态）`,
+      async () => {
+        if (!p.client) throw new Error('未连接令牌')
+        if (upLoading) {
+          p.onToast('正在对比上游状态，稍后再同步')
+          return
+        }
+        if (upToDate) {
+          p.onToast('已经包含上游提交，无需同步')
+          return
+        }
+        const { data } = await p.client.mergeUpstream(owner, name, syncBranch)
+        p.onAudit('fork', {
+          target: p.repo.full_name,
+          text: `同步上游 ${syncBranch}${data?.base_branch ? ` ← ${data.base_branch}` : ''}`,
+        })
+        p.onToast(mergeUpstreamToast(data?.merge_type))
+        setUpstreamTick((t) => t + 1)
+        const fresh = await p.client
+          .repo(owner, name, true)
+          .then((r) => r.data)
+          .catch(() => null)
+        if (fresh) p.onChanged(fresh)
+      },
+    )
+  }
 
   acts['repo-url'] = (
     <>
@@ -857,7 +910,7 @@ export function RepoDetailSheet(p: Props) {
         )}
 
         {arranging && (
-          /* 控制条放在列表顶上：16 行铺满一屏时，底部的「完成」会被推到屏幕外 */
+          /* 控制条放在列表顶上：17 行铺满一屏时，底部的「完成」会被推到屏幕外 */
           <div className="reorder-bar">
             <span>
               箭头调顺序，眼睛控制显示 · 自动保存
@@ -884,7 +937,7 @@ export function RepoDetailSheet(p: Props) {
         )}
 
         {arranging ? (
-          /* 排序态：列出全部 16 项，包括当前仓库看不到的权限项 —— 用户是在排「自己的习惯」，
+          /* 排序态：列出全部 17 项，包括当前仓库看不到的权限项 —— 用户是在排「自己的习惯」，
              不该因为此刻点开的是别人的仓库就少排几项。被藏起来的那些也照列（灰着），
              否则藏完就再也找不回来，只能清缓存。 */
           <div className="acts reorder">
