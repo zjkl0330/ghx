@@ -224,6 +224,27 @@ jobs:
           done
           echo "签名指纹校验通过（full + mini）"
 
+      # 版本号必须和 tag 对得上：只看文件名会被「改名了但里面还是旧版」骗过去。
+      # aapt 读 AndroidManifest 里的 versionName / versionCode，和 sync-version.mjs
+      # 算出的 versionCode（major*10000+minor*100+patch）逐项比对。
+      - name: Verify APK version
+        run: |
+          AAPT="$(ls "$ANDROID_HOME"/build-tools/*/aapt | tail -1)"
+          EXPECT="${{ steps.ver.outputs.version }}"
+          IFS=. read -r MA MI PA <<< "$EXPECT"
+          EXPECT_CODE=$(( MA * 10000 + MI * 100 + PA ))
+          for OUT in "ghx-$EXPECT-debug.apk" "ghx-$EXPECT-mini-debug.apk"; do
+            BADGING="$("$AAPT" dump badging "$OUT" | head -1)"
+            NAME="$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" <<< "$BADGING")"
+            CODE="$(sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" <<< "$BADGING")"
+            echo "$OUT versionName=$NAME versionCode=$CODE"
+            if [ "$NAME" != "$EXPECT" ] || [ "$CODE" != "$EXPECT_CODE" ]; then
+              echo "::error::$OUT 版本不匹配：期望 $EXPECT ($EXPECT_CODE)，实际 $NAME ($CODE)"
+              exit 1
+            fi
+          done
+          echo "APK 版本校验通过（full + mini）"
+
       # ── 产物（运行页面 Artifacts 区）──
       #
       # GitHub 的硬限制：Artifacts 一律打包成 zip 下载，一个 artifact 里放多个文件
@@ -429,6 +450,14 @@ jobs:
           echo "version=${V}" >> "$GITHUB_OUTPUT"
           echo "resolved version: ${V}"
 
+      # 和安卓那边一样，必须先把版本号写进 package.json 与 gradle。
+      # electron-builder 的 artifactName、PE 版本资源、asar 里的 package.json，
+      # 以及 vite 注入的 __APP_VERSION__ 全都读 package.json —— 漏了这一步，
+      # tag 打的是 2.0.8，Windows 包里面却还是仓库里的旧版本 2.0.5。
+      - name: Sync version
+        shell: bash
+        run: node scripts/sync-version.mjs "${{ steps.ver.outputs.version }}"
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -459,6 +488,11 @@ jobs:
           if ($head[0] -ne 0x4D -or $head[1] -ne 0x5A) { throw '不是 PE 文件（缺 MZ 头）' }
           $ver = (Get-Item $exe.FullName).VersionInfo.ProductVersion
           Write-Host "版本信息：$ver"
+          $expect = '${{ steps.ver.outputs.version }}'
+          if ($ver -ne $expect -and $ver -ne "$expect.0") {
+            throw "exe 内部版本是 $ver，期望 $expect（文件名对、内部版本没同步）"
+          }
+          Write-Host "版本校验通过：$ver"
 
       # 命名规则与安卓那两个对齐：`ghx-<版本>-<平台>`，不出现在 1.9.1 那种
       # `ghx-desktop-v1.9.1`（前缀是 desktop、版本带 v）的另一种写法。

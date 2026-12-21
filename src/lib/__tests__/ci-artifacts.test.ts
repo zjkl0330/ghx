@@ -134,3 +134,43 @@ describe('CI 产物：运行页面要写摘要', () => {
     expect(seg).not.toMatch(/\|\s*\d+\.\d+\s*MB\s*\|/)
   })
 })
+
+describe('CI 版本：三端产物内部版本必须等于 tag 版本', () => {
+  /** 取某个 job 的正文：从 `  job:` 到下一个同级 job 或文件末尾。 */
+  function job(name: string): string {
+    const start = WF.indexOf(`\n  ${name}:\n`)
+    expect(start, `找不到 job ${name}`).toBeGreaterThan(-1)
+    const rest = WF.slice(start + 1)
+    const next = /\n  [a-z-]+:\n/.exec(rest)
+    return next ? rest.slice(0, next.index) : rest
+  }
+
+  it('desktop job 在 Resolve version 之后调用 sync-version.mjs', () => {
+    const seg = job('desktop')
+    const resolveAt = seg.indexOf('Resolve version')
+    const syncAt = seg.indexOf('sync-version.mjs')
+    expect(resolveAt, 'desktop job 缺 Resolve version').toBeGreaterThan(-1)
+    expect(syncAt, 'desktop job 缺 sync-version.mjs —— Windows 包内部版本会停在 package.json 旧值').toBeGreaterThan(resolveAt)
+  })
+
+  it('desktop job 的 Verify exe 会校验 ProductVersion 与 tag 版本一致', () => {
+    const seg = job('desktop')
+    expect(seg).toContain('VersionInfo.ProductVersion')
+    expect(seg).toMatch(/if\s*\(\s*\$ver\s*-ne\s*\$expect/)
+    expect(seg).toContain('steps.ver.outputs.version')
+  })
+
+  it('android job 校验两个 APK 的 versionName 与 versionCode', () => {
+    const seg = job('build')
+    expect(seg).toContain('dump badging')
+    expect(seg).toMatch(/versionName/)
+    expect(seg).toMatch(/versionCode/)
+    expect(seg).toContain('Verify APK version')
+  })
+
+  it('版本同步在构建之前，校验在打包之后', () => {
+    const seg = job('desktop')
+    expect(seg.indexOf('sync-version.mjs')).toBeLessThan(seg.indexOf('pnpm build'))
+    expect(seg.indexOf('pnpm dist:win')).toBeLessThan(seg.indexOf('Verify exe'))
+  })
+})
