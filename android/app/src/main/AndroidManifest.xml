@@ -130,6 +130,13 @@
           包查询返回空列表，导致误判为「没装 GitHub App」。
         -->
         <package android:name="com.github.android" />
+        <!-- 应用更新检测只查询预置目录里的这些包，不枚举其它应用 -->
+        <package android:name="io.github.ccch1mneyyy.dsh_app" />
+        <package android:name="top.m7a" />
+        <package android:name="com.v2ray.ang" />
+        <package android:name="com.github.metacubex.clash.meta" />
+        <package android:name="com.termux" />
+        <package android:name="moe.shizuku.privileged.api" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />

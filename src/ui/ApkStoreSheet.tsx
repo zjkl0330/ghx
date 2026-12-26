@@ -10,7 +10,11 @@ import {
   type ApkStore,
 } from '../lib/apkstore'
 import { compactNumber } from '../lib/format'
+import type { GitHubClient } from '../lib/api'
+import { APP_CATALOG, type AppCatalogEntry } from '../lib/app-updates'
 import type { KV } from '../lib/storage'
+import type { Release, ReleaseAsset } from '../lib/types'
+import { AppUpdatesPanel } from './AppUpdatesPanel'
 import { Icon } from './icons'
 import { useKeptScroll, useKeptState } from './useKept'
 
@@ -65,8 +69,10 @@ const PLATFORM_TABS: (ApkPlatform | 'all')[] = ['all', 'android', 'windows', 'ma
  */
 export function ApkStoreSheet(p: {
   kv: KV | null
+  client: GitHubClient | null
   onClose: () => void
   onOpenApp: (app: ApkApp) => void
+  onDownloadUpdate?: (entry: AppCatalogEntry, release: Release, asset: ReleaseAsset) => void
 }) {
   const [store, setStore] = useState<ApkStore | null>(peekApkStore())
   const [done, setDone] = useState(false)
@@ -77,6 +83,7 @@ export function ApkStoreSheet(p: {
    */
   const [q, setQ] = useKeptState('shop:q', '')
   const [plat, setPlat] = useKeptState<ApkPlatform | 'all'>('shop:plat', 'all')
+  const [view, setView] = useKeptState<'store' | 'updates'>('shop:view', 'store')
   const scrollRef = useKeptScroll<HTMLDivElement>('shop:scroll')
 
   useEffect(() => {
@@ -121,8 +128,11 @@ export function ApkStoreSheet(p: {
           <div>
             <h3 style={{ margin: 0 }}>APK 商店</h3>
             <div className="sheet-sub">
-              {store?.rotation ? `komi-store 精选 ${store.rotation} · ` : 'komi-store 精选 · '}
-              {usable ? `${store?.apps.length ?? 0} 个应用` : done ? '目录暂时取不到' : '正在装填…'}
+              {view === 'updates'
+                ? `预置 ${APP_CATALOG.length} 个应用 · 可选读取本机版本`
+                : `${store?.rotation ? `komi-store 精选 ${store.rotation} · ` : 'komi-store 精选 · '}${
+                    usable ? `${store?.apps.length ?? 0} 个应用` : done ? '目录暂时取不到' : '正在装填…'
+                  }`}
             </div>
           </div>
           <div className="spacer" />
@@ -131,7 +141,16 @@ export function ApkStoreSheet(p: {
           </button>
         </div>
 
-        {usable && (
+        <div className="seg sm" style={{ margin: '0 0 10px' }}>
+          <button className={view === 'store' ? 'on' : ''} onClick={() => setView('store')}>
+            精选应用
+          </button>
+          <button className={view === 'updates' ? 'on' : ''} onClick={() => setView('updates')}>
+            应用更新
+          </button>
+        </div>
+
+        {view === 'store' && usable && (
           <div className="shop-tabs" role="tablist">
             {PLATFORM_TABS.map((t) => {
               const n = t === 'all' ? (store?.apps.length ?? 0) : (counts.get(t) ?? 0)
@@ -151,7 +170,7 @@ export function ApkStoreSheet(p: {
           </div>
         )}
 
-        {usable && (
+        {view === 'store' && usable && (
           <div className="search" style={{ margin: '0 0 10px' }}>
             <Icon name="search" size={14} />
             <input
@@ -171,7 +190,7 @@ export function ApkStoreSheet(p: {
           </div>
         )}
 
-        {!done && (
+        {view === 'store' && !done && (
           <div className="shop-grid" aria-hidden>
             {Array.from({ length: 5 }, (_, i) => (
               <div className="shop-card shop-skel" key={i}>
@@ -185,20 +204,20 @@ export function ApkStoreSheet(p: {
           </div>
         )}
 
-        {done && !usable && (
+        {view === 'store' && done && !usable && (
           <div className="empty" style={{ marginTop: 10 }}>
             <b>目录暂时取不到</b>
             它缓存在 komi-store 的公开仓库里，网络恢复后再试。热门榜单不受影响。
           </div>
         )}
 
-        {done && usable && apps.length === 0 && (
+        {view === 'store' && done && usable && apps.length === 0 && (
           <div className="empty" style={{ marginTop: 10 }}>
             <b>没有匹配的应用</b>换个平台或关键词试试。
           </div>
         )}
 
-        {usable && apps.length > 0 && (
+        {view === 'store' && usable && apps.length > 0 && (
           <div className="shop-grid">
             {apps.map((a) => (
               <button
@@ -230,6 +249,14 @@ export function ApkStoreSheet(p: {
               </button>
             ))}
           </div>
+        )}
+
+        {view === 'updates' && (
+          <AppUpdatesPanel
+            client={p.client}
+            onOpenApp={p.onOpenApp}
+            {...(p.onDownloadUpdate ? { onDownload: p.onDownloadUpdate } : {})}
+          />
         )}
       </div>
     </div>

@@ -60,6 +60,8 @@ public class MainActivity extends BridgeActivity {
             registerPlugin(InAppBrowserPlugin.class);
             // 显式唤起 GitHub App：绕过系统对 App Links 的默认处理选择
             registerPlugin(GithubAppPlugin.class);
+            // 只读取预置目录里列出的应用版本（用于 GitHub 最新版检测）
+            registerPlugin(InstalledAppsPlugin.class);
         } catch (Throwable t) {
             BootFailure.note(this, "registerPlugin", t);
         }

@@ -30,7 +30,7 @@ ghx is a native-feeling GitHub client built with Capacitor, React and TypeScript
 - **Collaboration** — issues, pull requests, reviews, comments, labels, milestones, notifications and Gists.
 - **Actions and releases** — workflow runs, manual dispatch, logs, artifacts, release assets and APK downloads.
 - **Multi-platform** — Android, Windows desktop and an experimental watch build; HarmonyOS NEXT adapter is unfinished.
-- **Acceleration** — ships with six tested defaults (`gh.zjkl.dpdns.org`, `gh.zjkl0330.dpdns.org`, `ghproxy.net`, `gh-proxy.com`, `gh-proxy.org`, `ghproxy.monkeyray.net`); self-host source: [zjkl0330/hosts](https://github.com/zjkl0330/hosts); proxies can be added or replaced.
+- **Acceleration** — ships with four tested public defaults (`gh-proxy.org`, `ghproxy.monkeyray.net`, `ghproxy.net`, `gh-proxy.com`); self-host source: [zjkl0330/hosts](https://github.com/zjkl0330/hosts); proxies can be added or replaced.
 
 The complete capability ledger is in [FEATURES.md](FEATURES.md). Detailed usage notes are in [docs/USAGE.md](docs/USAGE.md).
 

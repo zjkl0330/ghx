@@ -189,10 +189,10 @@ def main():
 
         rows = pg.evaluate(ROUTES)
         print(f'[1] 新装下载面板 {rows["count"]} 行：{rows["labels"]}')
-        assert rows['count'] == 7, f'新装应有默认加速 6 个 + 官方一条，实际 {rows["count"]} 条：{rows["labels"]}'
-        assert '默认加速' in rows['labels'][0], f'第一行不是默认加速：{rows["labels"][0]!r}'
+        assert rows['count'] == 5, f'新装应有默认公共加速 4 个 + 官方一条，实际 {rows["count"]} 条：{rows["labels"]}'
+        assert 'gh-proxy.org' in rows['labels'][0], f'第一行不是默认公共站：{rows["labels"][0]!r}'
         assert '官方' in rows['labels'][-1], f'官方不在最后：{rows["labels"][-1]!r}'
-        assert any('dpdns' in d for d in rows['details']), f'默认加速地址没出现：{rows["details"]}'
+        assert not any('dpdns' in d for d in rows['details']), f'私用自建站不该进入默认线路：{rows["details"]}'
         pg.screenshot(path=f'{OUT}/nomirror-113-empty.png')
 
         # 设置 → 加速站（把下载面板与发行版面板都关掉，否则 mask 会挡住头像）
@@ -201,12 +201,12 @@ def main():
         pg.wait_for_timeout(600)
         pg.click('text=设置')
         pg.wait_for_timeout(900)
-        pg.click('.linkrow:has-text("默认加速")')
+        pg.click('.linkrow:has-text("gh-proxy.org")')
         pg.wait_for_timeout(800)
 
         st = pg.evaluate(STATIONS)
         print(f'[2] 加速站面板 {st["count"]} 行：{st["labels"]}')
-        assert st['count'] == 7, f'默认应有官方 + 6 个默认加速共 7 行，实际 {st["count"]} 行：{st["labels"]}'
+        assert st['count'] == 5, f'默认应有官方 + 4 个默认公共加速共 5 行，实际 {st["count"]} 行：{st["labels"]}'
         assert '已内置默认加速站' in st['sub'], f'副标题没说明内置默认站：{st["sub"][:80]!r}'
 
         # 添加自己的站
@@ -219,7 +219,7 @@ def main():
 
         st2 = pg.evaluate(STATIONS)
         print(f'[3] 添加后 {st2["count"]} 行：{st2["labels"]}')
-        assert st2['count'] == 8, f'添加后应为 8 行，实际 {st2["count"]} 行：{st2["labels"]}'
+        assert st2['count'] == 6, f'添加后应为 6 行，实际 {st2["count"]} 行：{st2["labels"]}'
         # 标签里带「自定义」小标（<em>），textContent 会把两个词连起来
         assert any('我的加速' in l for l in st2['labels']), f'自定义站没出现在表里：{st2["labels"]}'
         pg.screenshot(path=f'{OUT}/nomirror-113-added.png')
@@ -238,7 +238,7 @@ def main():
         pg.wait_for_timeout(800)
         rows2 = pg.evaluate(ROUTES)
         print(f'[4] 回下载面板 {rows2["count"]} 行：{rows2["labels"]}')
-        assert rows2['count'] == 8, f'应为 6 个默认加速 + 自定义 + 官方 8 行，实际 {rows2["count"]} 条'
+        assert rows2['count'] == 6, f'应为 4 个默认加速 + 自定义 + 官方 6 行，实际 {rows2["count"]} 条'
         assert '我的加速' in rows2['labels'], f'自己填的站没出现：{rows2["labels"]}'
         assert '官方' in rows2['labels'][-1], f'官方不在最后：{rows2["labels"]}'
 

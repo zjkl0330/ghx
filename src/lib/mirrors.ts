@@ -85,31 +85,26 @@ export const OFFICIAL_MIRROR: MirrorDef = {
 }
 
 /**
- * 应用首次启动时补入的默认加速站。
+ * 应用首次启动时补入的默认公共加速站（2026-12 实测可用）。
  *
- * 2026-12 实测可用的站点才列进来：自建 Cloudflare Workers（新旧两个域名）
- * 与四个公共 URL 型反代。探测不通/返回错误页的旧站不再塞回默认列表。
- * 不放进 BUILTIN_MIRRORS：由启动流程按一次性标记写入本机站点表，
- * 这样老用户升级也能拿到，用户主动删掉后也不会被反复加回来。
+ * 自建 Cloudflare Workers 只给作者私用，不再随应用默认分发；
+ * 只在加速站面板提供自建同款源码仓库入口。
  */
 export const DEFAULT_ACCEL_MIRRORS: MirrorDef[] = [
   {
-    id: 'zjkl',
-    label: '默认加速',
-    base: 'https://gh.zjkl.dpdns.org',
-    style: 'path',
-    page: true,
-    note: 'Cloudflare Workers 自建代理',
-    source: 'https://github.com/zjkl0330/hosts',
+    id: 'gh-proxy-org',
+    label: 'gh-proxy.org',
+    base: 'https://gh-proxy.org',
+    style: 'url',
+    note: '公共反代',
     default: true,
   },
   {
-    id: 'zjkl-old',
-    label: '自建备线',
-    base: 'https://gh.zjkl0330.dpdns.org',
-    style: 'path',
-    page: true,
-    note: '旧版 Cloudflare Workers 备线',
+    id: 'ghproxy-monkeyray',
+    label: 'ghproxy.monkeyray.net',
+    base: 'https://ghproxy.monkeyray.net',
+    style: 'url',
+    note: '公共反代',
     default: true,
   },
   {
@@ -128,26 +123,45 @@ export const DEFAULT_ACCEL_MIRRORS: MirrorDef[] = [
     note: '公共反代',
     default: true,
   },
-  {
-    id: 'gh-proxy-org',
-    label: 'gh-proxy.org',
-    base: 'https://gh-proxy.org',
-    style: 'url',
-    note: '公共反代',
-    default: true,
-  },
-  {
-    id: 'ghproxy-monkeyray',
-    label: 'ghproxy.monkeyray.net',
-    base: 'https://ghproxy.monkeyray.net',
-    style: 'url',
-    note: '公共反代',
-    default: true,
-  },
 ]
 
-/** 主推的默认加速站（兼容旧导入） */
+/** 自建同款源码仓库（只在面板展示，不作为默认站分发） */
+export const SELF_HOST_SOURCE_URL = 'https://github.com/zjkl0330/hosts'
+
+/** 自建站（作者私用，界面仅作为源码参考，不进入默认列表） */
+export const SELF_HOST_MIRROR: MirrorDef = {
+  id: 'zjkl',
+  label: '自建加速',
+  base: 'https://gh.zjkl.dpdns.org',
+  style: 'path',
+  page: true,
+  note: 'Cloudflare Workers 自建代理',
+  source: SELF_HOST_SOURCE_URL,
+}
+
+/** 主推默认站（兼容旧导入） */
 export const DEFAULT_ACCEL_MIRROR: MirrorDef = DEFAULT_ACCEL_MIRRORS[0]
+
+const PRIVATE_DEFAULT_BASES = new Set([
+  'https://gh.zjkl.dpdns.org',
+  'https://gh.zjkl0330.dpdns.org',
+])
+
+/** 是否是曾被我们自动加入的自建站地址 */
+export function isPrivateDefaultMirror(base: string): boolean {
+  return PRIVATE_DEFAULT_BASES.has(normalizeBase(base).toLowerCase())
+}
+
+/**
+ * 清掉旧版本自动补入的自建默认站。
+ * 只删 `default=true` 且地址是作者自建站的条目；用户自己手动填的同地址条目保留。
+ */
+export function stripPrivateDefaultMirrors(store: MirrorStore): { store: MirrorStore; changed: boolean } {
+  const before = store.custom ?? []
+  const custom = before.filter((m) => !(m.default && isPrivateDefaultMirror(m.base)))
+  if (custom.length === before.length) return { store, changed: false }
+  return { store: { ...store, custom }, changed: true }
+}
 
 /**
  * 内置站点表：只有官方直连。

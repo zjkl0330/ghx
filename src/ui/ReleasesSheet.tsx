@@ -141,6 +141,8 @@ function ReleaseNotes({
 
 export function ReleasesSheet(p: Props) {
   const [list, setList] = useState<Release[]>([])
+  /** 发行版列表筛选：默认全部，可只看正式版（排除预发行与草稿） */
+  const [onlyStable, setOnlyStable] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<number | null>(null)
@@ -168,6 +170,7 @@ export function ReleasesSheet(p: Props) {
   const [dropTag, setDropTag] = useState(true)
   /** 待确认删除的附件 id */
   const [confirmAsset, setConfirmAsset] = useState<number | null>(null)
+  const shown = onlyStable ? list.filter((r) => !r.prerelease && !r.draft) : list
 
   /**
    * 长按附件复制直链。
@@ -454,6 +457,20 @@ export function ReleasesSheet(p: Props) {
           <b>全部发行版</b>
           <button onClick={() => void load(true)}>刷新</button>
         </div>
+        <div className="chips" style={{ paddingTop: 0, paddingBottom: 4 }}>
+          <button
+            className={`chip${!onlyStable ? ' on' : ''}`}
+            onClick={() => setOnlyStable(false)}
+          >
+            全部
+          </button>
+          <button
+            className={`chip${onlyStable ? ' on' : ''}`}
+            onClick={() => setOnlyStable(true)}
+          >
+            只看正式版
+          </button>
+        </div>
 
         {loading && list.length === 0 && <div className="hint">正在读取…</div>}
         {!loading && list.length === 0 && !error && (
@@ -461,9 +478,14 @@ export function ReleasesSheet(p: Props) {
             还没有发行版。打一个 tag 或点上面的「新建发行版」。
           </div>
         )}
+        {!loading && list.length > 0 && shown.length === 0 && !error && (
+          <div className="hint" style={{ padding: '10px 0' }}>
+            当前只有预发行或草稿；切到「全部」可以查看。
+          </div>
+        )}
 
         <div className="rel-list">
-          {list.map((r) => {
+          {shown.map((r) => {
             const primary = pickAsset(r.assets)
             const open = expanded === r.id
             const editing = editId === r.id

@@ -991,14 +991,13 @@ describe('测速后的换站规则', () => {
 })
 
 describe('默认加速站', () => {
-  it('首次补入全部默认站，带源码仓库地址；重复执行不重复添加', () => {
+  it('首次补入全部默认公共站；重复执行不重复添加', () => {
     const first = ensureDefaultAccels(EMPTY_STORE)
     expect(first.changed).toBe(true)
     expect(first.store.custom).toHaveLength(DEFAULT_ACCEL_MIRRORS.length)
     expect(first.store.custom[0].base).toBe(DEFAULT_ACCEL_MIRROR.base)
-    expect(first.store.custom[0].source).toBe('https://github.com/zjkl0330/hosts')
     expect(first.store.custom.some((m) => m.base === 'https://ghproxy.net')).toBe(true)
-    expect(first.store.custom.some((m) => m.base === 'https://gh.zjkl0330.dpdns.org')).toBe(true)
+    expect(first.store.custom.some((m) => m.base.includes('dpdns'))).toBe(false)
     const again = ensureDefaultAccels(first.store)
     expect(again.changed).toBe(false)
     expect(again.store.custom).toHaveLength(DEFAULT_ACCEL_MIRRORS.length)

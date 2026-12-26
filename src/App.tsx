@@ -53,6 +53,7 @@ import {
   EMPTY_STORE,
   ensureDefaultAccels,
   effectiveMirrors,
+  isPrivateDefaultMirror,
   mirrorCandidates,
   mirrorDefFor,
   hasOnlyLocked,
@@ -71,6 +72,7 @@ import {
   setMirrorRegistry,
   snapshotFresh,
   snapshotOf,
+  stripPrivateDefaultMirrors,
   type MirrorStore,
   type ProbeResult,
 } from './lib/mirrors'
@@ -260,6 +262,7 @@ import type { StarSyncPlan } from './lib/star-sync'
 import { forkSyncStateFromCompare, type ForkSyncState } from './lib/fork-update'
 import { mergeUpstreamToast } from './lib/repo-meta'
 import { buildForkReminders, pickForkCheckTargets } from './lib/fork-reminder'
+import { splitRepo } from './lib/app-updates'
 import {
   moveToken as moveTokenOrder,
   normalizeOrder,
@@ -2086,7 +2089,18 @@ export default function App() {
             void kv.set(MIRROR_KEY, mig.selected)
           }
         }
-        // 加回默认加速站（Cloudflare Workers 自建代理，源码 zjkl0330/hosts）。
+        // 之前版本自动补入的自建默认站只供作者私用：清掉带 default 标记的条目，
+        // 用户手动填写的同地址站点保留；当前选中项若指向它，改回新的公共默认站。
+        const cleanedMirrors = stripPrivateDefaultMirrors(nextStore)
+        if (cleanedMirrors.changed) {
+          nextStore = cleanedMirrors.store
+          void kv.set(MIRROR_STORE_KEY, serializeMirrorStore(nextStore))
+          if (isPrivateDefaultMirror(nextMirror)) {
+            nextMirror = DEFAULT_ACCEL_MIRROR.base
+            void kv.set(MIRROR_KEY, nextMirror)
+          }
+        }
+        // 加回默认公共加速站（自建站只供作者私用，不随包分发）。
         // 只在首次升级后补一次；用户删掉它以后不会每次启动都冒出来。
         if (savedDefaultAccel !== '1') {
           const seeded = ensureDefaultAccels(nextStore)
@@ -5692,9 +5706,25 @@ export default function App() {
       {sheet === 'apkstore' && (
         <ApkStoreSheet
           kv={kvRef.current}
+          client={client ?? guestClient}
           onClose={() => closeSheetTo('none')}
           // 从商店钻进来：关掉详情回到应用清单，而不是一步掉回热门页
           onOpenApp={(app) => openDetail(apkAppToRepo(app), 'apkstore')}
+          onDownloadUpdate={(entry, release, asset) => {
+            const r = splitRepo(entry.repo)
+            if (!r) return
+            openDownload(
+              assetTarget({
+                mirror,
+                owner: r.owner,
+                repo: r.name,
+                tag: release.tag_name,
+                asset: asset.name,
+                size: asset.size,
+              }),
+              'apkstore',
+            )
+          }}
         />
       )}
 

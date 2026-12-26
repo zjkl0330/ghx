@@ -112,9 +112,9 @@ def run() -> None:
             store2 = json.loads(kv2.get('ghx.mirror.store') or '{"overrides":{},"custom":[]}')
             print('新装后站点表：', [c['base'] for c in store2.get('custom', [])] or '（空）')
             bases2 = [c['base'] for c in store2.get('custom', [])]
-            assert len(bases2) == 6 and 'https://gh.zjkl.dpdns.org' in bases2, '新装应补入全部默认加速站'
+            assert len(bases2) == 4 and 'https://gh-proxy.org' in bases2, '新装应补入全部默认公共加速站'
             assert not store2.get('overrides'), '新装不该有改地址记录'
-            assert kv2.get('ghx.mirror') == 'https://gh.zjkl.dpdns.org', '新装默认应选中默认加速站'
+            assert kv2.get('ghx.mirror') == 'https://gh-proxy.org', '新装默认应选中默认公共加速站'
             print('新装选中：', kv2.get('ghx.mirror'))
             fresh.close()
             br.close()

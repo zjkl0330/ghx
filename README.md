@@ -51,7 +51,7 @@ Android 与 Windows 上的 GitHub 本地控制台。不给网页版当壳，直�
 
 - **Android**：从 [Releases](https://github.com/zjkl0330/ghx/releases) 下载 `ghx-<版本>-debug.apk`，要求 Android 6.0+（minSdk 23）。
 - **国内镜像**：GitHub 下载不完整、手机提示「安装包已损坏」时，用 [feedback.zjkl.qzz.io/apk/2.0.4](https://feedback.zjkl.qzz.io/apk/2.0.4)，同一个包（21.4 MB）。
-- **内置加速站**：首次启动自带 6 个实测可用的加速站（自建 Cloudflare Workers：`gh.zjkl.dpdns.org` / `gh.zjkl0330.dpdns.org`，以及 `ghproxy.net`、`gh-proxy.com`、`gh-proxy.org`、`ghproxy.monkeyray.net`）；自建源码仓库见 [zjkl0330/hosts](https://github.com/zjkl0330/hosts)，也可以在设置里自己增删改。
+- **内置加速站**：首次启动自带 4 个实测可用的公共加速站（`gh-proxy.org`、`ghproxy.monkeyray.net`、`ghproxy.net`、`gh-proxy.com`）；自建同款源码仓库见 [zjkl0330/hosts](https://github.com/zjkl0330/hosts)，也可以在设置里自己增删改。
 - **Windows**：从 [Releases](https://github.com/zjkl0330/ghx/releases) 下载 `ghx-<版本>-win-x64.exe`，单文件免安装，要求 Windows 10 / 11 x64。
 - **官网**：[zjkl0330.github.io/ghx](https://zjkl0330.github.io/ghx/)，安装包仍只从 Releases 取。
 

@@ -9,6 +9,7 @@ import {
   mirrorLabel,
   normalizeBase,
   pickFastest,
+  SELF_HOST_SOURCE_URL,
   setMirrorBase,
   resetMirrorBase,
   addCustomMirror,
@@ -404,6 +405,18 @@ export function MirrorSheet(p: Props) {
             </div>
           </div>
         )}
+
+        <button
+          className="linkrow"
+          style={{ marginTop: 8 }}
+          onClick={() => p.onOpenUrl?.(SELF_HOST_SOURCE_URL)}
+        >
+          <span className="linkrow-main">
+            <b>自建同款源码仓库</b>
+            <i>Cloudflare Workers GitHub 代理，含访问密钥、边缘缓存与 IP 授权</i>
+          </span>
+          <Icon name="external" size={14} />
+        </button>
 
         <div className="btns">
           <button className="btn primary block" onClick={p.onClose}>
