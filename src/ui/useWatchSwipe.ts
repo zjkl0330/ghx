@@ -2,10 +2,10 @@ import { useEffect, useRef } from 'react'
 import { decideSwipe, type SwipeKind } from '../lib/swipe'
 
 /**
- * 手表横向手势。
+ * 横向手势（手表与手机主界面共用）。
  *
- * 只在手表形态挂载：手机上左右滑是系统返回手势的地盘，列表里还有各种横滑
- * 操作，再套一层自家手势只会打架。
+ * 手机上系统返回手势占用屏幕边缘，所以手机模式传 edgeGuard 跳过边缘起手，
+ * 从内容区左右滑仍然可以切页签 / 返回；列表里的横滚容器与输入框一律让路。
  *
  * 为什么用 touch 事件而不是 pointer：
  * 默认 `touch-action` 会把横向手势也交给原生滚动。Chromium 判定「这是滚动」
@@ -75,12 +75,15 @@ export function useWatchSwipe(
   enabled: boolean,
   env: SwipeEnv,
   onSwipe: (kind: SwipeKind) => void,
+  opts?: { edgeGuard?: boolean },
 ): void {
   // 回调与层级每帧都会变，监听只装一次，所以经 ref 读最新值
   const envRef = useRef(env)
   envRef.current = env
   const cbRef = useRef(onSwipe)
   cbRef.current = onSwipe
+  const edgeGuardRef = useRef(opts?.edgeGuard === true)
+  edgeGuardRef.current = opts?.edgeGuard === true
 
   useEffect(() => {
     if (!enabled) return
@@ -104,6 +107,11 @@ export function useWatchSwipe(
       live = null
       if (e.touches.length !== 1) return
       const touch = e.touches[0]
+      // 手机：屏幕边缘留给系统返回手势，避免一次滑动触发两次返回
+      if (edgeGuardRef.current) {
+        const w = window.innerWidth || document.documentElement.clientWidth
+        if (touch.clientX < 24 || touch.clientX > w - 24) return
+      }
       const target = e.target instanceof Element ? e.target : null
       if (target?.closest(SKIP_SELECTOR)) return
       // 先记下是不是落在横滚容器里，方向不明时还不能决定让不让路

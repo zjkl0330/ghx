@@ -339,6 +339,7 @@ public class MainActivity extends BridgeActivity {
         if (path == null || path.isEmpty()) return;
         // 消费掉：旋转屏幕、再次进前台都会重新派发 intent，不摘掉会反复弹安装器
         intent.removeExtra(EXTRA_INSTALL_PATH);
+        DownloadHub.clearPendingAutoInstall(path);
         pendingInstall = path;
         tryInstallPending();
     }
@@ -389,6 +390,10 @@ public class MainActivity extends BridgeActivity {
 
         // 刚从「安装未知应用」设置页回来：放行了就接着装，不用用户再点一次
         try {
+            if (pendingInstall == null) {
+                String auto = DownloadHub.takePendingAutoInstall();
+                if (auto != null && !auto.isEmpty()) pendingInstall = auto;
+            }
             if (pendingInstall != null && ApkInstaller.canInstall(this)) {
                 tryInstallPending();
             }

@@ -258,6 +258,25 @@ public class DownloadService extends Service {
         } catch (Exception ignored) {
             // 同上
         }
+        /*
+         * 后台下载（用户已经关掉下载面板）：APK 完成后主动尝试跳安装器。
+         * Android 10+ 可能拦截后台启动 Activity，所以同时记下 pending；
+         * MainActivity 下次回到前台会补装。面板还开着时由 JS 负责安装，不在这里抢。
+         */
+        if (!cancelled && error == null && path != null
+                && path.toLowerCase(Locale.US).endsWith(".apk")
+                && DownloadHub.isBackgroundInstall()) {
+            try {
+                DownloadHub.setPendingAutoInstall(path);
+                Intent open = new Intent(this, MainActivity.class);
+                open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
+                open.putExtra(MainActivity.EXTRA_INSTALL_PATH, path);
+                startActivity(open);
+            } catch (Throwable ignored) {
+                // 后台启动被系统拦下时，等用户回到 App 再补装
+            }
+        }
         stopSelf();
     }
 

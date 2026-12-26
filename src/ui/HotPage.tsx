@@ -3,6 +3,7 @@ import { useKeptState } from './useKept'
 import type { GitHubClient, GitHubError } from '../lib/api'
 import { loadApkStore, type ApkStore } from '../lib/apkstore'
 import { descText, pickDescItems } from '../lib/desc'
+import { compactNumber } from '../lib/format'
 import { isCommitEnter } from '../lib/ime'
 import {
   HOT_FRESH,
@@ -41,10 +42,13 @@ import {
   fetchTrend,
   isRemoteTrendSource,
   loadTrendEntry,
+  parseRepoStats,
   peekTrend,
+  repoStatsQuery,
   saveTrendEntry,
   trendKey,
   trendPeriod,
+  type RepoStat,
   type TrendItem,
   type TrendSourceId,
 } from '../lib/trends'
@@ -112,6 +116,13 @@ function relTime(iso: string | undefined): string {
  * 30 条一页，第 33 页正好用满 —— 到这里就收手，别去撞那个错。
  */
 const SEARCH_FLOOR = 1000
+
+/**
+ * HelloGitHub 精选没有 star / fork / 语言。打开榜单时用 GitHub 补一次，
+ * 缓存 30 分钟；榜单本身仍按原接口展示，不因为补数失败而消失。
+ */
+const HELLO_STATS_CACHE = new Map<string, { at: number; stat: RepoStat }>()
+const HELLO_STATS_TTL = 30 * 60_000
 
 /**
  * 追加下一页时按 id 去重。
@@ -305,6 +316,124 @@ export function HotPage(p: Props) {
     setTotal(items.length)
     setAt(stamp)
   }, [])
+
+  /**
+   * 精选（HelloGitHub）不返回星数 / fork / 语言：列表加载后批量向 GitHub
+   * 补一次。有令牌走 GraphQL（一页一次请求），没有令牌退回 REST 前 8 条；
+   * 失败就保持原样，详情页打开时还会单独补该仓库。
+   */
+  const statsTried = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    if (source !== 'hellogithub' || searchMode || !p.client || repos.length === 0) return
+    const need = repos
+      .filter((r) => {
+        const it = extra.get(r.full_name)
+        return !!it && it.stars === null && !statsTried.current.has(r.full_name)
+      })
+      .slice(0, 30)
+    if (need.length === 0) return
+    for (const r of need) statsTried.current.add(r.full_name)
+
+    let alive = true
+    const applyStats = (map: Map<string, RepoStat>) => {
+      if (!alive || map.size === 0) return
+      setExtra((prev) => {
+        const next = new Map(prev)
+        for (const [full, st] of map) {
+          const it = next.get(full)
+          if (!it) continue
+          next.set(full, {
+            ...it,
+            stars: st.stars,
+            repo: {
+              ...it.repo,
+              stargazers_count: st.stars,
+              forks_count: st.forks,
+              language: st.language ?? it.repo.language,
+            },
+          })
+        }
+        return next
+      })
+      setRepos((prev) =>
+        prev.map((r) => {
+          const st = map.get(r.full_name)
+          return st
+            ? {
+                ...r,
+                stargazers_count: st.stars,
+                forks_count: st.forks,
+                language: st.language ?? r.language,
+              }
+            : r
+        }),
+      )
+    }
+
+    void (async () => {
+      const cached = new Map<string, RepoStat>()
+      const missing: Repo[] = []
+      for (const r of need) {
+        const hit = HELLO_STATS_CACHE.get(r.full_name)
+        if (hit && Date.now() - hit.at < HELLO_STATS_TTL) cached.set(r.full_name, hit.stat)
+        else missing.push(r)
+      }
+      if (cached.size > 0) applyStats(cached)
+      if (missing.length === 0) return
+
+      const fetched = new Map<string, RepoStat>()
+      const put = (full: string, stat: RepoStat) => {
+        fetched.set(full, stat)
+        HELLO_STATS_CACHE.set(full, { at: Date.now(), stat })
+      }
+      let rest = missing
+      const client = p.client
+      if (!client) return
+      const c = client
+      if (client?.authToken && client.graphqlUrl) {
+        try {
+          const req = repoStatsQuery(missing)
+          if (req) {
+            const { data } = await client.graphql<Record<string, unknown>>(req.query)
+            const parsed = parseRepoStats(data, req.aliases, req.fullNames)
+            for (const [full, stat] of parsed) put(full, stat)
+            rest = missing.filter((r) => !parsed.has(r.full_name))
+          }
+        } catch {
+          // GraphQL 不可用时退回下面的 REST
+        }
+      }
+      if (rest.length > 0) {
+        const targets = rest.slice(0, 8)
+        let idx = 0
+        async function worker() {
+          while (idx < targets.length) {
+            const r = targets[idx]
+            idx += 1
+            const [owner, name] = r.full_name.split('/')
+            if (!owner || !name) continue
+            try {
+              const { data } = await c.repo(owner, name)
+              if (data) {
+                put(r.full_name, {
+                  stars: data.stargazers_count ?? 0,
+                  forks: data.forks_count ?? 0,
+                  language: data.language ?? null,
+                })
+              }
+            } catch {
+              // 单条失败不挡其它条目
+            }
+          }
+        }
+        await Promise.all([worker(), worker(), worker()])
+      }
+      if (alive && fetched.size > 0) applyStats(fetched)
+    })()
+    return () => {
+      alive = false
+    }
+  }, [extra, p.client, repos, searchMode, source])
 
   /** 换组合时先把那一份缓存贴上来：点下去就换，不等网络 */
   const applyCached = useCallback(
@@ -1193,6 +1322,7 @@ export function HotPage(p: Props) {
                     <span className="row-meta">
                       {r.language && <span>{r.language}</span>}
                       {stars !== null && <span>★ {stars}</span>}
+                      {r.forks_count > 0 && <span>Fork {compactNumber(r.forks_count)}</span>}
                       {third ? (
                         <>
                           {it?.delta && <span className="hot-rate">{it.delta}</span>}

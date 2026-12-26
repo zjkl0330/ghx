@@ -4148,7 +4148,7 @@ export default function App() {
   useWatchDock(watchOn && unlocked)
 
   useWatchSwipe(
-    watchOn && unlocked,
+    unlocked,
     {
       depth: routeStack.length > 0 || watchOverlay ? 1 : 0,
       tabIndex: tabs.indexOf(tab),
@@ -4164,6 +4164,8 @@ export default function App() {
       if (next === 'pipelines') openPipelines(pipelineRepo ?? repos[0] ?? null)
       else go(next)
     },
+    // 手机边缘留给系统返回手势，内容区左右滑与手表一致
+    { edgeGuard: !watchOn },
   )
 
   // 简介机翻：只翻当前列表前 30 条 + 正在看的详情，结果按 full_name 索引。

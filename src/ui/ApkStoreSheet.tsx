@@ -237,6 +237,7 @@ export function ApkStoreSheet(p: {
                       ★ {compactNumber(a.stars)}
                       {a.language ? ` · ${a.language}` : ''}
                     </span>
+                    {a.forks > 0 && <span className="shop-stars">Fork {compactNumber(a.forks)}</span>}
                     {a.platforms.map((pf) => (
                       <span className="shop-plat" key={pf}>
                         {APK_PLATFORM_LABEL[pf]}

@@ -105,6 +105,10 @@ final class DownloadHub {
     private static volatile boolean resumed;
     /** 安装调起后待清理的包；用户从安装器回来且确认装上了才删 */
     private static volatile String pendingCleanup;
+    /** 下载面板已关闭、完全交给后台：APK 完成后自动调起安装器 */
+    private static volatile boolean backgroundInstall;
+    /** 后台完成但安装器还没成功调起：等 MainActivity 回到前台再补一次 */
+    private static volatile String pendingAutoInstall;
 
     private static PowerManager.WakeLock wake;
     private static WifiManager.WifiLock wifi;
@@ -186,6 +190,29 @@ final class DownloadHub {
         return cancelled;
     }
 
+    /** 页面关闭进入后台下载时由插件置位；新下载开始会重置 */
+    static void setBackgroundInstall(boolean on) {
+        backgroundInstall = on;
+    }
+
+    static boolean isBackgroundInstall() {
+        return backgroundInstall;
+    }
+
+    static void setPendingAutoInstall(String path) {
+        pendingAutoInstall = path;
+    }
+
+    static String takePendingAutoInstall() {
+        String p = pendingAutoInstall;
+        pendingAutoInstall = null;
+        return p;
+    }
+
+    static void clearPendingAutoInstall(String path) {
+        if (path != null && path.equals(pendingAutoInstall)) pendingAutoInstall = null;
+    }
+
     /**
      * 开始下载。已经有一条在跑时返回 false，调用方应当告诉用户「已有下载在进行」，
      * 而不是悄悄把上一条掐掉 —— 用户可能是从另一个仓库点进来的。
@@ -199,6 +226,8 @@ final class DownloadHub {
             cancelled = false;
             running = true;
             hasResult = false;
+            backgroundInstall = false;
+            pendingAutoInstall = null;
             lastError = null;
             lastPath = null;
             outPath = null;

@@ -36,6 +36,7 @@ import {
   nativeDownloadAvailable,
   saveToPublic,
   shareApk,
+  setDownloadBackground,
   takePendingDownload,
 } from '../lib/native-download'
 import { appendRecord, makeRecord, recordFromPending } from '../lib/dl-history'
@@ -115,6 +116,8 @@ export function DownloadSheet(p: Props) {
   const [resumeAt, setResumeAt] = useState(0)
   const cancelledRef = useRef(false)
   const aliveRef = useRef(true)
+  const phaseRef = useRef(phase)
+  phaseRef.current = phase
 
   useEffect(() => {
     aliveRef.current = true
@@ -122,6 +125,17 @@ export function DownloadSheet(p: Props) {
       aliveRef.current = false
     }
   }, [])
+
+  /**
+   * 下载中关闭面板（「后台下载」、点遮罩或右上角 X）后，把后续安装交给原生：
+   * DownloadService 完成时会尝试直接跳安装器，失败则等 App 回前台补装。
+   */
+  useEffect(
+    () => () => {
+      if (phaseRef.current === 'downloading') void setDownloadBackground(true)
+    },
+    [],
+  )
 
   /**
    * 进来先对账。
@@ -740,7 +754,13 @@ export function DownloadSheet(p: Props) {
               <button className="btn ghost" onClick={() => void cancel()}>
                 取消下载
               </button>
-              <button className="btn primary" onClick={p.onClose}>
+              <button
+                className="btn primary"
+                onClick={() => {
+                  void setDownloadBackground(true)
+                  p.onClose()
+                }}
+              >
                 <Icon name="download" size={14} />
                 后台下载
               </button>

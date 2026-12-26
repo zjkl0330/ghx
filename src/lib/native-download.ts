@@ -126,6 +126,8 @@ interface DownloaderBridge {
   list(): Promise<DlDirInfo>
   clear(): Promise<DlClearResult>
   takePending(): Promise<{ raw?: string }>
+  /** 面板关闭交给后台时置位：APK 下完后原生服务会自动尝试跳安装器 */
+  setBackground(o: { on: boolean }): Promise<void>
   notifyState(): Promise<{ needed: boolean; granted: boolean; enabled: boolean; visible: boolean }>
   openNotifySettings(): Promise<void>
   addListener(
@@ -263,6 +265,16 @@ export async function shareApk(path: string): Promise<InstallResult & { exported
     return await Downloader.share({ path })
   } catch (err) {
     throw new Error(humanError(err))
+  }
+}
+
+/** 下载面板已经关闭、完全交给后台：让原生在 APK 完成后自动跳安装器 */
+export async function setDownloadBackground(on: boolean): Promise<void> {
+  if (!nativeDownloadAvailable()) return
+  try {
+    await Downloader.setBackground({ on })
+  } catch {
+    // 旧原生壳没有这个方法时保持原行为：通知栏点安装
   }
 }
 

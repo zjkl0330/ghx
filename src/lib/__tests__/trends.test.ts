@@ -9,6 +9,8 @@ import {
   loadTrendEntry,
   parseGitStock,
   parseHelloGitHub,
+  parseRepoStats,
+  repoStatsQuery,
   parseTrendEntry,
   peekTrend,
   saveTrendEntry,
@@ -345,5 +347,35 @@ describe('来源表', () => {
     expect(isRemoteTrendSource('github')).toBe(false)
     expect(isRemoteTrendSource('ossinsight')).toBe(false)
     expect(isRemoteTrendSource(undefined)).toBe(false)
+  })
+})
+
+describe('仓库统计批量补全', () => {
+  it('把多个仓库拼成一个 GraphQL 查询并转义名字', () => {
+    const req = repoStatsQuery([
+      { full_name: 'a/b' },
+      { full_name: 'c/d' },
+      { full_name: 'a/b' },
+      { full_name: 'bad' },
+    ])
+    expect(req).not.toBeNull()
+    expect(req?.aliases).toEqual(['r0', 'r1'])
+    expect(req?.fullNames).toEqual(['a/b', 'c/d'])
+    expect(req?.query).toContain('r0: repository(owner: "a", name: "b")')
+    expect(req?.query).toContain('stargazerCount forkCount primaryLanguage')
+  })
+
+  it('解析星数、fork 与语言；缺失的别名跳过', () => {
+    const req = repoStatsQuery([{ full_name: 'a/b' }, { full_name: 'c/d' }])!
+    const got = parseRepoStats(
+      {
+        r0: { stargazerCount: 123, forkCount: 45, primaryLanguage: { name: 'Rust' } },
+        r1: null,
+      },
+      req.aliases,
+      req.fullNames,
+    )
+    expect(got.get('a/b')).toEqual({ stars: 123, forks: 45, language: 'Rust' })
+    expect(got.has('c/d')).toBe(false)
   })
 })

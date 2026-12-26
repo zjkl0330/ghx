@@ -241,6 +241,27 @@ export function RepoDetailSheet(p: Props) {
   }, [p.client, owner, name])
 
   /**
+   * 第三方榜单、APK 商店、应用更新目录给的是「列表快照」：id 为负数，
+   * star / fork / 语言可能缺失或是 0。打开详情后用完整仓库接口补一次，
+   * 否则用户会看到 ★ 0、Fork 0、语言 —，以为数据没加载。
+   */
+  useEffect(() => {
+    if (!p.client || p.repo.id >= 0) return
+    let alive = true
+    p.client
+      .repo(owner, name)
+      .then(({ data }) => {
+        if (alive && data) p.onChanged({ ...p.repo, ...data })
+      })
+      .catch(() => {
+        // 仓库被删、转私有或网络失败时保留列表快照，不弹错打断浏览
+      })
+    return () => {
+      alive = false
+    }
+  }, [p.client, owner, name, p.repo.id, p.onChanged])
+
+  /**
    * fork 的上游状态。
    *
    * 两件事分开取、各自容错：compare 拿「落后 N 个提交」，latest release 拿「上游最新版本」。

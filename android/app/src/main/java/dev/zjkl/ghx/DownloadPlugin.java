@@ -187,6 +187,21 @@ public class DownloadPlugin extends Plugin {
         }
     }
 
+    /**
+     * 下载面板关闭、交给后台时调用；APK 下完后 DownloadService 会尝试自动
+     * 跳转安装器。新下载开始会自动清掉这个标记。
+     */
+    @PluginMethod
+    public void setBackground(PluginCall call) {
+        try {
+            Boolean on = call.getBoolean("on");
+            DownloadHub.setBackgroundInstall(on == null || on);
+            call.resolve();
+        } catch (Throwable t) {
+            call.reject("设置后台下载状态失败: " + t);
+        }
+    }
+
     /** 历史记录里那些落盘文件还在不在（用户可能清理过 App 存储） */
     @PluginMethod
     public void exists(PluginCall call) {

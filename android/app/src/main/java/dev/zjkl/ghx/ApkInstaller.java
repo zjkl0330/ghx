@@ -1,6 +1,7 @@
 package dev.zjkl.ghx;
 
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
@@ -111,33 +112,40 @@ final class ApkInstaller {
             r.error = "文件不存在或为空";
             return r;
         }
-        /*
-         * 「安装未知应用」这个开关只跟 APK 有关。
-         *
-         * 这条 share 现在也被 CI 产物（zip）用着 —— 对 zip 去要安装权限，
-         * 用户会看到一句完全不相干的「允许安装未知应用」，然后把下载失败的原因
-         * 归到 App 身上。非 APK 直接按普通文件分享。
-         */
-        boolean apk = f.getName().toLowerCase(Locale.US).endsWith(".apk");
-        if (apk && !canInstall(act)) {
-            // 交给别的软件也要用户点「打开」，但系统限制一样存在：先把他送到开关
-            act.startActivity(new Intent(
-                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:" + act.getPackageName())));
-            r.needPermission = true;
-            return r;
-        }
         try {
             String mime = ApkExporter.mimeOf(f.getName());
-            String uri = ApkExporter.export(act, f.getParentFile(), f.getName(), mime);
-            Intent i = ApkExporter.viewIntent(act, f.getName(), mime);
-            if (i == null) throw new IllegalStateException("导出后找不到条目");
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            /*
+             * 分享/用其他应用打开不要求 ghx 自己有「安装未知应用」权限 —— 那是
+             * 本应用调安装器才需要的。以前先卡这道权限，用户只是想换个文件管理器
+             * 打开也会被送去设置页；现在直接走 FileProvider。
+             *
+             * 公共「下载/ghx」的副本仍然尽力投一份，方便文件管理器查找；但它
+             * 只是附带结果，失败也不该阻止打开（部分 ROM 的 MediaStore 会拒收）。
+             */
+            boolean exported = false;
+            try {
+                exported = ApkExporter.export(act, f.getParentFile(), f.getName(), mime) != null;
+            } catch (Throwable ignored) {
+                // 公共目录导出失败不挡分享
+            }
+            Uri uri = null;
+            try {
+                uri = FileProvider.getUriForFile(act, act.getPackageName() + ".fileprovider", f);
+            } catch (Throwable ignored) {
+                // 个别 ROM 的 FileProvider 路径异常时退回公共副本
+            }
+            if (uri == null && exported) uri = ApkExporter.publicUri(act, f.getName());
+            if (uri == null) throw new IllegalStateException("找不到可分享的文件地址");
+
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, mime);
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            i.setClipData(ClipData.newRawUri(f.getName(), uri));
             Intent chooser = Intent.createChooser(i, "用哪个应用打开 " + f.getName());
-            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
             act.startActivity(chooser);
             r.opened = true;
-            r.exported = uri != null;
+            r.exported = exported;
             return r;
         } catch (Exception e) {
             r.error = "无法分享：" + e.getMessage();

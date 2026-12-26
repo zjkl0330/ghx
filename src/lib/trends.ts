@@ -134,6 +134,73 @@ export interface TrendFetchResult {
   hasMore: boolean
 }
 
+/** 仓库的补充统计（第三方榜单不提供 star / fork / 语言时，用 GitHub 补） */
+export interface RepoStat {
+  stars: number
+  forks: number
+  language: string | null
+}
+
+export interface RepoStatsRequest {
+  query: string
+  /** GraphQL 别名，如 r0、r1 */
+  aliases: string[]
+  /** 与 aliases 一一对应的仓库全名 */
+  fullNames: string[]
+}
+
+/**
+ * 拼一个批量仓库统计查询。
+ *
+ * HelloGitHub 的精选接口没有 star / fork / 语言，逐条走 REST 一页就要 30 次请求；
+ * GraphQL 把这些别名塞进一次查询，成本仍按一次算。仓库名用 JSON.stringify
+ * 转义，避免名字里的引号破坏查询。
+ */
+export function repoStatsQuery(repos: Array<{ full_name: string }>): RepoStatsRequest | null {
+  const rows: Array<{ owner: string; name: string; full: string }> = []
+  const seen = new Set<string>()
+  for (const r of repos) {
+    const full = (r.full_name ?? '').trim()
+    if (!full || seen.has(full.toLowerCase())) continue
+    const [owner, name] = full.split('/')
+    if (!owner || !name) continue
+    seen.add(full.toLowerCase())
+    rows.push({ owner, name, full })
+    if (rows.length >= 50) break
+  }
+  if (rows.length === 0) return null
+  const aliases = rows.map((_, i) => `r${i}`)
+  const fields = rows
+    .map(
+      (r, i) =>
+        `  ${aliases[i]}: repository(owner: ${JSON.stringify(r.owner)}, name: ${JSON.stringify(r.name)}) { stargazerCount forkCount primaryLanguage { name } }`,
+    )
+    .join('\n')
+  return {
+    query: `query {\n${fields}\n}`,
+    aliases,
+    fullNames: rows.map((r) => r.full),
+  }
+}
+
+/** 解析批量统计结果；缺失的别名（仓库被删/无权限）直接跳过，不编造 0 */
+export function parseRepoStats(data: unknown, aliases: string[], fullNames: string[]): Map<string, RepoStat> {
+  const out = new Map<string, RepoStat>()
+  if (!isObj(data)) return out
+  for (let i = 0; i < aliases.length; i += 1) {
+    const full = fullNames[i]
+    if (!full) continue
+    const node = data[aliases[i]]
+    if (!isObj(node)) continue
+    const stars = num(node.stargazerCount)
+    const forks = num(node.forkCount)
+    if (stars === null && forks === null) continue
+    const lang = isObj(node.primaryLanguage) ? str(node.primaryLanguage.name) : null
+    out.set(full, { stars: stars ?? 0, forks: forks ?? 0, language: lang })
+  }
+  return out
+}
+
 /* -------------------------------- 工具 --------------------------------- */
 
 function str(v: unknown): string | null {

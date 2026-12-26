@@ -25,7 +25,9 @@ function catalogApp(entry: AppCatalogEntry): ApkApp {
   const r = splitRepo(entry.repo)
   return {
     fullName: entry.repo,
-    name: entry.name,
+    // ApkApp.name 会被 apkAppToRepo 当成仓库名；目录里的 entry.name 是展示名，
+    // 不能直接拿来拼 /repos/{owner}/{name}（例如 DSH Go 的仓库名是 dsh-go）。
+    name: r?.name ?? entry.name,
     owner: r?.owner ?? '',
     avatarUrl: '',
     description: entry.note,
