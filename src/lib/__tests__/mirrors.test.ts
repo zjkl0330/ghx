@@ -14,6 +14,9 @@ import {
   mirrorDefFor,
   addCustomMirror,
   effectiveMirrors,
+  ensureDefaultAccels,
+  DEFAULT_ACCEL_MIRRORS,
+  DEFAULT_ACCEL_MIRROR,
   fallbackPageBase,
   isOverridden,
   mirrorLabel,
@@ -704,6 +707,25 @@ describe('安装包下载线路', () => {
     expect(list[0]).toContain('gh%20x%231.apk')
   })
 
+  it('站点多时下载候选不截断，并且 path 型站也出现在线路里', () => {
+    withRegistry(
+      [
+        { base: 'https://p1.example', style: 'path' },
+        { base: 'https://p2.example', style: 'path' },
+        { base: 'https://u1.example', style: 'url' },
+        { base: 'https://u2.example', style: 'url' },
+        { base: 'https://p3.example', style: 'path' },
+        { base: 'https://p4.example', style: 'path' },
+      ],
+      () => {
+        const list = releaseCandidates('https://p1.example', 'o', 'r', 'v1', 'a.apk')
+        for (const base of ['p2.example', 'u1.example', 'u2.example', 'p3.example', 'p4.example']) {
+          expect(list.some((u) => u.includes(base))).toBe(true)
+        }
+      },
+    )
+  })
+
   it('pickReachable 取第一条通的；全不通时退回第一条交给浏览器', async () => {
     const urls = ['a', 'b', 'c']
     expect(await pickReachable(urls, async (u) => u === 'b')).toBe('b')
@@ -965,5 +987,31 @@ describe('测速后的换站规则', () => {
     expect(
       nextMirrorAfterProbe({ current: 'https://lock.example', results: [locked('a'), bad('b')], auto: true }),
     ).toBeNull()
+  })
+})
+
+describe('默认加速站', () => {
+  it('首次补入全部默认站，带源码仓库地址；重复执行不重复添加', () => {
+    const first = ensureDefaultAccels(EMPTY_STORE)
+    expect(first.changed).toBe(true)
+    expect(first.store.custom).toHaveLength(DEFAULT_ACCEL_MIRRORS.length)
+    expect(first.store.custom[0].base).toBe(DEFAULT_ACCEL_MIRROR.base)
+    expect(first.store.custom[0].source).toBe('https://github.com/zjkl0330/hosts')
+    expect(first.store.custom.some((m) => m.base === 'https://ghproxy.net')).toBe(true)
+    expect(first.store.custom.some((m) => m.base === 'https://gh.zjkl0330.dpdns.org')).toBe(true)
+    const again = ensureDefaultAccels(first.store)
+    expect(again.changed).toBe(false)
+    expect(again.store.custom).toHaveLength(DEFAULT_ACCEL_MIRRORS.length)
+  })
+
+  it('用户已经填过同一个地址时不再重复添加', () => {
+    let store = EMPTY_STORE
+    for (const m of DEFAULT_ACCEL_MIRRORS) {
+      store = addCustomMirror(store, { base: m.base, style: m.style })
+    }
+    expect(store.custom).toHaveLength(DEFAULT_ACCEL_MIRRORS.length)
+    const res = ensureDefaultAccels(store)
+    expect(res.changed).toBe(false)
+    expect(res.store.custom).toHaveLength(DEFAULT_ACCEL_MIRRORS.length)
   })
 })

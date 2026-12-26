@@ -142,9 +142,10 @@ describe('archiveCandidates', () => {
     expect(list[0]).toBe('https://my.proxy/https://codeload.github.com/o/r/zip/refs/heads/main')
   })
 
-  it('候选去重且最多五条 — 探活要一条条等，不能无限长', () => {
+  it('候选去重但不截断 — 设置里有的站点都要能在下载页看见', () => {
     const list = archiveCandidates(SELF, 'o', 'r', 'main', [PROXY, PROXY, 'https://ghfast.top', 'https://ghproxy.net'])
-    expect(list.length).toBeLessThanOrEqual(5)
+    expect(list).toContain('https://ghfast.top/https://codeload.github.com/o/r/zip/refs/heads/main')
+    expect(list).toContain('https://ghproxy.net/https://codeload.github.com/o/r/zip/refs/heads/main')
     expect(new Set(list.map((u) => u.toLowerCase())).size).toBe(list.length)
   })
 })

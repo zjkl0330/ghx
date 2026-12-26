@@ -113,7 +113,7 @@ export function invalidationPrefixes(method: string, path: string): string[] | '
   // 分支与标签：建/删/改名都走 git refs
   if (p.includes('/git/refs') || p.includes('/branches') || p.includes('/tags')) {
     const repoPrefix = p.slice(0, p.search(/\/(git\/refs|branches|tags)/))
-    return [`${repoPrefix}/branches`, `${repoPrefix}/tags`, `${repoPrefix}/commits`, repoPrefix]
+    return [`${repoPrefix}/branches`, `${repoPrefix}/tags`, `${repoPrefix}/commits`, `${repoPrefix}/compare`, repoPrefix]
   }
 
   if (p.startsWith('/notifications')) return ['/notifications', '/repos/']
@@ -135,6 +135,19 @@ export function invalidationPrefixes(method: string, path: string): string[] | '
   // 同步上游：提交历史、分支与上游对比都变了，仓库本体的 pushed_at 也会变
   if (p.endsWith('/merge-upstream')) {
     const repoPrefix = p.slice(0, -'/merge-upstream'.length)
+    return [
+      `${repoPrefix}/compare`,
+      `${repoPrefix}/commits`,
+      `${repoPrefix}/branches`,
+      repoPrefix,
+      '/user/repos',
+      '/search/',
+    ]
+  }
+
+  // 普通合并（/merges）：提交历史、分支与对比都会变，仓库本体的 pushed_at 也变
+  if (p.endsWith('/merges')) {
+    const repoPrefix = p.slice(0, -'/merges'.length)
     return [
       `${repoPrefix}/compare`,
       `${repoPrefix}/commits`,

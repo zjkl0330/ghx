@@ -17,6 +17,7 @@ export interface RepoSettingsPatch {
   homepage?: string | null
   default_branch?: string
   has_issues?: boolean
+  has_pull_requests?: boolean
   has_projects?: boolean
   has_wiki?: boolean
   has_downloads?: boolean
@@ -31,6 +32,7 @@ export interface RepoSettingsPatch {
 /** 设置页里那些开关的中文说明，避免用户对着英文键名猜 */
 export const REPO_SWITCHES: { key: keyof RepoSettingsPatch; label: string; hint: string }[] = [
   { key: 'has_issues', label: 'Issues', hint: '关闭后仓库不再接受新 issue' },
+  { key: 'has_pull_requests', label: 'Pull Requests', hint: '关闭后仓库不再接受新的 PR；与 Issues 分开控制' },
   { key: 'has_projects', label: 'Projects', hint: '项目看板（移动端只能开关，不能编辑）' },
   { key: 'has_wiki', label: 'Wiki', hint: 'Wiki 页面本身需要 clone 才能编辑' },
   { key: 'has_downloads', label: 'Downloads', hint: '旧的下载区，现在一般用 Releases' },

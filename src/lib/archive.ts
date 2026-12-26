@@ -93,9 +93,11 @@ export function archiveCandidates(
   if (maybeUrl) out.push(codeloadViaProxy(def.base, owner, repo, ref))
   for (const base of pool) {
     if (!base) continue
-    out.push(codeloadViaProxy(base, owner, repo, ref))
-    // 风格未知（从旧版本继承）时补一条 github 路径拼法，猜错也不至于下不动
-    if (!mirrorKnown(base)) out.push(archiveViaMirror(base, owner, repo, ref))
+    const pdef = mirrorDefFor(base)
+    const known = mirrorKnown(base)
+    // 按站点登记的风格拼；风格未知时两种都给，猜错也不至于下不动。
+    if (pdef.style === 'url' || !known) out.push(codeloadViaProxy(base, owner, repo, ref))
+    if (pdef.style === 'path' || !known) out.push(archiveViaMirror(base, owner, repo, ref))
   }
   if (self && self !== normalizeBase(def.base)) {
     out.push(archiveViaMirror(self, owner, repo, ref))
@@ -111,7 +113,8 @@ export function archiveCandidates(
     seen.add(key)
     uniq.push(url)
   }
-  return uniq.slice(0, 5)
+  // 不再截断：设置里存在的站点都应在源码 ZIP 下载页出现。
+  return uniq
 }
 
 export type ArchiveProbe = (url: string) => Promise<boolean>

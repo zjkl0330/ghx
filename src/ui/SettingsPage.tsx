@@ -1004,9 +1004,9 @@ export function SettingsPage(p: Props) {
                 <Icon name="chevron" size={13} className="linkrow-arrow" />
               </button>
               <div className="hint">
-                本版起不再预置任何加速站，默认直连 github.com（国内通常不通，建议自己加一个）。填一次存在本机，
-                换包不丢；安装包、发行版附件、源码 ZIP 与自述图片走同一套候选与测速。站点域名换了不用重装 App：
-                进页面点站点右边的铅笔直接改地址，改完立即全局生效。
+                内置多个实测可用的加速站（自建 Cloudflare Workers + 公共代理）；也可自己添加自己的站，全部存本机、换包不丢。
+                安装包、发行版附件、源码 ZIP 与自述图片使用同一份站点表与测速；设置里有的站点都会出现在下载线路中。
+                站点域名换了不用重装 App：进页面点站点右边的铅笔直接改地址，改完立即全局生效。
               </div>
             </div>
           </div>

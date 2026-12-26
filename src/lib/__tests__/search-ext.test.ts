@@ -39,6 +39,12 @@ describe('normalizeUserTerm', () => {
 })
 
 describe('searchUsers', () => {
+  it('大小写不同发同一份查询', async () => {
+    const { client, calls } = fakeClient()
+    await searchUsers(client, '@ZJKL0330')
+    expect(calls[0]).toContain('q=zjkl0330')
+  })
+
   it('请求里用清洗后的关键词', async () => {
     const { client, calls } = fakeClient()
     await searchUsers(client, '@zjkl0330')

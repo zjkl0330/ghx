@@ -84,6 +84,13 @@ export interface Repo {
   subscribers_count?: number
   /** 模板仓库，可以从它「Use this template」 */
   is_template?: boolean
+  /** 仓库功能开关：GitHub 上 Issues 与 Pull Requests 可以分别关闭 */
+  has_issues?: boolean
+  has_pull_requests?: boolean
+  has_projects?: boolean
+  has_wiki?: boolean
+  has_downloads?: boolean
+  has_discussions?: boolean
   /** /user/repos 会返回；缺失时按“未知权限”处理，不预判为 blocked */
   permissions?: { admin: boolean; maintain?: boolean; push: boolean; pull: boolean }
 }

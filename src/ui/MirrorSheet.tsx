@@ -47,6 +47,8 @@ interface Props {
   onSwitch: (base: string) => void
   /** 用浏览器打开站点（需授权的站要先去输一次密钥） */
   onOpenSite: (base: string) => void
+  /** 打开自建加速站的源码仓库 */
+  onOpenUrl?: (url: string) => void
   onClose: () => void
 }
 
@@ -174,7 +176,7 @@ export function MirrorSheet(p: Props) {
         <div className="grab" />
         <h3>加速站</h3>
         <div className="sheet-sub">
-          从这个版本起不再预置任何加速站，要加速请自己填一个（存本机，换包不会丢）。
+          已内置多个实测可用的加速站，可在下面直接使用或删除；也可以自己再填（都存本机，换包不会丢）。
           填过的站点都能改地址：改完立即全局生效，图片、安装包、发行版页一起跟着走。
           {p.probe.light ? '轻量模式只测连通性。' : ''}
         </div>
@@ -224,7 +226,7 @@ export function MirrorSheet(p: Props) {
                         {r.label}
                         {isBest ? <em className="mrow-best">最快</em> : null}
                         {overridden ? <em className="mrow-tag">已改地址</em> : null}
-                        {!isBuiltin ? <em className="mrow-tag">自定义</em> : null}
+                        {!isBuiltin && !def.default ? <em className="mrow-tag">自定义</em> : null}
                       </b>
                       <i>
                         {r.base.replace(/^https?:\/\//, '')}
@@ -246,6 +248,18 @@ export function MirrorSheet(p: Props) {
                     <Icon name={editing ? 'close' : 'edit'} size={14} />
                   </button>
                 </div>
+
+                {def.source && !editing && (
+                  <div className="mhint">
+                    <span>自建同款：Cloudflare Workers 源码仓库，含访问密钥、边缘缓存与 IP 授权。</span>
+                    <button
+                      className="linkbtn"
+                      onClick={() => p.onOpenUrl?.(def.source as string)}
+                    >
+                      看源码
+                    </button>
+                  </div>
+                )}
 
                 {!editing && byBase.get(r.base.toLowerCase())?.status === 'auth' && (
                   <div className="mhint">

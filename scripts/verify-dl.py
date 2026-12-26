@@ -139,7 +139,8 @@ def main():
             "{id:'u2',label:'gh-proxy.com',base:'https://gh-proxy.com',style:'url'},"
             "{id:'u3',label:'ghfast.top',base:'https://ghfast.top',style:'url'},"
             "{id:'u4',label:'ghproxy.net',base:'https://ghproxy.net',style:'url'}]}));"
-            "localStorage.setItem('ghx.mirror','https://ghproxy.imciel.com');}catch(e){}"
+            "localStorage.setItem('ghx.mirror','https://ghproxy.imciel.com');"
+            "localStorage.setItem('ghx.mirror.default.accels.v2','1');}catch(e){}"
         )
         pg = ctx.new_page()
         pg.route('**/api.github.com/**', handle)

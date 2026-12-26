@@ -71,6 +71,8 @@ interface Props {
   onOpenRepo: (repo: Repo) => void
   /** 打开 APK 商店清单（内容收进全屏弹层，不占榜单的屏） */
   onOpenShop: () => void
+  /** 打开全局搜索（代码 / Issue / PR / 用户 / 提交） */
+  onOpenSearch?: () => void
   onToast: (msg: string) => void
   /**
    * 用系统浏览器打开外链。
@@ -933,6 +935,16 @@ export function HotPage(p: Props) {
         </div>
         <div className="spacer" />
         <WatchSearchBtn onClick={ws.show} />
+        {p.onOpenSearch && (
+          <button
+            className="icon-btn"
+            onClick={p.onOpenSearch}
+            aria-label="全局搜索：代码、Issue、PR、用户"
+            title="全局搜索：代码、Issue、PR、用户"
+          >
+            <Icon name="search" size={17} />
+          </button>
+        )}
         {storeOk && (
           <button className="icon-btn" onClick={p.onOpenShop} aria-label="APK 商店">
             <Icon name="package" size={17} />

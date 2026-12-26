@@ -48,8 +48,10 @@ import {
   setRevealPass,
 } from './lib/reveal'
 import {
+  DEFAULT_ACCEL_MIRROR,
   DEFAULT_MIRROR,
   EMPTY_STORE,
+  ensureDefaultAccels,
   effectiveMirrors,
   mirrorCandidates,
   mirrorDefFor,
@@ -244,13 +246,20 @@ import { bgDownloadView } from './lib/download'
 import type {
   AuditEntry,
   BatchResult,
+  CompareResult,
+  Fork,
   Repo,
   TokenRecord,
   Workflow,
   WorkflowRun,
 } from './lib/types'
 import { Vault } from './lib/vault'
-import { buildAccounts, switchMessage } from './lib/accounts'
+import { buildAccounts, accountLabel, switchMessage } from './lib/accounts'
+import { collectAllPages } from './lib/star-sync'
+import type { StarSyncPlan } from './lib/star-sync'
+import { forkSyncStateFromCompare, type ForkSyncState } from './lib/fork-update'
+import { mergeUpstreamToast } from './lib/repo-meta'
+import { buildForkReminders, pickForkCheckTargets } from './lib/fork-reminder'
 import {
   moveToken as moveTokenOrder,
   normalizeOrder,
@@ -365,6 +374,8 @@ const MIRROR_STORE_KEY = 'ghx.mirror.store'
  * 里的地址补回来 —— 删除操作必须算数。
  */
 const MIRROR_RESTORED_KEY = 'ghx.mirror.restored'
+/** 默认加速站只补一次：用户主动删掉后不再反复加回来 */
+const MIRROR_DEFAULT_ACCEL_KEY = 'ghx.mirror.default.accels.v2'
 const SORT_KEY = 'ghx.sort'
 const AUTO_TRANSLATE_KEY = 'ghx.readme.auto'
 const TRANSLATE_CHANNEL_KEY = 'ghx.readme.channel'
@@ -882,6 +893,14 @@ export default function App() {
   /** 批量改完之后让详情页重新查一次 star 状态 */
   const [starTick, setStarTick] = useState(0)
   const [forkTick, setForkTick] = useState(0)
+  /** 首页复刻主分支提醒：按账号存放 full_name → 与上游的 compare 结果 */
+  const [forkCompareState, setForkCompareState] = useState<{
+    accountId: string | null
+    map: Record<string, CompareResult>
+  }>({ accountId: null, map: {} })
+  /** 本轮检查因数量上限略过的复刻数 */
+  const [forkCheckSkipped, setForkCheckSkipped] = useState(0)
+  const forkCheckSeq = useRef(0)
 
   /* ---------------- 返回键 ---------------- */
 
@@ -2038,6 +2057,7 @@ export default function App() {
         const savedSpeed = await kv.get(MIRROR_SPEED_KEY)
         const savedMirrorStore = await kv.get(MIRROR_STORE_KEY)
         const savedRestored = await kv.get(MIRROR_RESTORED_KEY)
+        const savedDefaultAccel = await kv.get(MIRROR_DEFAULT_ACCEL_KEY)
         if (cancelled) return
 
         // 先恢复站点表再谈「当前用哪台」：改过地址的站点必须先进注册表，
@@ -2065,6 +2085,18 @@ export default function App() {
             void kv.set(MIRROR_STORE_KEY, serializeMirrorStore(mig.store))
             void kv.set(MIRROR_KEY, mig.selected)
           }
+        }
+        // 加回默认加速站（Cloudflare Workers 自建代理，源码 zjkl0330/hosts）。
+        // 只在首次升级后补一次；用户删掉它以后不会每次启动都冒出来。
+        if (savedDefaultAccel !== '1') {
+          const seeded = ensureDefaultAccels(nextStore)
+          nextStore = seeded.store
+          void kv.set(MIRROR_DEFAULT_ACCEL_KEY, '1')
+          if (!savedMirror && nextMirror === DEFAULT_MIRROR && seeded.changed) {
+            nextMirror = DEFAULT_ACCEL_MIRROR.base
+            void kv.set(MIRROR_KEY, nextMirror)
+          }
+          if (seeded.changed) void kv.set(MIRROR_STORE_KEY, serializeMirrorStore(nextStore))
         }
         setMirrorStore(nextStore)
         setMirrorRegistry(effectiveMirrors(nextStore))
@@ -3371,6 +3403,163 @@ export default function App() {
     [records, tokenOrder, activeId],
   )
 
+  /** 跨账号同步/更新可用的账号：过期或已判无效的令牌不列入 */
+  const syncAccounts = useMemo<MultiAccount[]>(
+    () =>
+      buildAccounts(
+        orderRecords(records, tokenOrder).filter(
+          (r) => r.lastStatus !== 'invalid' && r.lastStatus !== 'expired',
+        ),
+        activeId,
+      ).map((a) => ({
+        id: a.id,
+        label: a.label,
+        login: a.login,
+        avatarUrl: a.avatarUrl,
+      })),
+    [records, tokenOrder, activeId],
+  )
+
+  /** 读取某个账号的全部星标；分页由 App 统一处理，页面只拿结果 */
+  const loadAccountStarred = useCallback(
+    async (accountId: string): Promise<{ items: Repo[]; truncated: boolean }> => {
+      const c = await ensureClient(accountId)
+      if (!c) throw new Error('账号不可用，请重新校验令牌')
+      const collected = await collectAllPages<Repo>(
+        async (page) => {
+          const res = await c.listStarred(page, 100, true)
+          return { rows: res.data, linkNext: Boolean(res.link?.next) }
+        },
+        (r) => r.full_name.toLowerCase(),
+        { perPage: 100 },
+      )
+      return { items: collected.items, truncated: collected.truncated }
+    },
+    [ensureClient],
+  )
+
+  /** 用指定账号写一条 Star；不改当前正在使用的账号 */
+  const writeStarredForAccount = useCallback(
+    async (accountId: string, repo: Repo, starred: boolean) => {
+      const c = await ensureClient(accountId)
+      if (!c) throw new Error('账号不可用，请重新校验令牌')
+      await c.setStarred(repo.owner, repo.name, starred)
+    },
+    [ensureClient],
+  )
+
+  /** 一轮跨账号 Star 同步结束：审计、失效目标账号快照与当前界面状态 */
+  const onStarSyncFinished = useCallback(
+    async (targetId: string, summary: string, plan?: StarSyncPlan) => {
+      const rec = records.find((r) => r.id === targetId)
+      const who = rec ? accountLabel(rec) : '目标账号'
+      await logAudit('repo-star', who, `跨账号同步 Star：${summary}`)
+      if (kvRef.current) void clearStarsSnapshot(kvRef.current, targetId)
+      if (activeIdRef.current === targetId && plan) {
+        setStarredSet((prev) => {
+          const next = new Set(prev)
+          for (const r of plan.add) next.add(r.full_name)
+          for (const r of plan.remove) next.delete(r.full_name)
+          return next
+        })
+        setStarTick((v) => v + 1)
+      }
+    },
+    [records, logAudit],
+  )
+
+  /** 本地收藏同步结束：审计、失效目标账号快照；成功项在目标为当前账号时并入星标状态 */
+  const onLocalSyncFinished = useCallback(
+    async (accountId: string, summary: string, succeeded: string[]) => {
+      const rec = records.find((r) => r.id === accountId)
+      const who = rec ? accountLabel(rec) : '目标账号'
+      await logAudit('repo-star', who, `本地收藏同步：${summary}`)
+      if (kvRef.current) void clearStarsSnapshot(kvRef.current, accountId)
+      if (activeIdRef.current === accountId && succeeded.length > 0) {
+        setStarredSet((prev) => {
+          const next = new Set(prev)
+          for (const name of succeeded) next.add(name)
+          return next
+        })
+        setStarTick((v) => v + 1)
+      }
+    },
+    [records, logAudit],
+  )
+
+  /** 检查某个账号自己的 fork 与上游的差距 */
+  const compareForkForAccount = useCallback(
+    async (accountId: string, fork: Fork, upstream: Repo): Promise<ForkSyncState> => {
+      const c = await ensureClient(accountId)
+      if (!c) throw new Error('账号不可用，请重新校验令牌')
+      const branch = fork.default_branch || upstream.default_branch
+      const { data } = await c.compareUpstream(
+        fork.owner,
+        fork.name,
+        upstream.owner,
+        upstream.default_branch,
+        branch,
+      )
+      return forkSyncStateFromCompare(data)
+    },
+    [ensureClient],
+  )
+
+  /** 用该账号同步自己的 fork；返回 GitHub 的合并类型文案 */
+  const updateForkForAccount = useCallback(
+    async (accountId: string, fork: Fork, branch: string): Promise<string> => {
+      const c = await ensureClient(accountId)
+      if (!c) throw new Error('账号不可用，请重新校验令牌')
+      const { data } = await c.mergeUpstream(fork.owner, fork.name, branch)
+      return mergeUpstreamToast(data?.merge_type)
+    },
+    [ensureClient],
+  )
+
+  /** 首页提醒条里的个人 fork 主分支同步：只动自己的 fork，返回完成文案 */
+  const syncOwnFork = useCallback(
+    async (repo: Repo): Promise<string> => {
+      if (!client) throw new Error('未连接令牌')
+      const branch = repo.default_branch
+      const { data } = await client.mergeUpstream(repo.owner, repo.name, branch)
+      const text = mergeUpstreamToast(data?.merge_type)
+      await logAudit(
+        'fork',
+        repo.full_name,
+        `同步主分支 ${branch}${data?.base_branch ? ` ← ${data.base_branch}` : ''}`,
+      )
+      // 先把这个仓库从提醒里摘掉；写操作已清 compare 缓存，接着只重查这一条
+      const ownerAccount = activeIdRef.current
+      setForkCompareState((prev) => {
+        const next = { ...prev.map }
+        delete next[repo.full_name]
+        return prev.accountId === ownerAccount ? { ...prev, map: next } : prev
+      })
+      const parent = repo.parent
+      if (parent) {
+        try {
+          const { data: fresh } = await client.compareUpstream(
+            repo.owner,
+            repo.name,
+            parent.owner,
+            parent.default_branch,
+            branch,
+            true,
+          )
+          setForkCompareState((prev) =>
+            prev.accountId === ownerAccount
+              ? { ...prev, map: { ...prev.map, [repo.full_name]: fresh } }
+              : prev,
+          )
+        } catch {
+          /* 合并已经成功，状态刷新失败不影响结果；下次自动检查会补上 */
+        }
+      }
+      return text
+    },
+    [client, logAudit],
+  )
+
   const multiTasks = useMemo(
     () => (multiKind ? planMultiTasks(multiAccounts, multiKind, multiStates) : []),
     [multiKind, multiAccounts, multiStates],
@@ -3648,6 +3837,88 @@ export default function App() {
    * 14 天是留得及续期的窗口；已过期给负数，文案换成「已过期」。
    */
   const tokenWarnDays = activeRecord ? daysUntil(activeRecord.expiresAt) : null
+
+  /*
+   * 个人 fork 的主分支更新提醒。
+   *
+   * 只检查自己有推送权限的 fork，比较「上游默认分支 → 自己 fork 默认分支」；
+   * compare 结果按账号存放，切账号不会把上一个账号的提醒挂到新列表上。
+   * 每个 fork 最多检查一次，用 3 路并发，失败不影响其它仓库。
+   */
+  const forkCheckTargets = useMemo(
+    () => pickForkCheckTargets(repos, activeRecord?.login ?? null),
+    [repos, activeRecord?.login],
+  )
+  const forkTargetKey = useMemo(
+    () =>
+      forkCheckTargets.targets
+        .map(
+          (r) =>
+            `${r.full_name}|${r.default_branch}|${r.parent?.full_name ?? ''}|${r.parent?.default_branch ?? ''}`,
+        )
+        .join(','),
+    [forkCheckTargets],
+  )
+  const forkCompare = forkCompareState.accountId === activeId ? forkCompareState.map : {}
+  const forkReminders = useMemo(
+    () => buildForkReminders(repos, forkCompare, activeRecord?.login ?? null),
+    [repos, forkCompare, activeRecord?.login],
+  )
+  const forkBehind = useMemo(() => {
+    const map: Record<string, string> = {}
+    for (const item of forkReminders) map[item.repo.full_name] = item.text
+    return map
+  }, [forkReminders])
+
+  useEffect(() => {
+    if (!unlocked || guestMode || !client || !activeId) {
+      forkCheckSeq.current += 1
+      setForkCompareState({ accountId: activeId, map: {} })
+      setForkCheckSkipped(0)
+      return
+    }
+    const targets = forkCheckTargets.targets
+    setForkCheckSkipped(forkCheckTargets.skipped)
+    if (targets.length === 0) {
+      forkCheckSeq.current += 1
+      setForkCompareState({ accountId: activeId, map: {} })
+      return
+    }
+    const mine = ++forkCheckSeq.current
+    let cancelled = false
+    const c = client
+    void (async () => {
+      const map: Record<string, CompareResult> = {}
+      let index = 0
+      async function worker() {
+        while (!cancelled && index < targets.length) {
+          const repo = targets[index]
+          index += 1
+          const parent = repo.parent
+          if (!parent) continue
+          try {
+            const { data } = await c.compareUpstream(
+              repo.owner,
+              repo.name,
+              parent.owner,
+              parent.default_branch,
+              repo.default_branch,
+              false,
+            )
+            map[repo.full_name] = data
+          } catch {
+            /* 单个 fork 比较失败不挡住其它提醒；详情页打开时还会再查一次 */
+          }
+        }
+      }
+      await Promise.all([worker(), worker(), worker()])
+      if (cancelled || forkCheckSeq.current !== mine) return
+      setForkCompareState({ accountId: activeId, map })
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [unlocked, guestMode, client, activeId, forkTargetKey, forkTick])
 
   /**
    * 首次进入主界面时自动拉一次。
@@ -3981,7 +4252,11 @@ export default function App() {
               setRepos(localStars.map((x) => x.repo))
               return
             }
-            if (client) void loadRepos(client, activeId, true)
+            if (client) {
+              void loadRepos(client, activeId, true)
+              // 顺手重新检查个人 fork 的主分支是否有更新
+              setForkTick((v) => v + 1)
+            }
           }}
           hasToken={!guestMode && records.length > 0}
           guest={guestMode}
@@ -4015,6 +4290,11 @@ export default function App() {
           pkgBadges={pkgBadges}
           starred={guestMode ? localStarSet : starredSet}
           onStar={(r) => void quickStar(r)}
+          forkBehind={guestMode ? undefined : forkBehind}
+          forkReminders={guestMode ? undefined : forkReminders}
+          forkCheckSkipped={guestMode ? 0 : forkCheckSkipped}
+          onSyncFork={guestMode ? undefined : syncOwnFork}
+          onToast={showToast}
           dl={bgDl}
           onOpenDownload={() => {
             if (downloadTarget) {
@@ -4035,6 +4315,10 @@ export default function App() {
       {!route && tab === 'stars' && guestMode && (
         <LocalStarsPage
           items={localStars}
+          accounts={syncAccounts}
+          writeStarred={writeStarredForAccount}
+          onSyncFinished={onLocalSyncFinished}
+          onToast={showToast}
           onOpenRepo={(r) => openDetail(r)}
           onUnstar={(r) => void quickStar(r)}
         />
@@ -4047,6 +4331,10 @@ export default function App() {
           accountId={activeRecord?.id ?? null}
           kv={kvRef.current}
           registerBack={registerLocalBack}
+          accounts={syncAccounts}
+          loadAccountStarred={loadAccountStarred}
+          writeStarred={writeStarredForAccount}
+          onStarSyncFinished={onStarSyncFinished}
           descOpts={descOpts}
           onOpenRepo={(r) => openDetail(r)}
           onToast={showToast}
@@ -4106,6 +4394,7 @@ export default function App() {
           descOpts={descOpts}
           onOpenRepo={(r) => openDetail(r)}
           onOpenShop={() => setSheet('apkstore')}
+          onOpenSearch={() => pushTo({ kind: 'search' })}
           onToast={showToast}
           onOpenLink={(url) =>
             void openExternal(url).catch((err: Error) => showToast(err.message || '没有可用的浏览器'))
@@ -4269,7 +4558,7 @@ export default function App() {
           mirrorAuto={mirrorAuto}
           mirrorSpeed={currentSpeed}
           mirrorCheckedAt={probe.at}
-          mirrorCustom={mirrorStore.custom.length}
+          mirrorCustom={mirrorStore.custom.filter((c) => !c.default).length}
           mirrorChanged={Object.keys(mirrorStore.overrides).length}
           dlCount={dlHistory.length}
           onOpenHistory={() => void openDlHistory()}
@@ -4615,6 +4904,9 @@ export default function App() {
           owner={route.owner}
           repo={route.repo}
           defaultBranch={routeRepo?.default_branch ?? 'main'}
+          readOnly={guestMode}
+          registerBack={registerLocalBack}
+          onAudit={(detail) => void logAudit('repo-edit', `${route.owner}/${route.repo}`, detail)}
           onBack={popTo}
           onToast={showToast}
           onOpenRef={(ref) =>
@@ -4733,6 +5025,7 @@ export default function App() {
           }}
           onOpenUser={(login) => pushTo({ kind: 'user', login })}
           onOpenIssue={(owner, repo, n) => pushTo({ kind: 'issue', owner, repo, number: n })}
+          onOpenPull={(owner, repo, n) => pushTo({ kind: 'pull', owner, repo, number: n })}
         />
       )}
 
@@ -5033,7 +5326,11 @@ export default function App() {
             closeSheetTo(detailReturn)
             void logAudit('repo-delete', fullName, '仓库已永久删除')
           }}
-          onAudit={(action, detail) => void logAudit(action, detail.target, detail.text)}
+          onAudit={(action, detail) => {
+            void logAudit(action, detail.target, detail.text)
+            // 详情里同步了 fork 上游：让首页的主分支提醒跟着重新检查
+            if (action === 'fork') setForkTick((v) => v + 1)
+          }}
           onToast={showToast}
           onOpenWorkflows={() => {
             setPipelineRepo(detailRepo)
@@ -5138,6 +5435,11 @@ export default function App() {
           client={client ?? guestClient}
           readOnly={guestMode}
           login={activeRecord?.login ?? null}
+          accounts={syncAccounts}
+          compareFork={compareForkForAccount}
+          updateFork={updateForkForAccount}
+          onUpdated={() => setForkTick((v) => v + 1)}
+          registerBack={registerLocalBack}
           onClose={() => closeSheetTo(subReturn)}
           onToast={showToast}
           onAudit={(detail) => void logAudit('fork', forksRepo.full_name, detail)}
@@ -5413,6 +5715,11 @@ export default function App() {
           onOpenSite={(base) => {
             // 需授权的站：打开站点本身（不是某个文件），让用户在那里输一次密钥
             void openExternal(base).catch((err: Error) => showToast(err.message || '没有可用的浏览器'))
+          }}
+          onOpenUrl={(url) => {
+            void openExternal(url).catch((err: Error) =>
+              showToast(err.message || '没有可用的浏览器'),
+            )
           }}
           onClose={() => closeSheetTo(mirrorReturn)}
         />

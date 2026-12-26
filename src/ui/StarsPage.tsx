@@ -20,6 +20,8 @@ import { useWatchSearch } from './useWatchSearch'
 import { WatchSearchBtn } from './WatchSearchBtn'
 import { loadStarsSnapshot, peekStarsSnapshot, saveStarsSnapshot } from '../lib/starsCache'
 import type { KV } from '../lib/storage'
+import { planStarSync, starSyncSummary, starSyncPending, type StarSyncPlan } from '../lib/star-sync'
+import type { MultiAccount } from '../lib/multi'
 
 interface Props {
   client: GitHubClient | null
@@ -34,6 +36,14 @@ interface Props {
   onOpenRepo: (repo: Repo) => void
   onToast: (msg: string) => void
   onUnstarred: (fullName: string) => void
+  /** 可用于跨账号同步的令牌账号（不含无令牌模式） */
+  accounts?: MultiAccount[]
+  /** 读取指定令牌账号的全量星标；truncated=true 表示没取全 */
+  loadAccountStarred?: (accountId: string) => Promise<{ items: Repo[]; truncated: boolean }>
+  /** 用指定账号的令牌写一条 star，由 App 层统一取客户端 */
+  writeStarred?: (accountId: string, repo: Repo, starred: boolean) => Promise<void>
+  /** 一轮同步结束：App 负责审计、失效快照；页面只做展示 */
+  onStarSyncFinished?: (targetId: string, summary: string, plan?: StarSyncPlan) => void | Promise<void>
 }
 
 type View = 'list' | 'group'
@@ -116,21 +126,164 @@ export function StarsPage(p: Props) {
     { kind: 'assign'; repo: Repo } | { kind: 'manage' } | null
   >(null)
 
+  /** 跨账号 Star 同步面板 */
+  const [syncOpen, setSyncOpen] = useState(false)
+  const [syncSource, setSyncSource] = useState('')
+  const [syncTarget, setSyncTarget] = useState('')
+  const [syncData, setSyncData] = useState<{
+    source: Repo[]
+    target: Repo[]
+    truncated: boolean
+  } | null>(null)
+  const [syncLoading, setSyncLoading] = useState(false)
+  const [syncError, setSyncError] = useState<string | null>(null)
+  const [syncRemove, setSyncRemove] = useState(false)
+  const [syncRunning, setSyncRunning] = useState(false)
+  const [syncProgress, setSyncProgress] = useState({ done: 0, total: 0, current: '' })
+  const [syncResults, setSyncResults] = useState<{ name: string; ok: boolean; text: string }[]>([])
+  const [syncSummary, setSyncSummary] = useState<string | null>(null)
+  /** 同步过程中的账号切换序号：只用于防止把旧结果写到新账号的界面 */
+  const syncSeq = useRef(0)
+  const syncAccounts = p.accounts ?? []
+  const canSync = syncAccounts.length > 1 && !!p.loadAccountStarred && !!p.writeStarred
+
   useEffect(() => {
     // 换账号时重新读：A 账号分的组不该出现在 B 账号的侧栏里
     setFolders(readStarFolders(p.accountId))
     setFolderSel('all')
     setFolderSheet(null)
+    syncSeq.current += 1
+    setSyncOpen(false)
+    setSyncData(null)
+    setSyncError(null)
+    setSyncResults([])
+    setSyncSummary(null)
+    setSyncRunning(false)
+    setSyncLoading(false)
   }, [p.accountId])
 
   useEffect(() => {
-    if (!folderSheet || !p.registerBack) return
+    if ((!folderSheet && !syncOpen) || !p.registerBack) return
     // 注册即拿到注销函数：面板关掉时 effect 重跑，旧的处理函数自动摘掉
     return p.registerBack(() => {
-      setFolderSheet(null)
+      if (syncOpen) {
+        if (!syncRunning) setSyncOpen(false)
+      } else {
+        setFolderSheet(null)
+      }
       return true
     })
-  }, [folderSheet, p.registerBack])
+  }, [folderSheet, syncOpen, syncRunning, p.registerBack])
+
+  const syncPlan = useMemo<StarSyncPlan | null>(
+    () => (syncData ? planStarSync(syncData.source, syncData.target, syncRemove && !syncData.truncated) : null),
+    [syncData, syncRemove],
+  )
+
+  const syncTargetLabel = syncAccounts.find((a) => a.id === syncTarget)?.label ?? ''
+
+  function resetSyncPreview() {
+    setSyncData(null)
+    setSyncError(null)
+    setSyncResults([])
+    setSyncSummary(null)
+  }
+
+  function openSync() {
+    const base = p.accountId ?? ''
+    const src = syncAccounts.some((a) => a.id === base) ? base : (syncAccounts[0]?.id ?? '')
+    const dst = syncAccounts.find((a) => a.id !== src)?.id ?? ''
+    setSyncSource(src)
+    setSyncTarget(dst)
+    resetSyncPreview()
+    setSyncRemove(false)
+    setSyncOpen(true)
+  }
+
+  async function checkSyncDiff() {
+    if (!p.loadAccountStarred || !syncSource || !syncTarget || syncLoading) return
+    const mine = syncSeq.current
+    setSyncLoading(true)
+    resetSyncPreview()
+    try {
+      const [s, t] = await Promise.all([
+        p.loadAccountStarred(syncSource),
+        p.loadAccountStarred(syncTarget),
+      ])
+      if (syncSeq.current !== mine) return
+      setSyncData({ source: s.items, target: t.items, truncated: s.truncated || t.truncated })
+    } catch (err) {
+      if (syncSeq.current !== mine) return
+      setSyncError((err as Error).message)
+    } finally {
+      if (syncSeq.current === mine) setSyncLoading(false)
+    }
+  }
+
+  async function runSync() {
+    if (!syncPlan || !p.writeStarred || syncRunning) return
+    if (!starSyncPending(syncPlan)) return
+    const ops = [
+      ...syncPlan.add.map((repo) => ({ repo, starred: true })),
+      ...syncPlan.remove.map((repo) => ({ repo, starred: false })),
+    ]
+    const mine = syncSeq.current
+    setSyncRunning(true)
+    setSyncResults([])
+    setSyncSummary(null)
+    setSyncProgress({ done: 0, total: ops.length, current: '' })
+    let failedAdd = 0
+    let failedRemove = 0
+    const results: { name: string; ok: boolean; text: string }[] = []
+    for (let i = 0; i < ops.length; i += 1) {
+      const { repo, starred } = ops[i]
+      if (syncSeq.current !== mine) break
+      setSyncProgress({ done: i, total: ops.length, current: repo.full_name })
+      try {
+        await p.writeStarred(syncTarget, repo, starred)
+        results.push({ name: repo.full_name, ok: true, text: starred ? '已 Star' : '已取消 Star' })
+      } catch (err) {
+        if (starred) failedAdd += 1
+        else failedRemove += 1
+        results.push({ name: repo.full_name, ok: false, text: (err as Error).message })
+      }
+      if (syncSeq.current !== mine) break
+      setSyncResults([...results])
+      setSyncProgress({ done: i + 1, total: ops.length, current: '' })
+    }
+    if (syncSeq.current !== mine) return
+    const summary = starSyncSummary(syncPlan, failedAdd, failedRemove)
+    // 成功的操作落到预览里，按钮随之变成「没有需要同步的改动」；失败的仍留在计划里可重试
+    const okAdd = new Set(
+      ops.filter((op, i) => op.starred && results[i]?.ok).map((op) => op.repo.full_name.toLowerCase()),
+    )
+    const okRemove = new Set(
+      ops.filter((op, i) => !op.starred && results[i]?.ok).map((op) => op.repo.full_name.toLowerCase()),
+    )
+    setSyncData((prev) =>
+      prev
+        ? {
+            ...prev,
+            target: [
+              ...prev.target.filter((r) => !okRemove.has(r.full_name.toLowerCase())),
+              ...syncPlan.add.filter((r) => okAdd.has(r.full_name.toLowerCase())),
+            ],
+          }
+        : prev,
+    )
+    setSyncSummary(summary)
+    setSyncRunning(false)
+    if (syncTarget === p.accountId && syncPlan.remove.length > 0) {
+      let next = folders
+      for (const repo of syncPlan.remove) {
+        if (next.assign[repo.full_name.toLowerCase()]) next = assignFolder(next, repo.full_name, null)
+      }
+      if (next !== folders) commitFolders(next)
+    }
+    await p.onStarSyncFinished?.(syncTarget, summary, syncPlan)
+    p.onToast(summary)
+    if (syncTarget === p.accountId) void load(true)
+  }
 
   const commitFolders = useCallback(
     (next: StarFolderStore) => {
@@ -395,7 +548,261 @@ export function StarsPage(p: Props) {
           <Icon name="folder" size={12} />
           {folders.folders.length > 0 ? '管理' : '新建'}
         </button>
+        {canSync && (
+          <button
+            className="chip"
+            onClick={openSync}
+            aria-label="跨账号同步 Star"
+            title="把源账号的 Star 差量同步到另一个账号"
+          >
+            <Icon name="refresh" size={12} />
+            同步到其他账号
+          </button>
+        )}
       </div>
+
+      {syncOpen && (
+        <div className="panel" style={{ margin: '8px 16px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <b style={{ fontSize: 13 }}>跨账号同步 Star</b>
+            <span className="spacer" />
+            <button
+              className="icon-btn"
+              aria-label="关闭跨账号同步"
+              disabled={syncRunning}
+              onClick={() => setSyncOpen(false)}
+            >
+              <Icon name="close" size={14} />
+            </button>
+          </div>
+          <div className="hint" style={{ marginTop: 4 }}>
+            默认只补目标账号缺少的 Star；只有勾选移除才会取消目标账号多余的 Star。
+          </div>
+          <div className="field" style={{ marginTop: 10 }}>
+            <label>来源账号（从这里复制 Star）</label>
+            <select
+              className="input"
+              value={syncSource}
+              disabled={syncRunning || syncLoading}
+              onChange={(e) => {
+                const v = e.target.value
+                setSyncSource(v)
+                if (v === syncTarget) {
+                  setSyncTarget(syncAccounts.find((a) => a.id !== v)?.id ?? '')
+                }
+                setSyncRemove(false)
+                resetSyncPreview()
+              }}
+            >
+              {syncAccounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.label}
+                  {a.login ? ` (@${a.login})` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field" style={{ marginTop: 10 }}>
+            <label>目标账号（把 Star 写入这里）</label>
+            <select
+              className="input"
+              value={syncTarget}
+              disabled={syncRunning || syncLoading}
+              onChange={(e) => {
+                setSyncTarget(e.target.value)
+                setSyncRemove(false)
+                resetSyncPreview()
+              }}
+            >
+              {syncAccounts
+                .filter((a) => a.id !== syncSource)
+                .map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.label}
+                    {a.login ? ` (@${a.login})` : ''}
+                  </option>
+                ))}
+            </select>
+          </div>
+
+          {syncError && (
+            <div className="errline" style={{ marginTop: 8 }}>
+              {syncError}
+            </div>
+          )}
+
+          {syncLoading && <div className="hint" style={{ marginTop: 8 }}>正在读取两边全部 Star，请稍候…</div>}
+
+          {syncData && syncPlan && (
+            <>
+              {syncData.truncated && (
+                <div className="warnbox" style={{ marginTop: 8 }}>
+                  <Icon name="warn" size={13} />
+                  <span>仓库数量超过一次读取上限，列表没有取全；为避免误删，移除功能已关闭。</span>
+                </div>
+              )}
+              <div className="hint" style={{ marginTop: 8, lineHeight: 1.65 }}>
+                来源 {syncData.source.length} 个 · 目标 {syncData.target.length} 个
+                <br />
+                新增 {syncPlan.add.length} · 移除 {syncPlan.remove.length} · 保留额外 {syncPlan.keep.length} · 两边都有 {syncPlan.same.length}
+              </div>
+              <label className="hint" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 8 }}>
+                <input
+                  type="checkbox"
+                  checked={syncRemove}
+                  disabled={syncRunning || syncData.truncated}
+                  onChange={(e) => {
+                    setSyncRemove(e.target.checked)
+                    setSyncResults([])
+                    setSyncSummary(null)
+                  }}
+                  style={{ marginTop: 1 }}
+                />
+                <span>
+                  同时移除目标账号中源账号没有的 Star（{syncPlan.keep.length + syncPlan.remove.length} 个）
+                  {syncRemove && !syncData.truncated ? `；确认后将从 ${syncTargetLabel} 取消这些 Star` : '；默认保留'}
+                </span>
+              </label>
+
+              {(syncPlan.add.length > 0 || syncPlan.remove.length > 0) && (
+                <div
+                  className="multi-list"
+                  style={{ marginTop: 8, maxHeight: 132, overflowY: 'auto' }}
+                  aria-label="同步预览"
+                >
+                  {syncPlan.add.slice(0, 20).map((r) => (
+                    <div
+                      key={`add:${r.full_name}`}
+                      className="hint mono ellipsis"
+                      style={{ padding: '5px 10px', borderBottom: '1px solid var(--line)', color: 'var(--green)' }}
+                    >
+                      + {r.full_name}
+                    </div>
+                  ))}
+                  {syncPlan.remove.slice(0, 20).map((r) => (
+                    <div
+                      key={`rm:${r.full_name}`}
+                      className="hint mono ellipsis"
+                      style={{ padding: '5px 10px', borderBottom: '1px solid var(--line)', color: 'var(--red)' }}
+                    >
+                      − {r.full_name}
+                    </div>
+                  ))}
+                  {syncPlan.add.length + syncPlan.remove.length > 40 && (
+                    <div className="hint" style={{ padding: '5px 10px' }}>
+                      还有 {syncPlan.add.length + syncPlan.remove.length - 40} 个未显示
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {syncRunning && (
+                <>
+                  <div className="multi-bar">
+                    <span
+                      style={{
+                        width: `${Math.round((syncProgress.done / Math.max(1, syncProgress.total)) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="hint" style={{ marginTop: 4 }}>
+                    正在同步 {syncProgress.done}/{syncProgress.total}
+                    {syncProgress.current ? ` · ${syncProgress.current}` : ''}
+                  </div>
+                </>
+              )}
+
+              {syncResults.length > 0 && (
+                <div
+                  className="multi-list"
+                  style={{ marginTop: 8, maxHeight: 150, overflowY: 'auto' }}
+                  aria-live="polite"
+                >
+                  {syncResults.map((r) => (
+                    <div
+                      key={r.name}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '6px 10px',
+                        borderBottom: '1px solid var(--line)',
+                        fontSize: 11.5,
+                      }}
+                    >
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          flex: 'none',
+                          color: r.ok ? 'var(--green)' : 'var(--red)',
+                        }}
+                      >
+                        <Icon name={r.ok ? 'check' : 'close'} size={12} />
+                      </span>
+                      <span className="mono ellipsis" style={{ flex: 1, minWidth: 0 }}>
+                        {r.name}
+                      </span>
+                      <span className="ellipsis" style={{ flex: 'none', maxWidth: '45%', color: 'var(--text-dim)' }}>
+                        {r.text}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {syncSummary && (
+                <div className="warnbox" style={{ marginTop: 8 }}>
+                  <Icon name="check" size={13} />
+                  <span>{syncSummary}</span>
+                </div>
+              )}
+            </>
+          )}
+
+          <div className="btnrow" style={{ marginTop: 10, padding: 0 }}>
+            <button
+              className="btn ghost"
+              disabled={syncRunning}
+              onClick={() => setSyncOpen(false)}
+            >
+              关闭
+            </button>
+            <button
+              className="btn primary"
+              disabled={
+                syncLoading ||
+                syncRunning ||
+                !syncSource ||
+                !syncTarget ||
+                syncSource === syncTarget ||
+                !p.loadAccountStarred
+              }
+              onClick={() => void checkSyncDiff()}
+            >
+              {syncLoading ? '读取中…' : syncData ? '重新检查' : '检查差异'}
+            </button>
+          </div>
+          {syncPlan && (
+            <button
+              className="btn blue block"
+              style={{ marginTop: 8 }}
+              disabled={syncRunning || !starSyncPending(syncPlan) || !p.writeStarred}
+              onClick={() => void runSync()}
+            >
+              {syncRunning
+                ? `正在同步 ${syncProgress.done}/${syncProgress.total}…`
+                : starSyncPending(syncPlan)
+                  ? `开始同步（${syncPlan.add.length + syncPlan.remove.length} 个仓库）`
+                  : '没有需要同步的改动'}
+            </button>
+          )}
+          {syncRunning && (
+            <div className="hint" style={{ marginTop: 6, textAlign: 'center' }}>
+              每条单独请求，失败不会中断其它仓库；来源和目标账号的登录身份需与令牌一致。
+            </div>
+          )}
+        </div>
+      )}
 
       <div className={`search${ws.open ? '' : ' ws-folded'}`}>
         <Icon name="search" size={14} />

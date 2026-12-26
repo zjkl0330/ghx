@@ -22,6 +22,10 @@ export interface MirrorDef {
   /** 是否连 HTML 页面一起代理 */
   page?: boolean
   note?: string
+  /** 自建站点对应的源码仓库（展示在加速站面板，方便自己部署） */
+  source?: string
+  /** 应用默认提供的加速站：仍可改地址/删除，但界面不把它标成普通「自定义」 */
+  default?: boolean
   /**
    * 路径风格是猜的（从旧版本地址表继承来，没记过风格）。
    *
@@ -81,6 +85,71 @@ export const OFFICIAL_MIRROR: MirrorDef = {
 }
 
 /**
+ * 应用首次启动时补入的默认加速站。
+ *
+ * 2026-12 实测可用的站点才列进来：自建 Cloudflare Workers（新旧两个域名）
+ * 与四个公共 URL 型反代。探测不通/返回错误页的旧站不再塞回默认列表。
+ * 不放进 BUILTIN_MIRRORS：由启动流程按一次性标记写入本机站点表，
+ * 这样老用户升级也能拿到，用户主动删掉后也不会被反复加回来。
+ */
+export const DEFAULT_ACCEL_MIRRORS: MirrorDef[] = [
+  {
+    id: 'zjkl',
+    label: '默认加速',
+    base: 'https://gh.zjkl.dpdns.org',
+    style: 'path',
+    page: true,
+    note: 'Cloudflare Workers 自建代理',
+    source: 'https://github.com/zjkl0330/hosts',
+    default: true,
+  },
+  {
+    id: 'zjkl-old',
+    label: '自建备线',
+    base: 'https://gh.zjkl0330.dpdns.org',
+    style: 'path',
+    page: true,
+    note: '旧版 Cloudflare Workers 备线',
+    default: true,
+  },
+  {
+    id: 'ghproxy-net',
+    label: 'ghproxy.net',
+    base: 'https://ghproxy.net',
+    style: 'url',
+    note: '公共反代',
+    default: true,
+  },
+  {
+    id: 'gh-proxy-com',
+    label: 'gh-proxy.com',
+    base: 'https://gh-proxy.com',
+    style: 'url',
+    note: '公共反代',
+    default: true,
+  },
+  {
+    id: 'gh-proxy-org',
+    label: 'gh-proxy.org',
+    base: 'https://gh-proxy.org',
+    style: 'url',
+    note: '公共反代',
+    default: true,
+  },
+  {
+    id: 'ghproxy-monkeyray',
+    label: 'ghproxy.monkeyray.net',
+    base: 'https://ghproxy.monkeyray.net',
+    style: 'url',
+    note: '公共反代',
+    default: true,
+  },
+]
+
+/** 主推的默认加速站（兼容旧导入） */
+export const DEFAULT_ACCEL_MIRROR: MirrorDef = DEFAULT_ACCEL_MIRRORS[0]
+
+/**
  * 内置站点表：只有官方直连。
  *
  * 加速站一个都不预置 —— 包一旦发出去，里面的域名就跟着几十台设备走，
@@ -138,6 +207,8 @@ export function parseMirrorStore(raw: string | null | undefined): MirrorStore {
         style: item?.style === 'url' ? 'url' : 'path',
         ...(item?.page ? { page: true } : {}),
         ...(item?.guess ? { guess: true } : {}),
+        ...(item?.source ? { source: String(item.source) } : {}),
+        ...(item?.default ? { default: true } : {}),
       })
     }
     return { overrides, custom }
@@ -173,6 +244,38 @@ export function effectiveMirrors(store: MirrorStore = EMPTY_STORE): MirrorDef[] 
     custom.push({ ...c, base, style: c.style === 'url' ? 'url' : 'path' })
   }
   return [...builtin, ...custom]
+}
+
+/**
+ * 首次启动补入默认加速站（只做加法）。
+ * 地址或 id 已存在的条目不重复添加；返回 changed 供调用方决定是否落盘。
+ */
+export function ensureDefaultAccels(store: MirrorStore): { store: MirrorStore; changed: boolean } {
+  const presentBases = new Set(effectiveMirrors(store).map((m) => m.base.toLowerCase()))
+  const usedIds = new Set((store.custom ?? []).map((c) => c.id))
+  const additions: MirrorDef[] = []
+  for (const def of DEFAULT_ACCEL_MIRRORS) {
+    if (presentBases.has(def.base.toLowerCase())) continue
+    let id = def.id
+    let n = 1
+    while (usedIds.has(id)) {
+      n += 1
+      id = `${def.id}-${n}`
+    }
+    usedIds.add(id)
+    presentBases.add(def.base.toLowerCase())
+    additions.push({ ...def, id })
+  }
+  if (additions.length === 0) return { store, changed: false }
+  return {
+    store: { ...store, custom: [...(store.custom ?? []), ...additions] },
+    changed: true,
+  }
+}
+
+/** 兼容旧调用：补入全部默认加速站 */
+export function ensureDefaultAccel(store: MirrorStore): { store: MirrorStore; changed: boolean } {
+  return ensureDefaultAccels(store)
 }
 
 /**
@@ -565,7 +668,8 @@ export function releaseCandidates(
   for (const p of pool) add(p)
 
   const others = uniqUrls(head).filter((u) => u !== officialUrl)
-  return [...others.slice(0, 6), officialUrl]
+  // 不再截断到 6 条：站点多时也要让用户看见并选择全部线路。
+  return [...others, officialUrl]
 }
 
 /** 探活回调：true 表示这条线路能下 */
@@ -582,8 +686,8 @@ export function userProxyBases(exclude: string[] = []): string[] {
   const skip = new Set(exclude.map((b) => normalizeBase(b).toLowerCase()).filter(Boolean))
   const out: string[] = []
   for (const m of REGISTRY) {
-    // url 型站直接可用；风格未知（旧版继承）也放进候选，拼法在候选生成处补两条
-    if (m.style !== 'url' && !m.guess) continue
+    // 站点表里的每个站都应出现在下载页：path 型用路径拼法，url 型用整段 URL，
+    // 风格未知的在候选生成处补两种拼法。只挑 url 型会让「设置里有、下载页没有」成为常态。
     if (m.id === 'official') continue
     const base = normalizeBase(m.base)
     if (!base || skip.has(base.toLowerCase())) continue

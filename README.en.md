@@ -14,6 +14,7 @@ ghx does not wrap the GitHub website. It talks to the REST API directly, so you 
 
 > **Actively maintained.** At least one update per week. Current stable version **2.0.4**.
 > Feedback is welcome: open the app, go to **Me → Feedback & Suggestions**. **Your suggestions are my greatest motivation!**
+> Join the QQ group **1031539131** to discuss usage and share feature ideas.
 > Special thanks to **Tencent WorkBuddy** and **Trae** for their help.
 > 中文说明：[README.md](README.md)
 
@@ -29,6 +30,7 @@ ghx is a native-feeling GitHub client built with Capacitor, React and TypeScript
 - **Collaboration** — issues, pull requests, reviews, comments, labels, milestones, notifications and Gists.
 - **Actions and releases** — workflow runs, manual dispatch, logs, artifacts, release assets and APK downloads.
 - **Multi-platform** — Android, Windows desktop and an experimental watch build; HarmonyOS NEXT adapter is unfinished.
+- **Acceleration** — ships with six tested defaults (`gh.zjkl.dpdns.org`, `gh.zjkl0330.dpdns.org`, `ghproxy.net`, `gh-proxy.com`, `gh-proxy.org`, `ghproxy.monkeyray.net`); self-host source: [zjkl0330/hosts](https://github.com/zjkl0330/hosts); proxies can be added or replaced.
 
 The complete capability ledger is in [FEATURES.md](FEATURES.md). Detailed usage notes are in [docs/USAGE.md](docs/USAGE.md).
 

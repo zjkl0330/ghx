@@ -5,6 +5,7 @@ import { snapshotAge } from '../lib/snapshot'
 import type { RepoSort } from '../lib/sort'
 import type { RepoFilterVisibility } from '../lib/repos'
 import type { Repo } from '../lib/types'
+import type { ForkReminderItem } from '../lib/fork-reminder'
 import { Icon } from './icons'
 import { langColor } from '../lib/lang-color'
 import { useWatchSearch } from './useWatchSearch'
@@ -103,6 +104,15 @@ interface Props {
   starred?: Set<string>
   /** 点行内的星标：直接 star / 取消 star，不打开仓库 */
   onStar?: (repo: Repo) => void
+  /** 自己的复刻中，主分支落后上游的提醒（full_name → 文案） */
+  forkBehind?: Record<string, string>
+  /** 主分支落后上游的复刻列表，供首页提醒条展开后逐条同步 */
+  forkReminders?: ForkReminderItem[]
+  /** 因数量上限没有检查的复刻数 */
+  forkCheckSkipped?: number
+  /** 同步某个复刻的默认分支；由 App 负责取客户端、审计与刷新 */
+  onSyncFork?: (repo: Repo) => Promise<string>
+  onToast?: (msg: string) => void
 }
 
 /** 首页仓库列表默认只铺一页，剩下的折起来 —— 仓库多的人第一屏永远是满的 */
@@ -110,8 +120,54 @@ const PAGE_SIZE = 30
 
 export function RepoList(p: Props) {
   const [avatarFailed, setAvatarFailed] = useState(false)
+  /** 主分支更新提醒面板与逐条同步的现场 */
+  const [forkPanelOpen, setForkPanelOpen] = useState(false)
+  const [forkBusy, setForkBusy] = useState<string | null>(null)
+  const [forkAllBusy, setForkAllBusy] = useState(false)
+  const [forkResults, setForkResults] = useState<Record<string, { ok: boolean; text: string }>>({})
   /** 第二页往后展开没有。筛选、搜索、进批量选择都会重新算，见下面的 shown */
   const [expanded, setExpanded] = useState(false)
+
+  async function syncOneFork(repo: Repo) {
+    if (!p.onSyncFork || forkBusy || forkAllBusy) return
+    setForkBusy(repo.full_name)
+    try {
+      const msg = await p.onSyncFork(repo)
+      setForkResults((prev) => ({ ...prev, [repo.full_name]: { ok: true, text: msg } }))
+      p.onToast?.(`${repo.name}：${msg}`)
+    } catch (err) {
+      const msg = (err as Error).message
+      setForkResults((prev) => ({ ...prev, [repo.full_name]: { ok: false, text: msg } }))
+    } finally {
+      setForkBusy(null)
+    }
+  }
+
+  async function syncAllForks() {
+    if (!p.onSyncFork || forkAllBusy) return
+    const items = [...(p.forkReminders ?? [])]
+    if (items.length === 0) return
+    setForkAllBusy(true)
+    let ok = 0
+    let failed = 0
+    for (const item of items) {
+      setForkBusy(item.repo.full_name)
+      try {
+        const msg = await p.onSyncFork(item.repo)
+        ok += 1
+        setForkResults((prev) => ({ ...prev, [item.repo.full_name]: { ok: true, text: msg } }))
+      } catch (err) {
+        failed += 1
+        setForkResults((prev) => ({
+          ...prev,
+          [item.repo.full_name]: { ok: false, text: (err as Error).message },
+        }))
+      }
+    }
+    setForkBusy(null)
+    setForkAllBusy(false)
+    p.onToast?.(failed > 0 ? `已同步 ${ok} 个复刻，失败 ${failed} 个` : `已同步 ${ok} 个复刻主分支`)
+  }
   /*
    * 手表上搜索默认折叠成顶栏里的一个放大镜。
    *
@@ -276,6 +332,76 @@ export function RepoList(p: Props) {
           </button>
         )}
 
+        {!p.guest && p.forkReminders && p.forkReminders.length > 0 && p.onSyncFork && (
+          <>
+            <button
+              className="forkbar"
+              onClick={() => setForkPanelOpen((v) => !v)}
+              aria-label="查看主分支有更新的复刻"
+            >
+              <Icon name="fork" size={14} />
+              <span className="ellipsis">
+                有 {p.forkReminders.length} 个复刻的主分支落后上游
+              </span>
+              <em>{forkPanelOpen ? '收起' : '查看'}</em>
+            </button>
+            {forkPanelOpen && (
+              <div className="panel fork-panel">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <b style={{ fontSize: 13 }}>主分支有更新的复刻</b>
+                  <span className="spacer" />
+                  <button
+                    className="btn ghost tiny"
+                    disabled={forkAllBusy || !!forkBusy}
+                    onClick={() => void syncAllForks()}
+                  >
+                    {forkAllBusy ? '正在同步…' : `全部同步（${p.forkReminders.length}）`}
+                  </button>
+                </div>
+                <div className="hint" style={{ marginTop: 4, lineHeight: 1.6 }}>
+                  只会更新自己 fork 的默认分支，不会修改上游仓库。分叉的 fork 由 GitHub 尝试合并，有冲突会说明原因。
+                </div>
+                {(p.forkCheckSkipped ?? 0) > 0 && (
+                  <div className="hint" style={{ marginTop: 4 }}>
+                    为节省配额，本轮只检查了最近推送的复刻，另有 {p.forkCheckSkipped} 个未检查。
+                  </div>
+                )}
+                <div
+                  className="multi-list"
+                  style={{ marginTop: 8, maxHeight: 260, overflowY: 'auto' }}
+                >
+                  {p.forkReminders.map((item) => {
+                    const res = forkResults[item.repo.full_name]
+                    const busy = forkBusy === item.repo.full_name
+                    return (
+                      <div
+                        key={item.repo.full_name}
+                        className="multi-row"
+                        style={{ cursor: 'default' }}
+                      >
+                        <span className="multi-main">
+                          <b className="ellipsis">{item.repo.full_name}</b>
+                          <i className="ellipsis">
+                            {res ? res.text : item.text}
+                            {item.upstream ? ` · 上游 ${item.upstream}` : ''}
+                          </i>
+                        </span>
+                        <button
+                          className="btn ghost tiny"
+                          disabled={busy || forkAllBusy || !p.onSyncFork}
+                          onClick={() => void syncOneFork(item.repo)}
+                        >
+                          {busy ? '同步中…' : '同步主分支'}
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
         {p.snapshotAt !== null && p.loading && (
           <div className="snapbar">
             显示 {snapshotAge(p.snapshotAt)} 的本地数据，正在刷新…
@@ -353,6 +479,14 @@ export function RepoList(p: Props) {
                         </span>
                       ))}
                       {r.archived && <span className="badge archived">Archived</span>}
+                      {!p.guest && p.forkBehind?.[r.full_name] && (
+                        <span
+                          className="badge behind"
+                          title={p.forkBehind[r.full_name]}
+                        >
+                          主分支有更新
+                        </span>
+                      )}
                     </span>
                     {(() => {
                       const zh = p.descZh?.[r.full_name]

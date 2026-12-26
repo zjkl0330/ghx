@@ -165,6 +165,7 @@ def main():
               }));
               localStorage.setItem('ghx.mirror', %s);
               localStorage.setItem('ghx.mirror.auto', 'on');
+              localStorage.setItem('ghx.mirror.default.accels.v2', '1');
               localStorage.setItem('ghx.mirror.speed', JSON.stringify({
                 at: Date.now(),
                 best: %s,

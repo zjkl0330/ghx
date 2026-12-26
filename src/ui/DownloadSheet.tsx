@@ -193,8 +193,8 @@ export function DownloadSheet(p: Props) {
   }, [phase, native, p.target.size])
 
   /**
-   * 「应用内下载」只对原生壳里的安装包开放：别的附件没有安装器可调，
-   * 网页端也没有原生通道 —— 这些一律走浏览器。
+   * 「应用内下载」在原生壳里对所有文件类型开放（下载器支持任意文件名、
+   * Range 分片与断点续传）；网页端没有原生通道，仍走浏览器。
    *
    * 「交给浏览器」**不再按文件类型禁用**（以前安装包被 mustInner 锁死，
    * 只有设置里能改默认值，面板上那颗按钮是灰的）。用户要在这一单用浏览器下、
@@ -203,7 +203,8 @@ export function DownloadSheet(p: Props) {
    *  - 302 回 github.com 的站点浏览器里可能只看到仓库页，换一条再点就行；
    *  - 线路只跳用户选的那一条（见 start()），不再替他换线。
    */
-  const canInner = native && p.target.installable
+  // 原生下载器支持任意文件名、断点续传与多线程分片，不再只给 APK 用。
+  const canInner = native
   const effectiveMode: DownloadMode = canInner ? mode : 'outer'
   const busy = phase === 'downloading' || phase === 'installing'
 

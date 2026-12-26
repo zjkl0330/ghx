@@ -272,7 +272,8 @@ def new_page(b, handle_feed=True):
     ctx.add_init_script(
         "try{localStorage.setItem('ghx.mirror.store',"
         "JSON.stringify({overrides:{},custom:["
-        "{id:'u1',label:'gh-proxy.com',base:'https://gh-proxy.com',style:'url'}]}));}catch(e){}"
+        "{id:'u1',label:'gh-proxy.com',base:'https://gh-proxy.com',style:'url'}]}));"
+        "localStorage.setItem('ghx.mirror.default.accels.v2','1');}catch(e){}"
     )
     pg = ctx.new_page()
     errors = []

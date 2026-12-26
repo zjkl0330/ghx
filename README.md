@@ -6,6 +6,8 @@
 >
 > 如果你在用 ghx，欢迎到「我的 → 反馈与建议」说说遇到的问题和想要的功能 —— **你的建议便是我最大的动力！**
 >
+> 也欢迎加入 **QQ 群 1031539131** 一起交流使用问题和功能想法。
+>
 > 感谢 **腾讯 WorkBuddy** 与 **Trae** 在开发、排查和文档整理过程中的帮助。
 
 Android 与 Windows 上的 GitHub 本地控制台。不给网页版当壳，直接调 REST API，所以 **github.com 打不开的时候它照样能用**。
@@ -25,11 +27,14 @@ Android 与 Windows 上的 GitHub 本地控制台。不给网页版当壳，直�
 | 当前版本 | **2.0.4（正式版）** |
 | 更新节奏 | **最低每周一更** |
 | 反馈入口 | App →「我的」→「反馈与建议」 |
+| 交流群 | QQ 群 **1031539131** |
 | 仍然保留 | 源码、Release、Apache-2.0 许可 |
 
 第三方翻译通道、下载加速站、应用目录和 GitHub API 都不由本项目控制，随时可能变化；遇到失效欢迎反馈。
 
 反馈会尽量看。项目保持最低每周一更，你的建议便是我最大的动力。表单可填称呼、内容和一张截图，邮箱选填；提交后可在[官网反馈墙](https://zjkl0330.github.io/ghx/feedback.html)看到（邮箱不会公开）。接口与部署说明见 [workers/feedback](./workers/feedback/README.md)。
+
+也欢迎加入 QQ 群 **1031539131**，和其他用户一起交流使用问题、反馈建议。
 
 ## 能做什么
 
@@ -46,6 +51,7 @@ Android 与 Windows 上的 GitHub 本地控制台。不给网页版当壳，直�
 
 - **Android**：从 [Releases](https://github.com/zjkl0330/ghx/releases) 下载 `ghx-<版本>-debug.apk`，要求 Android 6.0+（minSdk 23）。
 - **国内镜像**：GitHub 下载不完整、手机提示「安装包已损坏」时，用 [feedback.zjkl.qzz.io/apk/2.0.4](https://feedback.zjkl.qzz.io/apk/2.0.4)，同一个包（21.4 MB）。
+- **内置加速站**：首次启动自带 6 个实测可用的加速站（自建 Cloudflare Workers：`gh.zjkl.dpdns.org` / `gh.zjkl0330.dpdns.org`，以及 `ghproxy.net`、`gh-proxy.com`、`gh-proxy.org`、`ghproxy.monkeyray.net`）；自建源码仓库见 [zjkl0330/hosts](https://github.com/zjkl0330/hosts)，也可以在设置里自己增删改。
 - **Windows**：从 [Releases](https://github.com/zjkl0330/ghx/releases) 下载 `ghx-<版本>-win-x64.exe`，单文件免安装，要求 Windows 10 / 11 x64。
 - **官网**：[zjkl0330.github.io/ghx](https://zjkl0330.github.io/ghx/)，安装包仍只从 Releases 取。
 

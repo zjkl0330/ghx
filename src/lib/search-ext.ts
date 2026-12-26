@@ -145,7 +145,8 @@ export function normalizeUserTerm(term: string): string {
 }
 
 export function searchUsers(client: ApiClient, term: string, opts: { page?: number; fresh?: boolean } = {}) {
-  const clean = normalizeUserTerm(term)
+  // GitHub 登录名大小写不敏感；统一转小写，输入 ZJKL 和 zjkl 发出同一份查询
+  const clean = normalizeUserTerm(term).toLowerCase()
   return run<UserHit>(
     client,
     `/search/users?${q(clean, '', opts.page ?? 1, 30)}`,

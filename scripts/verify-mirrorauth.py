@@ -105,6 +105,7 @@ def preload():
         f"localStorage.setItem('ghx.mirror.store', {json.dumps(json.dumps(store))});"
         f"localStorage.setItem('ghx.mirror', {json.dumps(SELF)});"
         "localStorage.setItem('ghx.mirror.auto','off');"
+        "localStorage.setItem('ghx.mirror.default.accels.v2','1');"
         "}catch(e){}"
     )
 

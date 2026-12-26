@@ -28,6 +28,7 @@ import type {
   WorkflowJob,
   WorkflowRun,
 } from './types'
+import { describeBranchUpdateError } from './branch-update'
 
 export const DEFAULT_BASE_URL = 'https://api.github.com'
 
@@ -890,7 +891,7 @@ export class GitHubClient {
       sort: 'created',
       direction: 'desc',
     })
-    const { data, rate, scopes } = await this.request<RawRepo[]>(
+    const { data, rate, scopes, link } = await this.request<RawRepo[]>(
       `/user/starred?${query.toString()}`,
       {},
       { fresh },
@@ -899,6 +900,7 @@ export class GitHubClient {
       data: requireArray<RawRepo>(data, '/user/starred').map(normalizeRepo),
       rate,
       scopes,
+      link,
     }
   }
 
@@ -1105,12 +1107,17 @@ export class GitHubClient {
 
   async listForks(owner: string, name: string, page = 1, perPage = 30, fresh = false) {
     const query = new URLSearchParams({ per_page: String(perPage), page: String(page), sort: 'newest' })
-    const { data, rate, scopes } = await this.request<RawRepo[]>(
+    const { data, rate, scopes, link } = await this.request<RawRepo[]>(
       `/repos/${owner}/${name}/forks?${query.toString()}`,
       {},
       { fresh },
     )
-    return { data: requireArray<RawRepo>(data, '/forks').map((r) => normalizeRepo(r) as Fork), rate, scopes }
+    return {
+      data: requireArray<RawRepo>(data, '/forks').map((r) => normalizeRepo(r) as Fork),
+      rate,
+      scopes,
+      link,
+    }
   }
 
   /** 复刻到当前账号。GitHub 返回 202，复刻是后台队列任务。 */
@@ -1133,6 +1140,50 @@ export class GitHubClient {
     const { data, rate, scopes } = await this.request<MergeUpstreamResult>(
       `/repos/${owner}/${name}/merge-upstream`,
       { method: 'POST', body: JSON.stringify({ branch }) },
+    )
+    return { data: data ?? null, rate, scopes }
+  }
+
+  /**
+   * 把某个分支快进到给定提交（PATCH git refs）。
+   *
+   * 永远 force:false：只允许快进，不能强推覆盖已有提交。目标分支名里的 `/`
+   * 作为路径需要逐段编码并保留斜杠 —— 整段 encode 成 %2F 会 404。
+   * 非快进/受保护/权限不足时把 GitHub 原文翻成可照着办的中文。
+   */
+  async fastForwardBranch(owner: string, name: string, branch: string, sha: string) {
+    const encBranch = branch.split('/').map(encodeURIComponent).join('/')
+    try {
+      const { data, rate, scopes } = await this.request<{ object?: { sha?: string } }>(
+        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/git/refs/heads/${encBranch}`,
+        { method: 'PATCH', body: JSON.stringify({ sha, force: false }) },
+      )
+      return { data: data ?? null, rate, scopes }
+    } catch (err) {
+      const gh = err as GitHubError
+      const raw = ((gh.body as { message?: string } | undefined)?.message ?? '').trim()
+      if (!raw) throw err
+      const msg = describeBranchUpdateError(raw)
+      if (msg === raw) throw err
+      throw new GitHubError(msg, gh.status ?? 400, gh.body)
+    }
+  }
+
+  /**
+   * 把给定分支（或 sha）合并进目标分支。
+   * 没有强制合并：只做普通合并；409 冲突与 422 失败由 describeError 翻译。
+   */
+  async mergeBranch(owner: string, name: string, base: string, head: string, message?: string) {
+    const { data, rate, scopes } = await this.request<{ sha?: string; message?: string }>(
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/merges`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          base,
+          head,
+          ...(message ? { commit_message: message } : {}),
+        }),
+      },
     )
     return { data: data ?? null, rate, scopes }
   }
@@ -1165,13 +1216,14 @@ export class GitHubClient {
     baseOwner: string,
     baseBranch: string,
     headBranch: string,
+    fresh = true,
   ) {
     const enc = (s: string) => s.split(':').map(encodeURIComponent).join(':')
     const basehead = enc(`${baseOwner}:${baseBranch}...${owner}:${headBranch}`)
     const { data, rate, scopes } = await this.request<CompareResult>(
       `/repos/${owner}/${name}/compare/${basehead}`,
       {},
-      { fresh: true },
+      { fresh },
     )
     return { data, rate, scopes }
   }

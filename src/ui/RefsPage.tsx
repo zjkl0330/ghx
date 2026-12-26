@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { GitHubClient } from '../lib/api'
+import { planBranchUpdate, type BranchUpdatePlan } from '../lib/branch-update'
 import {
   branchNameError,
   createBranch,
@@ -33,6 +34,12 @@ export function RefsPage(p: {
   onOpenRef: (ref: string) => void
   /** 进对比页：base 是基准，head 是要看的那一边 */
   onCompare: (base: string, head: string) => void
+  /** 无令牌模式：隐藏会写仓库的入口 */
+  readOnly?: boolean
+  /** 分支更新成功后给审计记录（App 里归到 repo-edit） */
+  onAudit?: (detail: string) => void
+  /** 页内面板打开时接管返回键 */
+  registerBack?: (fn: () => boolean) => () => void
 }) {
   const [tab, setTab] = useState<Tab>('branches')
   const [branches, setBranches] = useState<Branch[]>([])
@@ -47,6 +54,14 @@ export function RefsPage(p: {
   const [compareOpen, setCompareOpen] = useState(false)
   const [cmpBase, setCmpBase] = useState(p.defaultBranch)
   const [cmpHead, setCmpHead] = useState('')
+  /** 更新分支（安全快进）面板 */
+  const [updateOpen, setUpdateOpen] = useState(false)
+  const [updTarget, setUpdTarget] = useState(p.defaultBranch)
+  const [updSource, setUpdSource] = useState('')
+  const [updPlan, setUpdPlan] = useState<BranchUpdatePlan | null>(null)
+  const [updChecking, setUpdChecking] = useState(false)
+  const [updBusy, setUpdBusy] = useState(false)
+  const [updError, setUpdError] = useState<string | null>(null)
 
   const load = useCallback(
     async (silent = false) => {
@@ -75,6 +90,77 @@ export function RefsPage(p: {
   useEffect(() => {
     void load()
   }, [load])
+
+  const inlinePanelOpen = updateOpen || compareOpen || adding || !!confirmDelete
+  useEffect(() => {
+    if (!inlinePanelOpen || !p.registerBack) return
+    return p.registerBack(() => {
+      if (updateOpen) {
+        if (!updBusy) setUpdateOpen(false)
+      } else if (adding) {
+        setAdding(false)
+      } else if (compareOpen) {
+        setCompareOpen(false)
+      } else {
+        setConfirmDelete(null)
+      }
+      return true
+    })
+  }, [inlinePanelOpen, updateOpen, adding, compareOpen, confirmDelete, updBusy, p.registerBack])
+
+  /** 打开更新面板：默认把默认分支当目标，另一个分支当来源 */
+  function openUpdate() {
+    const target = branches.some((b) => b.name === p.defaultBranch)
+      ? p.defaultBranch
+      : (branches[0]?.name ?? '')
+    const source = branches.find((b) => b.name !== target)?.name ?? ''
+    setUpdTarget(target)
+    setUpdSource(source)
+    setUpdPlan(null)
+    setUpdError(null)
+    setUpdateOpen(true)
+    if (target && source) void checkBranch(target, source)
+  }
+
+  async function checkBranch(target: string, source: string) {
+    if (!p.client || !target || !source || target === source || updChecking) return
+    setUpdChecking(true)
+    setUpdError(null)
+    setUpdPlan(null)
+    try {
+      const { data } = await p.client.compareRefs(p.owner, p.repo, target, source)
+      setUpdPlan(planBranchUpdate(data, target, source))
+    } catch (err) {
+      setUpdError((err as Error).message)
+    } finally {
+      setUpdChecking(false)
+    }
+  }
+
+  async function runFastForward() {
+    if (!p.client || !updPlan?.canApply || updBusy) return
+    const from = branches.find((b) => b.name === updSource)
+    if (!from) {
+      setUpdError('来源分支已不存在，刷新列表后重试')
+      return
+    }
+    setUpdBusy(true)
+    setUpdError(null)
+    try {
+      await p.client.fastForwardBranch(p.owner, p.repo, updTarget, from.commit.sha)
+      const msg = `已将 ${updTarget} 快进到 ${updSource}`
+      p.onToast(msg)
+      p.onAudit?.(`${updTarget} 快进到 ${updSource}（新增 ${updPlan.ahead} 个提交）`)
+      setUpdateOpen(false)
+      setUpdPlan(null)
+      await load(true)
+    } catch (err) {
+      setUpdError((err as Error).message)
+      p.onToast((err as Error).message)
+    } finally {
+      setUpdBusy(false)
+    }
+  }
 
   /** 打开对比面板：默认「默认分支 … 第一个别的分支」，绝大多数场景就是这个方向 */
   function openCompare() {
@@ -151,10 +237,10 @@ export function RefsPage(p: {
 
       <div className="page" style={{ marginTop: 0 }}>
         <div className="seg" style={{ margin: '8px 16px 0' }}>
-          <button className={tab === 'branches' ? 'on' : ''} onClick={() => { setTab('branches'); setAdding(false) }}>
+          <button className={tab === 'branches' ? 'on' : ''} onClick={() => { setTab('branches'); setAdding(false); setUpdateOpen(false) }}>
             分支
           </button>
-          <button className={tab === 'tags' ? 'on' : ''} onClick={() => { setTab('tags'); setAdding(false) }}>
+          <button className={tab === 'tags' ? 'on' : ''} onClick={() => { setTab('tags'); setAdding(false); setUpdateOpen(false) }}>
             标签
           </button>
         </div>
@@ -164,6 +250,17 @@ export function RefsPage(p: {
             <Icon name="branch" size={12} />
             对比两个分支
           </button>
+          {tab === 'branches' && !p.readOnly && (
+            <button
+              className="chip"
+              onClick={() => (updateOpen ? setUpdateOpen(false) : openUpdate())}
+              disabled={branches.length < 2 || !p.client || updBusy}
+              aria-label="更新分支"
+            >
+              <Icon name="upload" size={12} />
+              更新分支
+            </button>
+          )}
         </div>
 
         {compareOpen && (
@@ -206,6 +303,102 @@ export function RefsPage(p: {
                 对比
               </button>
             </div>
+          </div>
+        )}
+
+        {updateOpen && (
+          <div className="panel" style={{ margin: '12px 16px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <b style={{ fontSize: 13 }}>更新分支（安全快进）</b>
+              <span className="spacer" />
+              <button
+                className="icon-btn"
+                aria-label="关闭更新分支"
+                disabled={updBusy}
+                onClick={() => setUpdateOpen(false)}
+              >
+                <Icon name="close" size={14} />
+              </button>
+            </div>
+            <div className="field" style={{ marginTop: 10 }}>
+              <label>要更新的目标分支</label>
+              <select
+                className="input"
+                value={updTarget}
+                disabled={updBusy || updChecking}
+                onChange={(e) => {
+                  const v = e.target.value
+                  setUpdTarget(v)
+                  if (v === updSource) setUpdSource(branches.find((b) => b.name !== v)?.name ?? '')
+                  setUpdPlan(null)
+                  setUpdError(null)
+                }}
+              >
+                {branches.map((b) => (
+                  <option key={b.name} value={b.name}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field" style={{ marginTop: 10 }}>
+              <label>来源分支（提供新提交）</label>
+              <select
+                className="input"
+                value={updSource}
+                disabled={updBusy || updChecking}
+                onChange={(e) => {
+                  setUpdSource(e.target.value)
+                  setUpdPlan(null)
+                  setUpdError(null)
+                }}
+              >
+                {branches
+                  .filter((b) => b.name !== updTarget)
+                  .map((b) => (
+                    <option key={b.name} value={b.name}>
+                      {b.name}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div className="hint" style={{ marginTop: 6, lineHeight: 1.6 }}>
+              只会把目标分支安全快进：目标没有自己的新提交、来源领先时才允许执行；已分叉、来源落后或受保护会说明原因，不会强推。
+            </div>
+            {updError && (
+              <div className="errline" style={{ marginTop: 8 }}>
+                {updError}
+              </div>
+            )}
+            {updChecking && <div className="hint" style={{ marginTop: 8 }}>正在对比两个分支…</div>}
+            {updPlan && (
+              <div className="warnbox" style={{ marginTop: 8 }}>
+                <Icon name={updPlan.canApply ? 'check' : 'warn'} size={13} />
+                <span>{updPlan.text}</span>
+              </div>
+            )}
+            <div className="btnrow" style={{ marginTop: 10, padding: 0 }}>
+              <button className="btn ghost" disabled={updBusy} onClick={() => setUpdateOpen(false)}>
+                关闭
+              </button>
+              <button
+                className="btn primary"
+                disabled={updChecking || updBusy || !updTarget || !updSource || updTarget === updSource}
+                onClick={() => void checkBranch(updTarget, updSource)}
+              >
+                {updChecking ? '对比中…' : '检查能否更新'}
+              </button>
+            </div>
+            {updPlan?.canApply && (
+              <button
+                className="btn blue block"
+                style={{ marginTop: 8 }}
+                disabled={updBusy || updChecking}
+                onClick={() => void runFastForward()}
+              >
+                {updBusy ? '正在更新…' : `快进更新 ${updTarget}`}
+              </button>
+            )}
           </div>
         )}
 

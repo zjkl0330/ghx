@@ -2512,6 +2512,42 @@ h1.title {
   font-weight: 600;
 }
 
+/* 个人 fork 主分支有更新：和令牌到期同一套琥珀色提醒，但用 fork 图标 */
+.forkbar {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: calc(100% - 32px);
+  margin: 0 16px 10px;
+  padding: 9px 12px;
+  background: var(--amber-bg);
+  border: 1px solid var(--amber-line);
+  border-radius: 10px;
+  font-size: 11.5px;
+  color: var(--amber);
+  text-align: left;
+}
+
+.forkbar span {
+  flex: 1;
+  min-width: 0;
+}
+
+.forkbar em {
+  flex: none;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.fork-panel {
+  margin: 0 16px 10px;
+}
+
+.badge.behind {
+  color: var(--amber);
+  border-color: var(--amber);
+}
+
 /* ---- 设置页分区 ---- */
 .section-title {
   margin: 26px 0 8px;

@@ -251,6 +251,91 @@ describe('mergeUpstream', () => {
   })
 })
 
+describe('listStarred / listForks 返回分页 link', () => {
+  it('listStarred 把 Link 头解析结果带回来', async () => {
+    const fn = mockFetch(200, [], {
+      link: '<https://api.github.com/user/starred?page=2&per_page=50>; rel="next"',
+    })
+    const client = new GitHubClient({ token: 't', fetchImpl: fn })
+    const res = await client.listStarred(1, 50, true)
+    expect(res.link?.next).toContain('page=2')
+    expect(res.link?.last).toBeNull()
+  })
+
+  it('listForks 把 Link 头解析结果带回来', async () => {
+    const fn = mockFetch(200, [{ id: 1, name: 'a', full_name: 'me/a', owner: { login: 'me' } }], {
+      link: '<https://api.github.com/repos/o/a/forks?page=2>; rel="next"',
+    })
+    const client = new GitHubClient({ token: 't', fetchImpl: fn })
+    const res = await client.listForks('o', 'a', 1, 30, true)
+    expect(res.link?.next).toContain('page=2')
+    expect(res.data).toHaveLength(1)
+  })
+})
+
+describe('fastForwardBranch', () => {
+  it('PATCH git refs，body 带 sha 且 force 恒为 false', async () => {
+    const fn = mockFetch(200, { object: { sha: 'abc123' } })
+    const client = new GitHubClient({ token: 't', fetchImpl: fn })
+    const { data } = await client.fastForwardBranch('o', 'r', 'feature/x', 'abc123')
+    const call = (fn as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls[0]
+    expect(call[0]).toBe('https://api.github.com/repos/o/r/git/refs/heads/feature/x')
+    expect(call[1].method).toBe('PATCH')
+    expect(JSON.parse(call[1].body as string)).toEqual({ sha: 'abc123', force: false })
+    expect(data?.object?.sha).toBe('abc123')
+  })
+
+  it('非快进被拒时翻成可操作中文并保留状态码', async () => {
+    const client = new GitHubClient({
+      token: 't',
+      fetchImpl: mockFetch(422, { message: 'Update is not a fast forward' }),
+    })
+    const err = await client.fastForwardBranch('o', 'r', 'main', 'abc').catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(GitHubError)
+    expect((err as Error).message).toContain('不能快进')
+    expect((err as GitHubError).status).toBe(422)
+  })
+
+  it('受保护分支给出保护提示', async () => {
+    const client = new GitHubClient({
+      token: 't',
+      fetchImpl: mockFetch(422, { message: 'Cannot update protected branch' }),
+    })
+    const err = await client.fastForwardBranch('o', 'r', 'main', 'abc').catch((e: unknown) => e)
+    expect((err as Error).message).toContain('受保护')
+  })
+
+  it('未识别的原始错误保留请求层原文案，不重新包装', async () => {
+    const client = new GitHubClient({
+      token: 't',
+      fetchImpl: mockFetch(500, { message: 'boom unexpected' }),
+    })
+    const err = await client.fastForwardBranch('o', 'r', 'main', 'abc').catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(GitHubError)
+    expect((err as Error).message).toBe('GitHub 服务异常，稍后重试')
+    expect((err as GitHubError).status).toBe(500)
+  })
+})
+
+describe('mergeBranch', () => {
+  it('POST /merges，body 带 base/head', async () => {
+    const fn = mockFetch(201, { sha: 'm1', message: 'merged' })
+    const client = new GitHubClient({ token: 't', fetchImpl: fn })
+    const { data } = await client.mergeBranch('o', 'r', 'main', 'feature/x')
+    const call = (fn as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls[0]
+    expect(call[0]).toBe('https://api.github.com/repos/o/r/merges')
+    expect(call[1].method).toBe('POST')
+    expect(JSON.parse(call[1].body as string)).toEqual({ base: 'main', head: 'feature/x' })
+    expect(data?.sha).toBe('m1')
+  })
+
+  it('204 无内容（已是最新）返回 null', async () => {
+    const client = new GitHubClient({ token: 't', fetchImpl: mockFetch(204, null) })
+    const { data } = await client.mergeBranch('o', 'r', 'main', 'feature')
+    expect(data).toBeNull()
+  })
+})
+
 describe('请求缓存', () => {
   const repo = {
     id: 1,
