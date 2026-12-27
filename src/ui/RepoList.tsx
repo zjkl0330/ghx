@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { isPinned } from '../lib/pins'
 import type { PkgKind } from '../lib/rel-badge'
 import { snapshotAge } from '../lib/snapshot'
@@ -128,6 +128,36 @@ export function RepoList(p: Props) {
   /** 第二页往后展开没有。筛选、搜索、进批量选择都会重新算，见下面的 shown */
   const [expanded, setExpanded] = useState(false)
 
+  /**
+   * 同步完成后提醒条目会暂时消失；但上游仓库可能很快又推送新提交，
+   * 刷新后同一仓库会再次进入提醒。这时不能继续显示上一次的「已同步」文案，
+   * 也不能让面板保持上次的展开状态。
+   *
+   * - 不再需要同步的条目：清掉它的结果；
+   * - 仍然需要同步的条目：若之前是成功结果，也清掉，改显示当前的落后状态；
+   * - 提醒列表清空：把展开的面板收起，下次出现时先显示折叠条。
+   */
+  useEffect(() => {
+    setForkResults((prev) => {
+      const names = new Set((p.forkReminders ?? []).map((item) => item.repo.full_name))
+      const next: Record<string, { ok: boolean; text: string }> = {}
+      let changed = false
+      for (const [name, res] of Object.entries(prev)) {
+        if (!names.has(name)) {
+          changed = true
+          continue
+        }
+        if (res.ok) {
+          changed = true
+          continue
+        }
+        next[name] = res
+      }
+      return changed ? next : prev
+    })
+    if ((p.forkReminders ?? []).length === 0) setForkPanelOpen(false)
+  }, [p.forkReminders])
+
   async function syncOneFork(repo: Repo) {
     if (!p.onSyncFork || forkBusy || forkAllBusy) return
     setForkBusy(repo.full_name)
@@ -135,6 +165,7 @@ export function RepoList(p: Props) {
       const msg = await p.onSyncFork(repo)
       setForkResults((prev) => ({ ...prev, [repo.full_name]: { ok: true, text: msg } }))
       p.onToast?.(`${repo.name}：${msg}`)
+      if ((p.forkReminders ?? []).length <= 1) setForkPanelOpen(false)
     } catch (err) {
       const msg = (err as Error).message
       setForkResults((prev) => ({ ...prev, [repo.full_name]: { ok: false, text: msg } }))
@@ -166,6 +197,7 @@ export function RepoList(p: Props) {
     }
     setForkBusy(null)
     setForkAllBusy(false)
+    if (failed === 0) setForkPanelOpen(false)
     p.onToast?.(failed > 0 ? `已同步 ${ok} 个复刻，失败 ${failed} 个` : `已同步 ${ok} 个复刻主分支`)
   }
   /*
@@ -382,7 +414,7 @@ export function RepoList(p: Props) {
                         <span className="multi-main">
                           <b className="ellipsis">{item.repo.full_name}</b>
                           <i className="ellipsis">
-                            {res ? res.text : item.text}
+                            {res && !res.ok ? res.text : item.text}
                             {item.upstream ? ` · 上游 ${item.upstream}` : ''}
                           </i>
                         </span>
