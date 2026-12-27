@@ -80,6 +80,13 @@ describe('pickForkCheckTargets', () => {
     const picked = pickForkCheckTargets([noParent], 'me', 10)
     expect(picked.targets.map((r) => r.name)).toEqual(['x'])
   })
+
+  it('被无视的复刻不再参与检查，忽略大小写', () => {
+    const a = fork('a')
+    const picked = pickForkCheckTargets([a], 'me', 10, new Set(['ME/A']))
+    expect(picked.targets).toHaveLength(0)
+    expect(picked.skipped).toBe(0)
+  })
 })
 
 describe('buildForkReminders', () => {
@@ -98,5 +105,15 @@ describe('buildForkReminders', () => {
     expect(reminders[0].repo.full_name).toBe('me/a')
     expect(reminders[0].upstream).toBe('up/up')
     expect(reminders[0].behind).toBe(4)
+  })
+
+  it('无视清单里的复刻不产生提醒', () => {
+    const reminders = buildForkReminders(
+      [fork('a')],
+      { 'me/a': cmp({ behind_by: 2 }) },
+      'me',
+      new Set(['ME/A']),
+    )
+    expect(reminders).toHaveLength(0)
   })
 })

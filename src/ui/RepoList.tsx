@@ -112,6 +112,12 @@ interface Props {
   forkCheckSkipped?: number
   /** 同步某个复刻的默认分支；由 App 负责取客户端、审计与刷新 */
   onSyncFork?: (repo: Repo) => Promise<string>
+  /** 已无视上游更新提醒的复刻（面板底部可管理、可恢复） */
+  forkIgnoredList?: Repo[]
+  /** 无视某个复刻的上游更新提醒 */
+  onIgnoreFork?: (repo: Repo) => void
+  /** 恢复某个复刻的上游更新提醒 */
+  onRestoreFork?: (repo: Repo) => void
   onToast?: (msg: string) => void
 }
 
@@ -364,7 +370,9 @@ export function RepoList(p: Props) {
           </button>
         )}
 
-        {!p.guest && p.forkReminders && p.forkReminders.length > 0 && p.onSyncFork && (
+        {!p.guest &&
+          p.onSyncFork &&
+          ((p.forkReminders?.length ?? 0) > 0 || (p.forkIgnoredList?.length ?? 0) > 0) && (
           <>
             <button
               className="forkbar"
@@ -373,7 +381,9 @@ export function RepoList(p: Props) {
             >
               <Icon name="fork" size={14} />
               <span className="ellipsis">
-                有 {p.forkReminders.length} 个复刻的主分支落后上游
+                {(p.forkReminders?.length ?? 0) > 0
+                  ? `有 ${p.forkReminders!.length} 个复刻的主分支落后上游`
+                  : `已无视 ${p.forkIgnoredList!.length} 个仓库的上游更新`}
               </span>
               <em>{forkPanelOpen ? '收起' : '查看'}</em>
             </button>
@@ -382,16 +392,19 @@ export function RepoList(p: Props) {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <b style={{ fontSize: 13 }}>主分支有更新的复刻</b>
                   <span className="spacer" />
-                  <button
-                    className="btn ghost tiny"
-                    disabled={forkAllBusy || !!forkBusy}
-                    onClick={() => void syncAllForks()}
-                  >
-                    {forkAllBusy ? '正在同步…' : `全部同步（${p.forkReminders.length}）`}
-                  </button>
+                  {(p.forkReminders?.length ?? 0) > 0 && (
+                    <button
+                      className="btn ghost tiny"
+                      disabled={forkAllBusy || !!forkBusy}
+                      onClick={() => void syncAllForks()}
+                    >
+                      {forkAllBusy ? '正在同步…' : `全部同步（${p.forkReminders!.length}）`}
+                    </button>
+                  )}
                 </div>
                 <div className="hint" style={{ marginTop: 4, lineHeight: 1.6 }}>
                   只会更新自己 fork 的默认分支，不会修改上游仓库。分叉的 fork 由 GitHub 尝试合并，有冲突会说明原因。
+                  不想再被提醒的仓库点「无视」；已无视的列在下面，随时可恢复。
                 </div>
                 {(p.forkCheckSkipped ?? 0) > 0 && (
                   <div className="hint" style={{ marginTop: 4 }}>
@@ -402,7 +415,7 @@ export function RepoList(p: Props) {
                   className="multi-list"
                   style={{ marginTop: 8, maxHeight: 260, overflowY: 'auto' }}
                 >
-                  {p.forkReminders.map((item) => {
+                  {(p.forkReminders ?? []).map((item) => {
                     const res = forkResults[item.repo.full_name]
                     const busy = forkBusy === item.repo.full_name
                     return (
@@ -425,10 +438,41 @@ export function RepoList(p: Props) {
                         >
                           {busy ? '同步中…' : '同步主分支'}
                         </button>
+                        {p.onIgnoreFork && (
+                          <button
+                            className="btn ghost tiny"
+                            disabled={busy || forkAllBusy}
+                            onClick={() => p.onIgnoreFork?.(item.repo)}
+                          >
+                            无视
+                          </button>
+                        )}
                       </div>
                     )
                   })}
                 </div>
+                {(p.forkIgnoredList?.length ?? 0) > 0 && (
+                  <div style={{ marginTop: 8 }}>
+                    <div className="hint">
+                      已无视 {p.forkIgnoredList!.length} 个仓库的上游更新，不会再提醒。
+                    </div>
+                    <div className="multi-list" style={{ marginTop: 6, maxHeight: 150, overflowY: 'auto' }}>
+                      {p.forkIgnoredList!.map((r) => (
+                        <div key={r.full_name} className="multi-row" style={{ cursor: 'default' }}>
+                          <span className="multi-main">
+                            <b className="ellipsis">{r.full_name}</b>
+                            <i>不再提醒上游更新</i>
+                          </span>
+                          {p.onRestoreFork && (
+                            <button className="btn ghost tiny" onClick={() => p.onRestoreFork?.(r)}>
+                              恢复提醒
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </>

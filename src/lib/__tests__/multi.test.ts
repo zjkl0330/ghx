@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  accountUnusableReason,
   defaultSelection,
   forkOwners,
   planMultiTasks,
@@ -181,5 +182,16 @@ describe('回执文案', () => {
     expect(runLabel('unstar', 2)).toBe('在 2 个账号取消 Star')
     expect(runLabel('fork', 2)).toBe('复刻到 2 个账号')
     expect(runLabel('fork', 0)).toBe('复刻到该账号')
+  })
+})
+
+describe('账号可用性口径', () => {
+  it('过期与失效的令牌给出原因，其余可用', () => {
+    expect(accountUnusableReason('expired')).toBe('令牌已过期')
+    expect(accountUnusableReason('invalid')).toBe('令牌已失效')
+    expect(accountUnusableReason('ok')).toBeNull()
+    expect(accountUnusableReason('expiring')).toBeNull()
+    expect(accountUnusableReason('unknown')).toBeNull()
+    expect(accountUnusableReason(undefined)).toBeNull()
   })
 })

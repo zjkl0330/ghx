@@ -119,6 +119,17 @@ export function forkOwners(forks: { owner: string }[]): Set<string> {
   return new Set(forks.map((f) => f.owner.toLowerCase()))
 }
 
+/**
+ * 多账号动作面板的可用性口径：过期/失效的令牌锁定并说明原因，
+ * 与「跨账号同步可用账号」（syncAccounts）的过滤规则一致 ——
+ * 不再等到执行时才报「令牌不可用」，而是选都不让选。
+ */
+export function accountUnusableReason(lastStatus?: string | null): string | null {
+  if (lastStatus === 'expired') return '令牌已过期'
+  if (lastStatus === 'invalid') return '令牌已失效'
+  return null
+}
+
 function delay(ms: number): Promise<void> {
   return new Promise((r) => {
     setTimeout(r, ms)

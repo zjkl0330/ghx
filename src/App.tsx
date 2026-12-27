@@ -273,6 +273,7 @@ import {
   writeTokenOrder,
 } from './lib/token-order'
 import {
+  accountUnusableReason,
   defaultSelection,
   forkOwners,
   planMultiTasks,
@@ -285,6 +286,7 @@ import {
   type MultiKind,
   type MultiResult,
 } from './lib/multi'
+import { FORK_IGNORE_KEY, parseForkIgnore, serializeForkIgnore } from './lib/fork-ignore'
 import { currentWatchForm, isWatch } from './lib/watch'
 import { copyText } from './lib/clipboard'
 import { slidePageIn } from './ui/slidePage'
@@ -891,6 +893,8 @@ export default function App() {
   const [multiLoading, setMultiLoading] = useState(false)
   const [multiRunning, setMultiRunning] = useState(false)
   const [multiResults, setMultiResults] = useState<MultiResult[] | null>(null)
+  /** openMulti 的请求序号：关掉再打开时，旧的一次状态查询不得覆盖新的 */
+  const multiLoadSeq = useRef(0)
   /** 面板关掉之后要回到哪一层：详情页或复刻页 */
   const [multiReturn, setMultiReturn] = useState<SheetName>('detail')
   /** 批量改完之后让详情页重新查一次 star 状态 */
@@ -901,6 +905,8 @@ export default function App() {
     accountId: string | null
     map: Record<string, CompareResult>
   }>({ accountId: null, map: {} })
+  /** 被无视上游更新提醒的复刻（小写 full_name），存本地 KV，跨会话保留 */
+  const [forkIgnored, setForkIgnored] = useState<Set<string>>(new Set())
   /** 本轮检查因数量上限略过的复刻数 */
   const [forkCheckSkipped, setForkCheckSkipped] = useState(0)
   const forkCheckSeq = useRef(0)
@@ -3434,6 +3440,21 @@ export default function App() {
     [records, tokenOrder, activeId],
   )
 
+  /** 多账号动作面板里不可用的账号：过期/失效令牌锁定并说明原因（与 syncAccounts 同口径） */
+  const unusableMulti = useMemo<Record<string, string>>(() => {
+    const map: Record<string, string> = {}
+    for (const r of orderRecords(records, tokenOrder)) {
+      const reason = accountUnusableReason(r.lastStatus)
+      if (reason) map[r.id] = reason
+    }
+    return map
+  }, [records, tokenOrder])
+  /** 面板里真正可执行的账号 */
+  const usableMulti = useMemo(
+    () => multiAccounts.filter((a) => !unusableMulti[a.id]),
+    [multiAccounts, unusableMulti],
+  )
+
   /** 读取某个账号的全部星标；分页由 App 统一处理，页面只拿结果 */
   const loadAccountStarred = useCallback(
     async (accountId: string): Promise<{ items: Repo[]; truncated: boolean }> => {
@@ -3574,15 +3595,82 @@ export default function App() {
     [client, logAudit],
   )
 
+  /** 无视某个复刻的上游更新提醒：写入本地清单并立即从提醒里摘掉 */
+  const ignoreFork = useCallback(
+    (repo: Repo) => {
+      const key = repo.full_name.toLowerCase()
+      setForkIgnored((prev) => {
+        if (prev.has(key)) return prev
+        const next = new Set(prev)
+        next.add(key)
+        if (kvRef.current) void kvRef.current.set(FORK_IGNORE_KEY, serializeForkIgnore(next))
+        return next
+      })
+      setForkCompareState((prev) => {
+        if (!(repo.full_name in prev.map)) return prev
+        const next = { ...prev.map }
+        delete next[repo.full_name]
+        return { ...prev, map: next }
+      })
+      showToast(`已无视 ${repo.name} 的上游更新，可在提醒面板里恢复`)
+    },
+    [showToast],
+  )
+
+  /** 恢复某个复刻的更新提醒：只重查这一条，不做全量检查 */
+  const restoreFork = useCallback(
+    (repo: Repo) => {
+      const key = repo.full_name.toLowerCase()
+      setForkIgnored((prev) => {
+        if (!prev.has(key)) return prev
+        const next = new Set(prev)
+        next.delete(key)
+        if (kvRef.current) void kvRef.current.set(FORK_IGNORE_KEY, serializeForkIgnore(next))
+        return next
+      })
+      const parent = repo.parent
+      if (client && parent) {
+        void client
+          .compareUpstream(
+            repo.owner,
+            repo.name,
+            parent.owner,
+            parent.default_branch,
+            repo.default_branch,
+            true,
+          )
+          .then(({ data }) => {
+            setForkCompareState((prev) =>
+              prev.accountId === activeIdRef.current
+                ? { ...prev, map: { ...prev.map, [repo.full_name]: data } }
+                : prev,
+            )
+          })
+          .catch(() => {
+            /* 拉不到就等下一次自动检查 */
+          })
+      } else {
+        setForkTick((v) => v + 1)
+      }
+      showToast(`已恢复 ${repo.name} 的上游更新提醒`)
+    },
+    [client, showToast],
+  )
+
   const multiTasks = useMemo(
-    () => (multiKind ? planMultiTasks(multiAccounts, multiKind, multiStates) : []),
-    [multiKind, multiAccounts, multiStates],
+    () => (multiKind ? planMultiTasks(usableMulti, multiKind, multiStates) : []),
+    [multiKind, usableMulti, multiStates],
   )
 
   const openMulti = useCallback(
     async (kind: MultiKind, repoArg?: Repo) => {
       const repo = repoArg ?? detailRepo
-      if (!repo || multiAccounts.length < 2) return
+      if (!repo) return
+      if (usableMulti.length < 1) {
+        showToast('没有可用的账号令牌，请先到令牌保险库校验')
+        return
+      }
+      const mine = ++multiLoadSeq.current
       // 从列表星标直接进来的：顺手把详情目标换成这个仓库，
       // 面板关掉后落在它的详情页，而不是上一次看过的那一个
       if (repoArg) setDetailRepo(repoArg)
@@ -3596,42 +3684,52 @@ export default function App() {
       try {
         const states: Record<string, AccountState> = {}
         if (kind === 'fork') {
-          // 复刻列表是公共数据，用当前账号取一次就够，不必每个账号各查一遍
+          // 复刻列表是公共数据，用当前账号取一次就够，不必每个账号各查一遍；
+          // fork 多于一页时只看第一页会把后面的账号误判成「还没复刻」，
+          // 所以取最多 3 页（300 个 fork）再按 owner 归属
           let owners = new Set<string>()
           if (client) {
             try {
-              const { data } = await client.listForks(repo.owner, repo.name, 1, 100, true)
-              owners = forkOwners(data)
+              const collected = await collectAllPages<Repo>(
+                async (page) => {
+                  const res = await client.listForks(repo.owner, repo.name, page, 100, page === 1)
+                  return { rows: res.data, linkNext: Boolean(res.link?.next) }
+                },
+                (r) => r.full_name.toLowerCase(),
+                { perPage: 100, maxPages: 3 },
+              )
+              owners = forkOwners(collected.items)
             } catch {
               /* 取不到就按「都没复刻」处理；真重复了 GitHub 会返回已有仓库，不会出错 */
             }
           }
-          for (const a of multiAccounts) {
+          for (const a of usableMulti) {
             states[a.id] = { forked: a.login ? owners.has(a.login.toLowerCase()) : null }
           }
         } else {
-          // star 状态是「按账号」的，只能逐个查；一个账号失败不影响其它账号
-          const settled = await Promise.allSettled(
-            multiAccounts.map(async (a) => {
+          // star 状态是「按账号」的，逐个串行查：几十个账号同时敲 isStarred
+          // 容易撞二级限流；一个账号失败不影响其它账号
+          for (const a of usableMulti) {
+            if (multiLoadSeq.current !== mine) return
+            try {
               const c = await ensureClient(a.id)
-              if (!c) return { id: a.id, starred: null as boolean | null }
-              return { id: a.id, starred: await c.isStarred(repo.owner, repo.name) }
-            }),
-          )
-          for (const s of settled) {
-            if (s.status === 'fulfilled') states[s.value.id] = { starred: s.value.starred }
+              states[a.id] = { starred: c ? await c.isStarred(repo.owner, repo.name) : null }
+            } catch {
+              states[a.id] = { starred: null }
+            }
           }
         }
+        if (multiLoadSeq.current !== mine) return
         setMultiStates(states)
         // 默认勾几个由「多账号偏好」定：0 全部、1/2/3 取前几个（当前账号永远第一）
         setMultiSel(
-          defaultSelection(planMultiTasks(multiAccounts, kind, states), acctPrefRef.current.multiCount),
+          defaultSelection(planMultiTasks(usableMulti, kind, states), acctPrefRef.current.multiCount),
         )
       } finally {
-        setMultiLoading(false)
+        if (multiLoadSeq.current === mine) setMultiLoading(false)
       }
     },
-    [detailRepo, multiAccounts, client, ensureClient, sheet],
+    [detailRepo, usableMulti, client, ensureClient, sheet, showToast],
   )
 
   /**
@@ -3680,7 +3778,7 @@ export default function App() {
     const kind = multiKind
     const repo = detailRepo
     if (!kind || !repo || multiRunning) return
-    const picked = multiAccounts.filter((a) => multiSel.has(a.id))
+    const picked = usableMulti.filter((a) => multiSel.has(a.id))
     if (picked.length === 0) return
 
     const tasks = planMultiTasks(picked, kind, multiStates)
@@ -3705,11 +3803,14 @@ export default function App() {
     setMultiRunning(false)
 
     const done = results.filter((r) => r.ok && !r.skipped)
-    if (done.length > 0) {
+    const failedAccounts = results.filter((r) => !r.ok)
+    if (results.length > 0) {
       await logAudit(
         kind === 'fork' ? 'fork' : 'repo-star',
         repo.full_name,
-        `${summarize(results, kind)}（${done.map((r) => r.label).join('、')}）`,
+        `${summarize(results, kind)}（成功：${done.map((r) => r.label).join('、') || '无'}${
+          failedAccounts.length > 0 ? `；失败：${failedAccounts.map((r) => r.label).join('、')}` : ''
+        }）`,
       )
     }
     showToast(summarize(results, kind))
@@ -3719,7 +3820,7 @@ export default function App() {
     multiKind,
     detailRepo,
     multiRunning,
-    multiAccounts,
+    usableMulti,
     multiSel,
     multiStates,
     ensureClient,
@@ -3860,8 +3961,8 @@ export default function App() {
    * 每个 fork 最多检查一次，用 3 路并发，失败不影响其它仓库。
    */
   const forkCheckTargets = useMemo(
-    () => pickForkCheckTargets(repos, activeRecord?.login ?? null),
-    [repos, activeRecord?.login],
+    () => pickForkCheckTargets(repos, activeRecord?.login ?? null, 60, forkIgnored),
+    [repos, activeRecord?.login, forkIgnored],
   )
   const forkTargetKey = useMemo(
     () =>
@@ -3875,14 +3976,27 @@ export default function App() {
   )
   const forkCompare = forkCompareState.accountId === activeId ? forkCompareState.map : {}
   const forkReminders = useMemo(
-    () => buildForkReminders(repos, forkCompare, activeRecord?.login ?? null),
-    [repos, forkCompare, activeRecord?.login],
+    () => buildForkReminders(repos, forkCompare, activeRecord?.login ?? null, forkIgnored),
+    [repos, forkCompare, activeRecord?.login, forkIgnored],
   )
   const forkBehind = useMemo(() => {
     const map: Record<string, string> = {}
     for (const item of forkReminders) map[item.repo.full_name] = item.text
     return map
   }, [forkReminders])
+
+  /** 已无视的复刻对象：面板底部展示与恢复用 */
+  const forkIgnoredItems = useMemo(
+    () => repos.filter((r) => forkIgnored.has(r.full_name.toLowerCase())),
+    [repos, forkIgnored],
+  )
+
+  useEffect(() => {
+    if (!ready) return
+    const kv = kvRef.current
+    if (!kv) return
+    void kv.get(FORK_IGNORE_KEY).then((raw) => setForkIgnored(parseForkIgnore(raw)))
+  }, [ready])
 
   useEffect(() => {
     if (!unlocked || guestMode || !client || !activeId) {
@@ -4331,6 +4445,9 @@ export default function App() {
           forkReminders={guestMode ? undefined : forkReminders}
           forkCheckSkipped={guestMode ? 0 : forkCheckSkipped}
           onSyncFork={guestMode ? undefined : syncOwnFork}
+          forkIgnoredList={guestMode ? undefined : forkIgnoredItems}
+          onIgnoreFork={guestMode ? undefined : ignoreFork}
+          onRestoreFork={guestMode ? undefined : restoreFork}
           onToast={showToast}
           dl={bgDl}
           onOpenDownload={() => {
@@ -5510,6 +5627,7 @@ export default function App() {
           accounts={multiAccounts}
           tasks={multiTasks}
           states={multiStates}
+          unusable={unusableMulti}
           selected={multiSel}
           loading={multiLoading}
           running={multiRunning}

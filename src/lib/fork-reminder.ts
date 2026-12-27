@@ -55,8 +55,12 @@ export function pickForkCheckTargets(
   repos: Repo[],
   login: string | null,
   limit = 60,
+  ignored?: ReadonlySet<string>,
 ): { targets: Repo[]; skipped: number } {
-  const ownForks = repos.filter((r) => canCheckFork(r, login))
+  const skip = ignored ? new Set([...ignored].map((s) => s.toLowerCase())) : null
+  const ownForks = repos.filter(
+    (r) => canCheckFork(r, login) && !(skip && skip.has(r.full_name.toLowerCase())),
+  )
   if (ownForks.length <= limit) return { targets: ownForks, skipped: 0 }
   const sorted = [...ownForks].sort((a, b) => {
     const ta = Date.parse(a.pushed_at)
@@ -71,10 +75,13 @@ export function buildForkReminders(
   repos: Repo[],
   compareByRepo: Record<string, CompareResult | undefined>,
   login: string | null,
+  ignored?: ReadonlySet<string>,
 ): ForkReminderItem[] {
+  const skip = ignored ? new Set([...ignored].map((s) => s.toLowerCase())) : null
   const out: ForkReminderItem[] = []
   for (const repo of repos) {
     if (!canSyncFork(repo, login)) continue
+    if (skip && skip.has(repo.full_name.toLowerCase())) continue
     const parent = repo.parent
     if (!parent) continue
     const cmp = compareByRepo[repo.full_name]

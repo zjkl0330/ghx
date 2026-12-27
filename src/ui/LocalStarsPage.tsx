@@ -67,7 +67,10 @@ export function LocalStarsPage(p: {
     const succeeded: string[] = []
     let failed = 0
     for (let i = 0; i < repos.length; i += 1) {
-      if (seq.current !== mine) return
+      if (seq.current !== mine) {
+        setRunning(false)
+        return
+      }
       const repo = repos[i]
       setProgress({ done: i, total: repos.length, current: repo.full_name })
       try {
@@ -78,9 +81,14 @@ export function LocalStarsPage(p: {
         failed += 1
         doneRows.push({ name: repo.full_name, ok: false, text: (err as Error).message })
       }
-      if (seq.current !== mine) return
+      if (seq.current !== mine) {
+        setRunning(false)
+        return
+      }
       setResults([...doneRows])
       setProgress({ done: i + 1, total: repos.length, current: '' })
+      // 逐条之间留个小间隔：几十上百个 PUT 连着发容易撞二级限流
+      if (i < repos.length - 1) await new Promise((r) => setTimeout(r, 120))
     }
     if (seq.current !== mine) return
     const ok = repos.length - failed

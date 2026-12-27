@@ -20,6 +20,8 @@ interface Props {
   accounts: MultiAccount[]
   tasks: MultiTask[]
   states: Record<string, AccountState>
+  /** 不可用的账号（id → 原因）：过期/失效令牌锁定并说明，不参与勾选与执行 */
+  unusable?: Record<string, string>
   selected: Set<string>
   loading: boolean
   running: boolean
@@ -82,7 +84,8 @@ export function MultiAccountSheet(p: Props) {
         <div className="multi-list">
           {p.accounts.map((a) => {
             const task = p.tasks.find((t) => t.id === a.id)
-            const locked = !!task?.skip
+            const reason = p.unusable?.[a.id]
+            const locked = !!task?.skip || !!reason
             const st = stateText(p.kind, p.states[a.id] ?? {})
             const res = resultOf(a.id)
             const on = !locked && p.selected.has(a.id)
@@ -113,9 +116,11 @@ export function MultiAccountSheet(p: Props) {
                           ? res.skipped
                           : '已完成'
                         : res.error
-                      : locked
-                        ? `${task?.skip}，不用动`
-                        : intentText(p.kind)}
+                        : locked
+                          ? reason
+                            ? `${reason}，不参与本次操作`
+                            : `${task?.skip}，不用动`
+                          : intentText(p.kind)}
                   </i>
                 </span>
                 {res ? (
@@ -123,7 +128,7 @@ export function MultiAccountSheet(p: Props) {
                     <Icon name={res.ok ? (res.skipped ? 'minus' : 'check') : 'close'} size={13} />
                   </span>
                 ) : locked ? (
-                  <span className="multi-tag on">{st.text}</span>
+                  <span className="multi-tag on">{reason ? '不可用' : st.text}</span>
                 ) : (
                   <span className={`multi-tag${st.tone}`}>{st.text}</span>
                 )}
