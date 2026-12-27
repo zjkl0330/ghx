@@ -10,6 +10,7 @@ import {
   type ApkStore,
 } from '../lib/apkstore'
 import { compactNumber } from '../lib/format'
+import { descText } from '../lib/desc'
 import type { GitHubClient } from '../lib/api'
 import { APP_CATALOG, type AppCatalogEntry } from '../lib/app-updates'
 import type { KV } from '../lib/storage'
@@ -17,6 +18,7 @@ import type { Release, ReleaseAsset } from '../lib/types'
 import { AppUpdatesPanel } from './AppUpdatesPanel'
 import { Icon } from './icons'
 import { useKeptScroll, useKeptState } from './useKept'
+import { useDescTranslation, type DescOptions } from './useDescTranslation'
 
 /**
  * 商店卡片头像。逐条线路尝试：原图 → 公共代理改写 → 首字母兜底。
@@ -70,6 +72,7 @@ const PLATFORM_TABS: (ApkPlatform | 'all')[] = ['all', 'android', 'windows', 'ma
 export function ApkStoreSheet(p: {
   kv: KV | null
   client: GitHubClient | null
+  descOpts: DescOptions
   onClose: () => void
   onOpenApp: (app: ApkApp) => void
   onDownloadUpdate?: (entry: AppCatalogEntry, release: Release, asset: ReleaseAsset) => void
@@ -117,6 +120,17 @@ export function ApkStoreSheet(p: {
           (a.description ?? '').toLowerCase().includes(kw),
       )
   }, [store, q, plat])
+
+  /** 精选应用简介来自 komi-store，很多是英文；只翻当前列表前 60 条，和仓库列表共用缓存。 */
+  const descItems = useMemo(
+    () =>
+      apps.slice(0, 60).map((a) => ({
+        key: a.fullName,
+        text: a.description,
+      })),
+    [apps],
+  )
+  const descZh = useDescTranslation(descItems, p.descOpts)
 
   const usable = !!store && apkStoreUsable(store)
 
@@ -219,7 +233,9 @@ export function ApkStoreSheet(p: {
 
         {view === 'store' && usable && apps.length > 0 && (
           <div className="shop-grid">
-            {apps.map((a) => (
+            {apps.map((a) => {
+              const zh = descText(descZh, a.fullName)
+              return (
               <button
                 key={a.fullName}
                 className="shop-card"
@@ -244,17 +260,24 @@ export function ApkStoreSheet(p: {
                       </span>
                     ))}
                   </span>
-                  {a.description && <span className="shop-desc">{a.description}</span>}
+                  {a.description && (
+                    <span className="shop-desc">
+                      {zh ?? a.description}
+                      {zh && <span className="tr-mark">译</span>}
+                    </span>
+                  )}
                 </span>
                 <Icon name="chevron" size={14} className="shop-go" />
               </button>
-            ))}
+              )
+            })}
           </div>
         )}
 
         {view === 'updates' && (
           <AppUpdatesPanel
             client={p.client}
+            kv={p.kv}
             onOpenApp={p.onOpenApp}
             {...(p.onDownloadUpdate ? { onDownload: p.onDownloadUpdate } : {})}
           />

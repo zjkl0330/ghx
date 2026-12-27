@@ -55,7 +55,7 @@ export function forkOrigin(repo: Repo): { fullName: string; isDirect: boolean } 
 }
 
 /**
- * 这个 fork 现在能不能直接点「同步上游分支」。
+ * 这个 fork 现在能不能直接点「更新到上游最新」。
  *
  * 必须是有上游的 fork、未归档，并且对仓库有写权限（merge-upstream 需要写权限）。
  * permissions 只有在 /user/repos 里才稳定存在，缺失时退回「owner 是不是自己」。

@@ -3903,11 +3903,29 @@ export default function App() {
     const c = client
     void (async () => {
       const map: Record<string, CompareResult> = {}
+      const fullByRepo: Record<string, Repo> = {}
       let index = 0
       async function worker() {
         while (!cancelled && index < targets.length) {
-          const repo = targets[index]
+          let repo = targets[index]
           index += 1
+          /*
+           * /user/repos 返回的 fork 经常不带 parent（实测账号下 10 个 fork 全部
+           * parent=null）。直接跳过会让首页提醒永远为空，所以先补拉完整仓库，
+           * 拿到 parent 后再 compare，并把完整对象写回列表供提醒渲染使用。
+           */
+          if (!repo.parent) {
+            try {
+              const { data } = await c.repo(repo.owner, repo.name)
+              if (data) {
+                repo = data
+                fullByRepo[repo.full_name] = repo
+              }
+            } catch {
+              // 拉不到完整仓库就跳过这一条，不影响其它 fork
+              continue
+            }
+          }
           const parent = repo.parent
           if (!parent) continue
           try {
@@ -3927,6 +3945,9 @@ export default function App() {
       }
       await Promise.all([worker(), worker(), worker()])
       if (cancelled || forkCheckSeq.current !== mine) return
+      if (Object.keys(fullByRepo).length > 0) {
+        setRepos((prev) => prev.map((r) => fullByRepo[r.full_name] ?? r))
+      }
       setForkCompareState({ accountId: activeId, map })
     })()
     return () => {
@@ -5709,6 +5730,7 @@ export default function App() {
         <ApkStoreSheet
           kv={kvRef.current}
           client={client ?? guestClient}
+          descOpts={descOpts}
           onClose={() => closeSheetTo('none')}
           // 从商店钻进来：关掉详情回到应用清单，而不是一步掉回热门页
           onOpenApp={(app) => openDetail(apkAppToRepo(app), 'apkstore')}

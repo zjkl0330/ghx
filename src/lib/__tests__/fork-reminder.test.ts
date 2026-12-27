@@ -74,6 +74,12 @@ describe('pickForkCheckTargets', () => {
     expect(picked.targets.map((r) => r.name)).toEqual(['b'])
     expect(picked.skipped).toBe(1)
   })
+
+  it('列表接口缺 parent 的 fork 也进入候选，由调用方补拉完整仓库', () => {
+    const noParent = repo('x', { fork: true })
+    const picked = pickForkCheckTargets([noParent], 'me', 10)
+    expect(picked.targets.map((r) => r.name)).toEqual(['x'])
+  })
 })
 
 describe('buildForkReminders', () => {

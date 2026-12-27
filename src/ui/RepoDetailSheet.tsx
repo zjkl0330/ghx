@@ -115,7 +115,7 @@ const ACTION_META: Record<DetailActionId, { label: string; icon: IconName }> = {
   workflows: { label: '工作流', icon: 'play' },
   releases: { label: '发行版', icon: 'package' },
   forks: { label: '复刻', icon: 'fork' },
-  'sync-upstream': { label: '同步上游分支', icon: 'refresh' },
+  'sync-upstream': { label: '更新到上游最新', icon: 'refresh' },
   'repo-url': { label: '复制仓库地址', icon: 'copy' },
   browser: { label: '在浏览器打开', icon: 'external' },
   clone: { label: '复制克隆地址', icon: 'copy' },
@@ -245,8 +245,16 @@ export function RepoDetailSheet(p: Props) {
    * star / fork / 语言可能缺失或是 0。打开详情后用完整仓库接口补一次，
    * 否则用户会看到 ★ 0、Fork 0、语言 —，以为数据没加载。
    */
+  /**
+   * 是否需要补拉完整仓库：
+   * - 合成仓库（id < 0）没有 star / fork / 语言；
+   * - fork 列表对象经常缺 parent / permissions，导致「更新到上游最新」入口被隐藏。
+   */
+  const needsRefresh =
+    p.repo.id < 0 || (p.repo.fork && (!p.repo.parent || !p.repo.permissions))
+
   useEffect(() => {
-    if (!p.client || p.repo.id >= 0) return
+    if (!p.client || !needsRefresh) return
     let alive = true
     p.client
       .repo(owner, name)
@@ -259,7 +267,7 @@ export function RepoDetailSheet(p: Props) {
     return () => {
       alive = false
     }
-  }, [p.client, owner, name, p.repo.id, p.onChanged])
+  }, [p.client, owner, name, needsRefresh, p.onChanged])
 
   /**
    * fork 的上游状态。
@@ -479,10 +487,10 @@ export function RepoDetailSheet(p: Props) {
   if (canSyncFork(p.repo, p.login) && p.client && !p.guest) {
     const syncBranch = p.repo.default_branch
     const upToDate = forkUpToDate(upstream)
-    acts['sync-upstream'] = action(
-      'sync-upstream',
-      'refresh',
-      '同步上游分支',
+  acts['sync-upstream'] = action(
+    'sync-upstream',
+    'refresh',
+      '更新到上游最新',
       upLoading
         ? '正在对比上游…'
         : upToDate

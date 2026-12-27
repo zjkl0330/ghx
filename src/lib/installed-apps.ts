@@ -14,6 +14,7 @@ export interface InstalledAppInfo {
 
 interface InstalledAppsBridge {
   list(o: { packages: string[] }): Promise<{ apps: InstalledAppInfo[] }>
+  launcherApps(): Promise<{ apps: InstalledAppInfo[] }>
 }
 
 const InstalledApps = registerPlugin<InstalledAppsBridge>('InstalledApps')
@@ -26,4 +27,12 @@ export async function readInstalledApps(packages: string[]): Promise<InstalledAp
   if (!canReadInstalledApps()) throw new Error('当前环境不支持读取本机应用')
   const res = await InstalledApps.list({ packages })
   return Array.isArray(res?.apps) ? res.apps : []
+}
+
+/** 列出本机有启动图标的应用（用户添加自定义更新条目时选择用） */
+export async function readLauncherApps(): Promise<InstalledAppInfo[]> {
+  if (!canReadInstalledApps()) throw new Error('当前环境不支持读取本机应用')
+  const res = await InstalledApps.launcherApps()
+  const list = Array.isArray(res?.apps) ? res.apps : []
+  return [...list].sort((a, b) => (a.label || '').localeCompare(b.label || ''))
 }

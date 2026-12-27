@@ -7,6 +7,19 @@
 import { canSyncFork } from './repo-meta'
 import type { CompareResult, Repo } from './types'
 
+/**
+ * 是否值得检查这个 fork 的上游状态。
+ *
+ * 注意不能直接复用 `canSyncFork`：`/user/repos` 列表里的 fork 往往不带
+ * `parent`，而 `canSyncFork` 要求 parent 存在，会把所有候选都筛掉。
+ * 这里只判断「是自己的 fork、未归档、有推送权限」，parent 由调用方补拉。
+ */
+function canCheckFork(repo: Repo, login: string | null): boolean {
+  if (!repo.fork || repo.archived) return false
+  if (repo.permissions) return repo.permissions.push
+  return !!login && repo.owner.toLowerCase() === login.toLowerCase()
+}
+
 export interface ForkReminderItem {
   repo: Repo
   /** 自己 fork 要同步的分支 */
@@ -43,7 +56,7 @@ export function pickForkCheckTargets(
   login: string | null,
   limit = 60,
 ): { targets: Repo[]; skipped: number } {
-  const ownForks = repos.filter((r) => canSyncFork(r, login))
+  const ownForks = repos.filter((r) => canCheckFork(r, login))
   if (ownForks.length <= limit) return { targets: ownForks, skipped: 0 }
   const sorted = [...ownForks].sort((a, b) => {
     const ta = Date.parse(a.pushed_at)

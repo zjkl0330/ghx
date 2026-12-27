@@ -164,7 +164,7 @@
 | `workflows` | 工作流 | 进流水线二级页 | 检 |
 | `releases` | 发行版 | 列表 / 新建 / 编辑 / 删除 | 检 |
 | `forks` | 复刻 | 看谁复刻 + 复刻自己账号 | 检 |
-| `sync-upstream` | 同步上游分支 | 先对比 fork 与上游状态，再合并上游；一致时提示无需同步 | 检 |
+| `sync-upstream` | 更新到上游最新 | 先对比 fork 与上游状态，再合并上游；一致时提示无需同步；列表缺 parent 时打开详情会自动补拉，首页提醒也会先补拉 | 检 |
 | `repo-url` | 复制仓库地址 | `https://github.com/o/r` | 检 |
 | `browser` | 在浏览器打开 | **走加速站 `repoPageUrl(mirror,…)`** | 检 |
 | `clone` | 复制克隆地址 | `https://github.com/o/r.git`，给「粘到电脑上 clone」用 | 检 |
@@ -274,8 +274,8 @@
 | 发行版 | 全部 release，预发布 / 草稿标、附件数、累计下载；可切换只看正式版（隐藏预发行与草稿）；点开直接展开那一条 | 检 |
 | 发行版编辑 | 新建（含存草稿）、改说明、发布草稿、删附件、删除（可顺带删 tag） | 检 |
 | 附件下载 | 按加速前缀下载 APK / 压缩包 | 检 |
-| APK 商店 | komi-store 公开精选（约 300 个以 Release APK 分发的应用），不需令牌、不占配额 | 检 |
-| 应用更新 | APK 商店内可选页签；读取本机时只查询预置目录包名，随后查 GitHub 最新发行版并挑对应 APK；预置 DSH Go / 三月七小助手 / v2rayNG / Clash Meta / Termux / Shizuku；不接受用户提交任意应用；点进仓库时补拉完整 star / fork / 语言 | 检 |
+| APK 商店 | komi-store 公开精选（约 300 个以 Release APK 分发的应用），不需令牌、不占配额；精选应用列表简介接入机翻并标「译」 | 检 |
+| 应用更新 | APK 商店内可选页签；读取本机时只查询预置目录或用户自定义条目的包名，随后查 GitHub 最新发行版并挑对应 APK；预置 DSH Go / 三月七小助手 / v2rayNG / Clash Meta / Termux / Shizuku；可手动填 owner/name + 包名，或从本机有启动图标的应用中选择并保存到本地；点进仓库时补拉完整 star / fork / 语言 | 检 |
 
 ---
 
