@@ -8,6 +8,14 @@ import {
   parsePkgResponse,
   queryRepoPkgs,
   splitFullName,
+  LIST_LIMIT,
+  buildDiscussionsQuery,
+  parseDiscussionsResponse,
+  buildProjectsQuery,
+  parseProjectsResponse,
+  buildStarListsQuery,
+  parseStarListsResponse,
+  queryRepoDiscussions,
 } from '../graphql'
 
 /** 只实现用得到的两个成员：real client 的其余部分与这里无关 */
@@ -248,5 +256,96 @@ describe('queryRepoPkgs', () => {
     const got = await queryRepoPkgs(client, [])
     expect(calls).toHaveLength(0)
     expect(got).toEqual({ ok: {}, failed: [] })
+  })
+})
+
+describe('Discussions / Projects / Star 列表（R5）', () => {
+  const ref = { owner: 'zjkl0330', name: 'ghx', fullName: 'zjkl0330/ghx' }
+
+  it('讨论查询带别名、条数上限，并把 owner/name 转义后当字面量', () => {
+    const q = buildDiscussionsQuery([ref, { owner: 'a"b', name: 'c\\d', fullName: 'a"b/c\\d' }])
+    expect(q).toContain('r0: repository(owner: "zjkl0330", name: "ghx")')
+    expect(q).toContain('discussions(first: ' + LIST_LIMIT)
+    expect(q).toContain('r1: repository(owner: "a\\"b"')
+    expect(q).toContain('isAnswered')
+  })
+
+  it('讨论解析：正常、缺仓库、缺 nodes、脏节点都不炸', () => {
+    const ok = parseDiscussionsResponse(
+      {
+        data: {
+          r0: {
+            discussions: {
+              nodes: [
+                { number: 7, title: '为什么不用官方 App', createdAt: '2026-12-01T00:00:00Z', isAnswered: true, author: { login: 'zjkl0330' }, category: { name: 'Q&A' } },
+                {},
+              ],
+            },
+          },
+        },
+      },
+      ['zjkl0330/ghx'],
+    )
+    expect(ok.ok['zjkl0330/ghx']).toHaveLength(2)
+    expect(ok.ok['zjkl0330/ghx'][0]).toEqual({
+      number: 7,
+      title: '为什么不用官方 App',
+      createdAt: '2026-12-01T00:00:00Z',
+      answered: true,
+      author: 'zjkl0330',
+      category: 'Q&A',
+    })
+    expect(ok.ok['zjkl0330/ghx'][1]).toMatchObject({ number: 0, title: '', answered: false, author: null })
+
+    const missing = parseDiscussionsResponse({ data: {} }, ['zjkl0330/ghx'])
+    expect(missing.failed).toEqual(['zjkl0330/ghx'])
+
+    const noNodes = parseDiscussionsResponse({ data: { r0: {} } }, ['zjkl0330/ghx'])
+    expect(noNodes.ok['zjkl0330/ghx']).toEqual([])
+  })
+
+  it('项目查询与解析：closed/public 只认真正的 true', () => {
+    expect(buildProjectsQuery([ref])).toContain('projectsV2(first: ' + LIST_LIMIT)
+    const r = parseProjectsResponse(
+      { data: { r0: { projectsV2: { nodes: [{ number: 3, title: 'Roadmap', closed: 'yes', public: true }] } } } },
+      ['zjkl0330/ghx'],
+    )
+    expect(r.ok['zjkl0330/ghx'][0]).toEqual({ number: 3, title: 'Roadmap', closed: false, public: true })
+  })
+
+  it('Star 列表是 viewer 级，条数取自 items.totalCount', () => {
+    expect(buildStarListsQuery()).toContain('viewer')
+    const lists = parseStarListsResponse({
+      data: {
+        viewer: {
+          lists: {
+            nodes: [
+              { name: '安卓', description: '常看的', items: { totalCount: 12 } },
+              { name: '空列表' },
+            ],
+          },
+        },
+      },
+    })
+    expect(lists).toEqual([
+      { name: '安卓', description: '常看的', count: 12 },
+      { name: '空列表', description: null, count: 0 },
+    ])
+    expect(parseStarListsResponse({ data: null })).toEqual([])
+  })
+
+  it('拿不到就说拿不到（null），不是空列表', async () => {
+    const noUrl = { graphqlUrl: null, graphql: async () => ({ data: null, errors: [], rate: null }) }
+    expect(await queryRepoDiscussions(noUrl, 'zjkl0330/ghx')).toBeNull()
+
+    const throws = {
+      graphqlUrl: 'https://api.github.com/graphql',
+      graphql: async (): Promise<never> => {
+        throw new Error('boom')
+      },
+    }
+    expect(await queryRepoDiscussions(throws, 'zjkl0330/ghx')).toBeNull()
+    // 名字不合法也直接 null，不拼怪查询
+    expect(await queryRepoDiscussions({ ...throws, graphqlUrl: 'x' }, 'no-slash')).toBeNull()
   })
 })

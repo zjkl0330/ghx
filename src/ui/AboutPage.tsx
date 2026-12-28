@@ -7,6 +7,7 @@ import {
   REPO_URL,
   SITE_LABEL,
   SITE_URL,
+  TOKEN_SCOPES,
 } from '../lib/about'
 import { APP_VERSION } from '../lib/update'
 import { Icon, type IconName } from './icons'
@@ -126,6 +127,24 @@ export function AboutPage(p: { onBack: () => void; onOpenLink: (url: string) => 
           </ul>
           <div className="hint" style={{ marginTop: 10 }}>
             代码按 {LICENSE} 协议「原样」提供，不附带任何明示或默示担保。
+          </div>
+        </div>
+
+        <div className="section-title">令牌权限</div>
+        <div className="panel about-legal">
+          <ul>
+            {TOKEN_SCOPES.map((s) => (
+              <li key={s.scope}>
+                <b className="mono">{s.scope}</b> —— {s.why}
+                <div className="hint" style={{ marginTop: 2 }}>
+                  {s.without}
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="hint" style={{ marginTop: 10 }}>
+            只列这个客户端会用到的权限。想更保险就建细粒度令牌，只勾当前要用的仓库与权限；
+            随时可以在 GitHub 设置里撤销，撤销后这边下一次请求就会失败并提示重新导入。
           </div>
         </div>
 

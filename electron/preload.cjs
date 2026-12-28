@@ -20,4 +20,16 @@ contextBridge.exposeInMainWorld('ghxDesktop', {
   chrome: process.versions.chrome,
   /** 云盘同步：{ url, method, headers, body } → { status, text } */
   davRequest: (req) => ipcRenderer.invoke('dav:request', req),
+  /**
+   * 应用内下载（P2，未验证，页面默认不调用）。
+   * 返回 { path, bytes, ms }；进度走 dl:progress，200ms 一帧。
+   */
+  download: (req) => ipcRenderer.invoke('dl:start', req),
+  cancelDownload: (filePath) => ipcRenderer.invoke('dl:cancel', filePath),
+  /** 返回取消订阅函数；页面销毁时必须调用，否则主进程会一直往死掉的窗口 send */
+  onDownloadProgress: (cb) => {
+    const handler = (_e, p) => cb(p)
+    ipcRenderer.on('dl:progress', handler)
+    return () => ipcRenderer.removeListener('dl:progress', handler)
+  },
 })

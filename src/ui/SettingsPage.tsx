@@ -1,4 +1,10 @@
 import { useEffect, useState } from 'react'
+import {
+  applyThemePack,
+  clearThemePack,
+  loadThemePack,
+  storePack,
+} from '../lib/theme-pack'
 import { DEFAULT_BASE_URL } from '../lib/api'
 import { formatBytes } from '../lib/format'
 import { formatSpeed, mirrorLabel } from '../lib/mirrors'
@@ -175,6 +181,40 @@ export function SettingsPage(p: Props) {
   /* 桌面壳（Electron）会在 preload 里写这个标记；安卓与网页上没有 */
   const desktop = typeof window !== 'undefined' && window.ghxDesktop?.desktop === true
   const [url, setUrl] = useState(p.baseUrl)
+  /*
+   * 自定义主题的三个本地状态：地址、忙、结果。
+   *
+   * 不走 props 上报是为了让这一块自成一体 —— 应用/恢复只改 document 上的
+   * CSS 变量与一条 localStorage，App 那边没有任何状态需要知道。
+   */
+  const [packUrl, setPackUrl] = useState('')
+  const [packBusy, setPackBusy] = useState(false)
+  const [packMsg, setPackMsg] = useState<string | null>(null)
+
+  async function applyPack() {
+    if (packBusy) return
+    if (!packUrl.trim()) {
+      setPackMsg('先填主题 JSON 的地址')
+      return
+    }
+    setPackBusy(true)
+    setPackMsg(null)
+    const r = await loadThemePack(packUrl)
+    setPackBusy(false)
+    if (!r.ok) {
+      setPackMsg(r.error)
+      return
+    }
+    applyThemePack(r.pack)
+    storePack(r.pack)
+    setPackMsg(`已应用「${r.pack.name}」`)
+  }
+
+  function clearPack() {
+    clearThemePack()
+    storePack(null)
+    setPackMsg('已恢复默认配色')
+  }
   const [key, setKey] = useState(p.azureKey)
   const [showKey, setShowKey] = useState(false)
   /** 私有下载目录的占用；null 表示还没查到 */
@@ -292,6 +332,37 @@ export function SettingsPage(p: Props) {
             </div>
             <div className="hint" style={{ marginTop: 4 }}>
               按钮、链接、选中页签和玻璃背后的环境光会一起换，深浅两套主题各有一档。
+            </div>
+
+            {/*
+              自定义主题（④ 的窄版）：只吃颜色变量，不执行任何脚本。
+              输入框贴第三方 git 的 raw 地址；校验在 theme-pack.ts 里，
+              不通过就不应用，也不会留下半套样式。
+            */}
+            <div className="tgl-label" style={{ marginTop: 16 }}>
+              自定义主题（CSS 变量）
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+              <input
+                className="field-input"
+                style={{ flex: 1, minWidth: 0 }}
+                placeholder="https://…/theme.json"
+                value={packUrl}
+                onChange={(e) => setPackUrl(e.target.value)}
+              />
+              <button className="btn ghost" onClick={() => void applyPack()} disabled={packBusy}>
+                应用
+              </button>
+              <button className="btn ghost" onClick={clearPack}>
+                恢复
+              </button>
+            </div>
+            {packMsg && (
+              <div className="hint" style={{ marginTop: 6 }}>{packMsg}</div>
+            )}
+            <div className="hint" style={{ marginTop: 6 }}>
+              只支持颜色变量（#hex / rgb / hsl），会拒绝 url()、var() 与脚本；
+              主题里的其它键会被忽略。第三方仓库请确认 raw 地址开了跨域。
             </div>
 
             <div className="tgl-label" style={{ marginTop: 16 }}>

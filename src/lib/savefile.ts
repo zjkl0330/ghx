@@ -16,7 +16,8 @@
  * 才是 Android 上真正意义上的「另存为到云盘」。
  */
 
-import { Capacitor, registerPlugin } from '@capacitor/core'
+import { can, shellKind, unsupportedText } from './platform'
+import { capPlugin } from './platform/capacitor'
 
 export interface SaveOutcome {
   ok: boolean
@@ -51,11 +52,14 @@ interface ExporterBridge {
   }): Promise<{ saved?: boolean; uri?: string; display?: string; where?: string; error?: string }>
 }
 
-const Exporter = registerPlugin<ExporterBridge>('Exporter')
+const Exporter = capPlugin<ExporterBridge>('Exporter')
 
-function isNative(): boolean {
-  const cap = (globalThis as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor
-  return typeof cap?.isNativePlatform === 'function' ? cap.isNativePlatform() : Capacitor.isNativePlatform()
+/**
+ * 有没有系统「保存到 / 打开」面板。只有手机壳的 Exporter 插件有；
+ * 网页与桌面走浏览器下载 / `<input type=file>`（见下面两条 web 通道）。
+ */
+function hasSystemPanel(): boolean {
+  return can('fileExport')
 }
 
 function revokeLater(url: string): void {
@@ -103,7 +107,7 @@ export async function saveTextFile(o: {
   title?: string
 }): Promise<SaveOutcome> {
   const mime = o.mime ?? 'application/json'
-  if (!isNative()) return saveViaBrowser(o.fileName, o.text, mime)
+  if (!hasSystemPanel()) return saveViaBrowser(o.fileName, o.text, mime)
 
   try {
     const r = await Exporter.saveFile({
@@ -163,7 +167,7 @@ function pickViaBrowser(mime: string): Promise<PickedFile | null> {
 
 /** 选一个备份文件并读成文本。取消返回 null */
 export async function pickTextFile(mime = 'application/json'): Promise<PickedFile | null> {
-  if (!isNative()) return pickViaBrowser(mime)
+  if (!hasSystemPanel()) return pickViaBrowser(mime)
   const r = await Exporter.pickFile({ mime })
   if (!r || r.cancelled || typeof r.text !== 'string') return null
   return { name: r.name || 'backup.json', text: r.text }
@@ -197,7 +201,7 @@ export type PickAnyOutcome =
  * 走到 fetch 那一步手机先卡住，用户只看到转圈。
  */
 export async function pickAnyFile(maxBytes: number, maxLabel: string): Promise<PickAnyOutcome> {
-  if (!isNative()) {
+  if (!hasSystemPanel()) {
     const f = await pickViaBrowserAny()
     if (!f) return { ok: false, cancelled: true }
     if (f.size > maxBytes) return { ok: false, error: `这个文件 ${formatSize(f.size)}，超过 ${maxLabel} 上限` }
@@ -267,7 +271,7 @@ function formatSize(n: number): string {
 
 /** 备份面板上给按钮写文案用：原生端是系统面板（含云盘），网页端就是下载 */
 export function saveTargetLabel(): string {
-  return isNative() ? '保存到文件 / 云盘' : '下载备份文件'
+  return hasSystemPanel() ? '保存到文件 / 云盘' : '下载备份文件'
 }
 
 /* ---------------- 二进制另存（下载完成的成品） ---------------- */
@@ -300,7 +304,7 @@ export async function saveToPublic(o: {
   mime?: string
   mode: 'system' | 'ask'
 }): Promise<SaveTargetResult> {
-  if (!isNative()) return { saved: false, error: '当前环境不支持另存' }
+  if (!hasSystemPanel()) return { saved: false, error: unsupportedText(shellKind(), 'fileExport') }
   try {
     const r = await Exporter.saveDownload({
       path: o.path,

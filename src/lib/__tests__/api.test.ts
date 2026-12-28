@@ -1130,3 +1130,109 @@ describe('落盘缓存接通到 request', () => {
     expect(written['/repos/a/b/releases']).toBeUndefined()
   })
 })
+
+/**
+ * 请求压缩（N1）。
+ *
+ * 目标只有一个：同样的字节不要发两次。这里钉的是「什么时候合并、什么时候不合并」——
+ * 合并错了比不合并更糟：带取消的请求被合并，会让一个页面的卸载掐掉另一个页面的请求。
+ */
+describe('并发合并与计数', () => {
+  function gateFetch(): { fetchImpl: typeof fetch; open: () => void; calls: () => number } {
+    let open: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    const fn = vi.fn(async () => {
+      await gate
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    })
+    return { fetchImpl: fn as unknown as typeof fetch, open, calls: () => fn.mock.calls.length }
+  }
+
+  it('同一 GET 并发只发一次，两份拿到同一份数据', async () => {
+    const g = gateFetch()
+    const c = new GitHubClient({ token: 't', fetchImpl: g.fetchImpl, retryDelayMs: 0 })
+    const p1 = c.request<{ ok: boolean }>('/user')
+    const p2 = c.request<{ ok: boolean }>('/user')
+    g.open()
+    const [a, b] = await Promise.all([p1, p2])
+    expect(g.calls()).toBe(1)
+    expect(a.data).toEqual({ ok: true })
+    expect(b.data).toEqual({ ok: true })
+    expect(c.stats.requests).toBe(1)
+    expect(c.stats.coalesced).toBe(1)
+  })
+
+  it('带 signal 的不合并 —— 一次取消不能掐掉别人的请求', async () => {
+    const g = gateFetch()
+    const c = new GitHubClient({ token: 't', fetchImpl: g.fetchImpl, retryDelayMs: 0 })
+    const ctrl = new AbortController()
+    const p1 = c.request('/user', { signal: ctrl.signal })
+    const p2 = c.request('/user')
+    g.open()
+    await Promise.all([p1, p2])
+    expect(g.calls()).toBe(2)
+    expect(c.stats.coalesced).toBe(0)
+  })
+
+  it('fresh / conditional 不参与合并，各自回源', async () => {
+    const g = gateFetch()
+    const c = new GitHubClient({ token: 't', fetchImpl: g.fetchImpl, retryDelayMs: 0 })
+    const p1 = c.request('/user', {}, { fresh: true })
+    const p2 = c.request('/user', {}, { fresh: true })
+    g.open()
+    await Promise.all([p1, p2])
+    expect(g.calls()).toBe(2)
+  })
+
+  it('失败之后合并表会清掉，下一次照常重新发', async () => {
+    const fn = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('{}', { status: 500 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      )
+    const c = new GitHubClient({ token: 't', fetchImpl: fn as unknown as typeof fetch, retryDelayMs: 0 })
+    await expect(c.request('/user')).rejects.toBeInstanceOf(GitHubError)
+    await expect(c.request('/user')).resolves.toMatchObject({ data: { ok: true } })
+    expect(fn).toHaveBeenCalledTimes(2)
+  })
+
+  it('缓存命中不再发请求，并记进 memoryHits', async () => {
+    const fn = vi.fn(async () =>
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    const c = new GitHubClient({ token: 't', fetchImpl: fn as unknown as typeof fetch, retryDelayMs: 0 })
+    await c.request('/user')
+    await c.request('/user')
+    expect(fn).toHaveBeenCalledTimes(1)
+    expect(c.stats.memoryHits).toBe(1)
+  })
+
+  it('304 记进 notModified（打了一次网络，但没有下发 body）', async () => {
+    const fn = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ n: 1 }), {
+          status: 200,
+          headers: { 'content-type': 'application/json', etag: 'W/"1"' },
+        }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 304, headers: { etag: 'W/"1"' } }))
+    const c = new GitHubClient({ token: 't', fetchImpl: fn as unknown as typeof fetch, retryDelayMs: 0 })
+    await c.request('/notifications')
+    const r = await c.request('/notifications', {}, { conditional: true })
+    expect(r.data).toEqual({ n: 1 })
+    expect(c.stats.notModified).toBe(1)
+  })
+})

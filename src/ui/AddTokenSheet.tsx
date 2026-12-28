@@ -128,6 +128,17 @@ export function AddTokenSheet({ busy, error, onCancel, onOpenCreateToken, onSubm
           <Icon name="lock" size={12} />
           令牌用本机密钥加密后存盘，明文只在请求时短暂存在内存。
         </div>
+
+        {/*
+          首次登录就是在这里看到免责声明 —— 不另做一个引导页：
+          用户本来就停在这一屏，多一层「下一步」只会被无脑点掉。
+          完整条目在「我的 → 关于 → 免责声明」，随时能重新打开。
+        */}
+        <div className="hint" style={{ marginTop: 8 }}>
+          这是第三方客户端，不是 GitHub 官方产品：调用官方 API 可能被判定为异常流量，
+          存在账号被限制甚至封禁的可能；使用后果由你自己承担，介意就不要导入令牌。
+          完整说明见「我的 → 关于 → 免责声明」。
+        </div>
       </div>
     </>
   )

@@ -16,6 +16,12 @@ beforeEach(() => {
   mocks.isNativePlatform.mockReturnValue(false)
   mocks.open.mockReset()
   mocks.open.mockResolvedValue({ opened: true, package: 'com.github.android' })
+  // 门面判定壳时优先读 globalThis.Capacitor（原生壳与单测注入的位置），
+  // 真实 @capacitor/core 也会把自己挂到那里，必须盖掉才认得出「原生端」
+  vi.stubGlobal('Capacitor', {
+    isNativePlatform: () => mocks.isNativePlatform(),
+    getPlatform: () => (mocks.isNativePlatform() ? 'android' : 'web'),
+  })
 })
 
 afterEach(() => {

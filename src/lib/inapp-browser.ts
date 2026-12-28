@@ -12,9 +12,9 @@
  * `canOpen` 是确定性的。插件缺失（老版本壳）时按「能开」处理，
  * 保证升级前后行为一致。
  */
-import { registerPlugin } from '@capacitor/core'
 import { callHarmony } from './harmony'
-import { isHarmony, isNativeShell } from './shell'
+import { can, isHarmony, isNativeShell } from './platform'
+import { capPlugin } from './platform/capacitor'
 
 // update.ts 一直从这里取，保持导出位置不变
 export { isNativeShell }
@@ -24,7 +24,7 @@ interface InAppBrowserBridge {
   open(o: { url: string; dark: boolean }): Promise<{ opened: boolean }>
 }
 
-const InAppBrowser = registerPlugin<InAppBrowserBridge>('InAppBrowser')
+const InAppBrowser = capPlugin<InAppBrowserBridge>('InAppBrowser')
 
 /** 系统打不开时怎么办 */
 export type OpenFallback = 'inApp' | 'none'
@@ -72,7 +72,7 @@ export async function openInAppBrowser(url: string, dark = true): Promise<void> 
     await callHarmony('browser', 'open', { url })
     return
   }
-  if (!isNativeShell()) {
+  if (!can('inAppBrowser')) {
     globalThis.open(url, '_blank', 'noopener,noreferrer')
     return
   }

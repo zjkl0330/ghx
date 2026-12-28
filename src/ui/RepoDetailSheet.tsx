@@ -1,6 +1,12 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { archiveFileName } from '../lib/archive'
 import type { GitHubClient } from '../lib/api'
+import {
+  inputPreview,
+  runAiAction,
+  type RepoDigest,
+  type RepoDigestInput,
+} from '../lib/ai-actions'
 import type { AuditEntry, CompareResult, Release, Repo, Visibility } from '../lib/types'
 import type { Route } from '../lib/routes'
 import { parseTopics, topicsToInput } from '../lib/topics'
@@ -57,6 +63,8 @@ interface Props {
    */
   onOpenHistory: () => void
   onOpenReleases: (tag?: string) => void
+  /** 切到仓库的「讨论」页签 */
+  onOpenDiscussions: () => void
   onOpenForks: () => void
   /**
    * 有多个账号时点 Star 走这里：先选账号再动手。
@@ -112,7 +120,9 @@ const ACTION_META: Record<DetailActionId, { label: string; icon: IconName }> = {
   visibility: { label: '转为私有 / 公开', icon: 'globe' },
   home: { label: '仓库主页', icon: 'repo' },
   readme: { label: '项目自述', icon: 'book' },
+  insight: { label: 'AI 洞察（本地草案）', icon: 'bolt' },
   workflows: { label: '工作流', icon: 'play' },
+  discussions: { label: '讨论', icon: 'chat' },
   releases: { label: '发行版', icon: 'package' },
   forks: { label: '复刻', icon: 'fork' },
   'sync-upstream': { label: '更新到上游最新', icon: 'refresh' },
@@ -155,11 +165,28 @@ export function RepoDetailSheet(p: Props) {
   const [upstreamTick, setUpstreamTick] = useState(0)
   /** 语言占比。null 表示还在取，空数组表示这门仓库没有可识别的语言 */
   const [langs, setLangs] = useState<LangShare[] | null>(null)
+  /**
+   * AI 洞察的两段状态：先确认「要读哪些字段」，确认后才产出草案。
+   *
+   * 不做成「点一下直接出结果」：框架要求确认面板在前 —— 将来接模型时，
+   * 这一步就是「你同意把这些内容发出去」的凭据。现在虽然不联网，
+   * 顺序也照同一套来，免得接模型那天再补一层交互。
+   */
+  const [insight, setInsight] = useState<{
+    stage: 'confirm' | 'done'
+    rows: Array<{ label: string; value: string }>
+    draft?: RepoDigest
+  } | null>(null)
   const origin = forkOrigin(p.repo)
 
   useEffect(() => {
-    if ((!editing && !confirmDelete && !arranging) || !p.registerBack) return
+    if ((!editing && !confirmDelete && !arranging && !insight) || !p.registerBack) return
     return p.registerBack(() => {
+      // 叠在最上面的是洞察卡：先收它，别一下把整个详情关掉
+      if (insight) {
+        setInsight(null)
+        return true
+      }
       // 删仓库那张确认卡最危险，先收它
       if (confirmDelete) {
         setConfirmDelete(false)
@@ -173,7 +200,7 @@ export function RepoDetailSheet(p: Props) {
       setEditing(false)
       return true
     })
-  }, [editing, confirmDelete, arranging, p.registerBack])
+  }, [editing, confirmDelete, arranging, insight, p.registerBack])
 
   const owner = p.repo.owner
   const name = p.repo.name
@@ -471,12 +498,36 @@ export function RepoDetailSheet(p: Props) {
   acts.readme = action('readme', 'book', '项目自述', 'README 原文，可一键翻成中文', async () =>
     p.onOpenReadme(),
   )
+  /**
+   * AI 洞察：只读动作，草案在本地按公开字段拼。
+   *
+   * 点进去先看「要读哪些字段」，确认后才产出草案并记审计 —— 这是 R12 框架
+   * 定下的顺序（封闭枚举 → 字段校验 → 确认 → 审计），现在不联网，
+   * 接模型那天这一步就是「同意把这些内容发出去」的凭据。
+   */
+  acts.insight = action(
+    'insight',
+    'bolt',
+    'AI 洞察（本地草案）',
+    '不联网 · 先看要读哪些字段，再生成速览',
+    async () => {
+      setError(null)
+      setInsight({ stage: 'confirm', rows: inputPreview('repo-digest', digestInput()) })
+    },
+  )
   // 工作流接口匿名不可读，无令牌模式直接收起这一项
   if (!p.guest) {
     acts.workflows = action('workflows', 'play', '工作流', '查看 Actions、启停与手动运行', async () =>
       p.onOpenWorkflows(),
     )
   }
+  acts.discussions = action(
+    'discussions',
+    'chat',
+    '讨论',
+    '仓库的 Discussions · 走 GraphQL，点开在浏览器看',
+    async () => p.onOpenDiscussions(),
+  )
   acts.releases = action('releases', 'package', '发行版', '查看标签、附件与下载', async () =>
     p.onOpenReleases(),
   )
@@ -646,6 +697,39 @@ export function RepoDetailSheet(p: Props) {
       },
       'danger',
     )
+  }
+
+  /** 把面板上已有的字段整理成 AI 动作的输入；没有的就留空，校验器允许可选字段缺失 */
+  function digestInput(): RepoDigestInput {
+    return {
+      fullName: p.repo.full_name,
+      description: p.repo.description ?? undefined,
+      topics,
+      language: p.repo.language ?? undefined,
+      languages: langs?.map((l) => ({ name: l.name, pct: l.pct })),
+      stars: p.repo.stargazers_count,
+      forks: p.repo.forks_count,
+      archived: p.repo.archived,
+      fork: p.repo.fork,
+      pushedAt: p.repo.pushed_at,
+    }
+  }
+
+  /** 确认面板上的「生成草案」：校验 → 出草案 → 记审计，失败时把原因留在面板里 */
+  function confirmInsight() {
+    try {
+      const result = runAiAction('repo-digest', digestInput())
+      setInsight({
+        stage: 'done',
+        rows: inputPreview('repo-digest', digestInput()),
+        draft: result.output,
+      })
+      p.onAudit('ai-action', { target: result.audit.target, text: result.audit.text })
+      p.onToast('草案已生成，已记入审计')
+    } catch (err) {
+      setInsight(null)
+      setError((err as Error).message)
+    }
   }
 
   function moveBy(id: DetailActionId, delta: -1 | 1) {
@@ -939,7 +1023,7 @@ export function RepoDetailSheet(p: Props) {
         )}
 
         {arranging && (
-          /* 控制条放在列表顶上：17 行铺满一屏时，底部的「完成」会被推到屏幕外 */
+          /* 控制条放在列表顶上：19 行铺满一屏时，底部的「完成」会被推到屏幕外 */
           <div className="reorder-bar">
             <span>
               箭头调顺序，眼睛控制显示 · 自动保存
@@ -966,7 +1050,7 @@ export function RepoDetailSheet(p: Props) {
         )}
 
         {arranging ? (
-          /* 排序态：列出全部 17 项，包括当前仓库看不到的权限项 —— 用户是在排「自己的习惯」，
+          /* 排序态：列出全部 19 项，包括当前仓库看不到的权限项 —— 用户是在排「自己的习惯」，
              不该因为此刻点开的是别人的仓库就少排几项。被藏起来的那些也照列（灰着），
              否则藏完就再也找不回来，只能清缓存。 */
           <div className="acts reorder">
@@ -1035,6 +1119,63 @@ export function RepoDetailSheet(p: Props) {
         {!canAdmin && (
           <div className="hint" style={{ marginTop: 10 }}>
             这是 {owner} 的仓库，你没有管理权限，所以改可见度、归档与删除的入口不显示。
+          </div>
+        )}
+
+        {insight && (
+          <div className="panel" style={{ marginTop: 10 }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+              <span style={{ display: 'flex', marginTop: 1 }}>
+                <Icon name="bolt" size={14} />
+              </span>
+              <div style={{ minWidth: 0 }}>
+                <b style={{ fontSize: 12 }}>
+                  {insight.stage === 'confirm' ? '仓库速览 · 确认要读的字段' : '仓库速览 · 本地草案'}
+                </b>
+                <div className="hint" style={{ marginTop: 3 }}>
+                  {insight.stage === 'confirm'
+                    ? '只读动作：下面这些字段只在本机参与拼装，不联网、不发送给任何服务。'
+                    : '以下内容由本地模板按公开字段拼出，不是模型生成。'}
+                </div>
+              </div>
+            </div>
+
+            {insight.stage === 'confirm' ? (
+              <>
+                <div style={{ marginTop: 8, fontSize: 11.5, lineHeight: 1.7 }}>
+                  {insight.rows.map((r) => (
+                    <div key={r.label} style={{ display: 'flex', gap: 8 }}>
+                      <span style={{ minWidth: 68, opacity: 0.62 }}>{r.label}</span>
+                      <span style={{ minWidth: 0, wordBreak: 'break-word' }}>{r.value}</span>
+                    </div>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                  <button className="btn ghost" style={{ flex: 1 }} onClick={() => setInsight(null)}>
+                    取消
+                  </button>
+                  <button className="btn primary" style={{ flex: 1 }} onClick={confirmInsight}>
+                    生成草案
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div style={{ marginTop: 8, fontSize: 11.5, lineHeight: 1.7 }}>
+                  <b style={{ display: 'block', marginBottom: 3 }}>{insight.draft?.title}</b>
+                  {(insight.draft?.facts ?? []).map((f) => (
+                    <div key={f}>· {f}</div>
+                  ))}
+                  {(insight.draft?.gaps ?? []).map((g) => (
+                    <div key={g} style={{ opacity: 0.7 }}>· 待补：{g}</div>
+                  ))}
+                </div>
+                <div className="hint" style={{ marginTop: 6 }}>{insight.draft?.note}</div>
+                <button className="btn ghost" style={{ marginTop: 9 }} onClick={() => setInsight(null)}>
+                  知道了
+                </button>
+              </>
+            )}
           </div>
         )}
 

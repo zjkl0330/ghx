@@ -16,6 +16,7 @@
 import { DEFAULT_MIRROR, releaseDownloadUrl, releasePageUrl } from './mirrors'
 import { pickArchive } from './archive'
 import { EDITION, type Edition } from './edition'
+import { shellKind } from './platform'
 import {
   isNativeShell,
   openInAppBrowser,
@@ -153,6 +154,58 @@ export function pickApk(
   return { name: best.name, size: best.size, url: best.browser_download_url }
 }
 
+/**
+ * 更新包装到哪去。安卓是 apk，桌面按系统各自的安装包来 ——
+ * 「统一安装包」不存在：Windows 是 exe，macOS 是 dmg（或 zip），Linux 是 AppImage/deb。
+ */
+export type AssetTarget = 'android' | 'windows' | 'macos' | 'linux'
+
+/** 按扩展名认安装包。返回小写名字的判定，便于统一 toLowerCase */
+const ASSET_RULE: Record<AssetTarget, (name: string) => boolean> = {
+  android: (n) => n.endsWith('.apk'),
+  windows: (n) => n.endsWith('.exe'),
+  // electron-builder 会同时产出 dmg 与 zip：优先 dmg，两个都没有才算没包
+  macos: (n) => n.endsWith('.dmg') || n.endsWith('.zip'),
+  linux: (n) => n.endsWith('.appimage') || n.endsWith('.deb') || n.endsWith('.tar.gz'),
+}
+
+/**
+ * 当前这台设备该拿哪种包。
+ *
+ * 桌面壳里的 `navigator.userAgent` 就是 Chromium 的，Windows 带 `Windows NT`、
+ * macOS 带 `Macintosh`、Linux 带 `Linux`。安卓 WebView 的 UA 也含 `Linux`
+ * （`Linux; Android`），所以先判壳再判系统，不能反过来。
+ */
+export function hostTarget(kind: string = shellKind()): AssetTarget {
+  if (kind !== 'desktop') return 'android'
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : ''
+  if (/mac os|macintosh/i.test(ua)) return 'macos'
+  if (/linux/i.test(ua)) return 'linux'
+  return 'windows'
+}
+
+/**
+ * 按目标平台挑资产。
+ *
+ * 安卓沿用原来的规则（完整版优先、同池取最大），因为它的产物就叫
+ * `ghx-x.y.z.apk` / `ghx-x.y.z-mini.apk`；桌面端则先排除 arm64
+ * （大多数 Windows 机器是 x64，装错架构会直接闪退），再取最大的那个。
+ */
+export function pickAssetFor(
+  target: AssetTarget,
+  assets: { name: string; size: number; browser_download_url: string }[],
+  edition: Edition = EDITION,
+): ReleaseAsset | null {
+  if (target === 'android') return pickApk(assets, edition)
+
+  const hit = assets.filter((a) => ASSET_RULE[target](a.name.toLowerCase()))
+  if (hit.length === 0) return null
+  const x64 = hit.filter((a) => !/arm64|aarch64/i.test(a.name))
+  const pool = x64.length ? x64 : hit
+  const best = pool.reduce((x, y) => (y.size > x.size ? y : x))
+  return { name: best.name, size: best.size, url: best.browser_download_url }
+}
+
 interface RawRelease {
   tag_name?: string
   name?: string
@@ -166,7 +219,7 @@ interface RawRelease {
 export function parseRelease(
   raw: RawRelease,
   mirror: string,
-  opts: { allowPrerelease?: boolean; edition?: Edition } = {},
+  opts: { allowPrerelease?: boolean; edition?: Edition; target?: AssetTarget } = {},
 ): ReleaseInfo | null {
   if (!raw.tag_name) return null
   if (raw.draft) return null
@@ -181,7 +234,7 @@ export function parseRelease(
   if (pre && !opts.allowPrerelease) return null
   const version = parseVersion(raw.tag_name)
   if (!version) return null
-  const asset = pickApk(raw.assets ?? [], opts.edition)
+  const asset = pickAssetFor(opts.target ?? hostTarget(), raw.assets ?? [], opts.edition)
   const owner = UPDATE_OWNER
   const repo = UPDATE_REPO
   return {

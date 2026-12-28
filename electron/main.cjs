@@ -367,3 +367,112 @@ app.on('before-quit', () => {
     server = null
   }
 })
+
+/* ---------------- 应用内下载（P2，未在 Windows 真机验证） ----------------
+ *
+ * 手机上由原生 DownloaderPlugin 做「下载 → 写私有目录 → 拉安装器」。
+ * 桌面没有安装器这回事，需求只是「别交给浏览器」：主进程用 net 流式写盘，
+ * 把进度回传给页面，完成后交回路径。
+ *
+ * 与手机实现的差别，都是有意为之：
+ *   · 单流、不分片、不续传 —— 桌面带宽稳定，先把正确性做对；
+ *   · 不弹「另存为」，固定写 下载/ghx，与现有的 will-download 行为一致；
+ *   · 写盘期间用 `.part` 后缀，成功后改名；改名失败就留在 `.part`，不假装成功。
+ *
+ * ⚠️ 未验证：没有在 Windows / macOS 的 Electron 里跑过。因此 JS 侧入口
+ * （src/lib/desktop-download.ts）只提供探测函数，下载面板仍走原通道 ——
+ * 打开之前必须先真机跑一遍「大文件 / 断网 / 用户名带中文」三种情况。
+ */
+const dlRuns = new Map()
+
+ipcMain.handle('dl:start', async (event, req) => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const { url, fileName, headers } = req || {}
+  if (typeof url !== 'string' || typeof fileName !== 'string' || !url || !fileName) {
+    throw new Error('参数不完整')
+  }
+
+  const dir = path.join(app.getPath('downloads'), 'ghx')
+  fs.mkdirSync(dir, { recursive: true })
+  const safe = fileName.replace(/[\\/:*?"<>|]/g, '_')
+  const part = path.join(dir, `${safe}.part`)
+
+  // 同名不覆盖：加 (1)(2)，用户已经下过的东西不能被悄悄顶掉
+  let out = path.join(dir, safe)
+  let n = 1
+  while (fs.existsSync(out)) {
+    const ext = path.extname(safe)
+    out = path.join(dir, `${path.basename(safe, ext)} (${n++})${ext}`)
+  }
+
+  const started = Date.now()
+  const sender = event.sender
+
+  return await new Promise((resolve, reject) => {
+    const request = net.request({ url, method: 'GET' })
+    for (const [k, v] of Object.entries(headers || {})) request.setHeader(k, v)
+
+    const stream = fs.createWriteStream(part)
+    let bytes = 0
+    let total = 0
+    let lastAt = 0
+    dlRuns.set(out, request)
+
+    const fail = (err) => {
+      try {
+        stream.close()
+      } catch {
+        /* 已关闭 */
+      }
+      dlRuns.delete(out)
+      reject(err)
+    }
+
+    request.on('response', (res) => {
+      total = Number(res.headers['content-length'] || 0)
+      if (res.statusCode >= 400) {
+        fail(new Error(`HTTP ${res.statusCode}`))
+        return
+      }
+      res.on('data', (chunk) => {
+        bytes += chunk.length
+        stream.write(chunk)
+        const now = Date.now()
+        // 200ms 一帧：和手机壳同一个节奏，别把主进程与渲染进程的 IPC 刷爆
+        if (now - lastAt >= 200) {
+          lastAt = now
+          sender.send('dl:progress', { bytes, total })
+        }
+      })
+      res.on('end', () => {
+        stream.end(() => {
+          let finalPath = out
+          try {
+            fs.renameSync(part, out)
+          } catch {
+            // 占用 / 跨设备：留在 .part，如实告知，不当成成功
+            finalPath = part
+          }
+          dlRuns.delete(out)
+          resolve({ path: finalPath, bytes, ms: Date.now() - started })
+        })
+      })
+      res.on('error', fail)
+    })
+    request.on('error', fail)
+    request.end()
+  })
+})
+
+ipcMain.handle('dl:cancel', async (_event, filePath) => {
+  const request = dlRuns.get(filePath)
+  if (!request) return { cancelled: false }
+  try {
+    request.abort()
+  } catch {
+    /* 已经结束 */
+  }
+  dlRuns.delete(filePath)
+  return { cancelled: true }
+})

@@ -10632,3 +10632,43 @@ html[data-form^='watch'] .about-ava {
     padding: 8px 14px;
   }
 }
+
+/* ---------------- 长文本兜底（⑮） ----------------
+   列表行早就处理过了（ellipsis + min-width:0），漏的是「一次显示一段文字」
+   的地方：弹层标题、副标题、键值行的值、关于页的条款。
+
+   用户把仓库简介写成一串没有空格的 URL、或把话题名写成 60 个字符，
+   这些地方就会横向顶出去 —— 弹层被撑宽、页面出现横向滚动条，
+   iOS 上还会连带触发整页缩放。
+
+   只做两件事，不改任何现有排版：
+   1. 允许在真的放不下时断行（overflow-wrap，能放下就不动）；
+   2. 让 flex 子项真的能收缩（min-width: 0），否则 flex 默认不肯变小。 */
+.sheet h3,
+.sheet-sub,
+.linkrow-main b,
+.linkrow-main i,
+.kv-row b,
+.notice-body,
+.about-legal li,
+.about-feat-list li,
+.about-a-note,
+.about-lede {
+  overflow-wrap: anywhere;
+}
+
+.kv-row b {
+  min-width: 0;
+  text-align: right;
+}
+
+/* 顶栏与账号卡的长登录名：省略号收尾，不换行 —— 顶栏高度固定 */
+.page-header h2,
+.page-header .sub,
+.profile-name,
+.about-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

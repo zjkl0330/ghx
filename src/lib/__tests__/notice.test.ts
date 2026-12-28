@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   activeNotices,
+  historyNotices,
   inVersionRange,
   parseAck,
   parseNotices,
@@ -153,5 +154,45 @@ describe('「知道了」与节流', () => {
     expect(safeLink(' https://a.b ')).toBe('https://a.b')
     expect(safeLink('javascript:1')).toBeNull()
     expect(safeLink(undefined)).toBeNull()
+  })
+})
+
+describe('往期公告（N10）', () => {
+  const mk = (id: string, level: 'critical' | 'warn' | 'info' = 'info') => ({
+    id,
+    title: `标题 ${id}`,
+    body: '',
+    level,
+  })
+
+  it('不按已读、过期、版本过滤 —— 历史就是全部', () => {
+    const list = [
+      mk('2026-12-20-a'),
+      mk('2026-10-01-b'),
+      { ...mk('2026-11-05-c'), until: '2026-11-06' },
+      { ...mk('2026-09-01-d'), minVersion: '9.0.0' },
+    ]
+    expect(historyNotices(list)).toHaveLength(4)
+  })
+
+  it('带日期的编号按倒序排，新的在上', () => {
+    const list = [mk('2026-10-01-b'), mk('2026-12-20-a'), mk('2026-11-05-c')]
+    expect(historyNotices(list).map((n) => n.id)).toEqual([
+      '2026-12-20-a',
+      '2026-11-05-c',
+      '2026-10-01-b',
+    ])
+  })
+
+  it('编号不重复时保持原文件顺序（不瞎猜）', () => {
+    const list = [mk('b'), mk('a'), mk('c')]
+    expect(historyNotices(list).map((n) => n.id)).toEqual(['b', 'a', 'c'])
+    const same = [mk('x'), { ...mk('x'), title: '同编号第二条' }]
+    expect(historyNotices(same)[0].title).toBe('标题 x')
+    expect(historyNotices(same)[1].title).toBe('同编号第二条')
+  })
+
+  it('空列表不炸', () => {
+    expect(historyNotices([])).toEqual([])
   })
 })

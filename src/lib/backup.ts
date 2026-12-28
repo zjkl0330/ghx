@@ -18,6 +18,7 @@
  * 否则用户会以为「导入成功」却什么都没发生。
  */
 
+import { PROVIDERS, providerOf, type ProviderId } from './provider'
 import type { KV } from './storage'
 import type { TokenKind } from './types'
 
@@ -88,6 +89,13 @@ export interface BackupAccount {
   scopes: string[]
   expiresAt: string | null
   baseUrl: string
+  /**
+   * 账号属于哪个平台。
+   *
+   * 旧备份没有这个字段，恢复时按 baseUrl 推断（见 providerOf）；
+   * 新备份写上它，换机之后不用再看接口地址猜。
+   */
+  provider?: ProviderId
   avatarUrl?: string | null
   /** 该账号名下的置顶仓库（`owner/name`），恢复时按新账号 id 写回 */
   pins?: string[]
@@ -356,6 +364,14 @@ function parseAccount(v: unknown): BackupAccount | null {
   const name = asString(o.name, 80)?.trim()
   const preview = asString(o.preview, 120)
   if (!name && !preview) return null
+  // provider 只认三个已知值；拼错的当没写，交给 baseUrl 推断
+  const rawProvider = asString(o.provider, 20)?.trim().toLowerCase()
+  const provider =
+    rawProvider === 'github' || rawProvider === 'gitee' || rawProvider === 'gitlab'
+      ? (rawProvider as ProviderId)
+      : undefined
+  const baseUrl = asString(o.baseUrl, 200)
+  const platform = providerOf({ provider, baseUrl: baseUrl ?? undefined })
   return {
     id: asString(o.id, 64) ?? undefined,
     name: name || '未命名令牌',
@@ -364,7 +380,8 @@ function parseAccount(v: unknown): BackupAccount | null {
     kind: kindOfUnknown(o.kind),
     scopes: asStringArray(o.scopes),
     expiresAt: asString(o.expiresAt, 40),
-    baseUrl: asString(o.baseUrl, 200) || 'https://api.github.com',
+    baseUrl: baseUrl || PROVIDERS[platform].baseUrl,
+    provider: platform,
     avatarUrl: asString(o.avatarUrl, 400),
     pins: asStringArray(o.pins, 200),
   }

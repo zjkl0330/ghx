@@ -9,6 +9,7 @@ import {
   REPO_URL,
   RELEASES_URL,
   ISSUES_URL,
+  TOKEN_SCOPES,
 } from '../about'
 
 /**
@@ -77,10 +78,13 @@ describe('链接', () => {
 })
 
 describe('免责声明', () => {
-  it('五个必须说到的点都在：非官方、令牌、不可撤销、第三方、合规', () => {
+  it('七个必须说到的点都在：非官方、账号风险、后果自负、令牌、不可撤销、第三方、合规', () => {
     const all = DISCLAIMER.join('\n')
-    expect(DISCLAIMER).toHaveLength(5)
+    expect(DISCLAIMER).toHaveLength(7)
     expect(all).toContain('GitHub, Inc.')
+    // N6 追加的两条：这是第三方客户端，用户得知道可能被限制，也得知道责任在自己
+    expect(all).toContain('封禁')
+    expect(all).toContain('后果自负')
     expect(all).toContain('令牌由你自己保管')
     expect(all).toContain('不可撤销')
     expect(all).toContain('第三方依赖')
@@ -91,6 +95,18 @@ describe('免责声明', () => {
     for (const key of ['GitHub, Inc.', '令牌由你自己保管', '不可撤销', '第三方依赖', '合规']) {
       expect(ABOUT).toContain(key)
     }
+  })
+
+  it('令牌权限逐项写清用途与代价，不是只列一串 scope 名', () => {
+    expect(TOKEN_SCOPES.length).toBeGreaterThanOrEqual(5)
+    for (const s of TOKEN_SCOPES) {
+      expect(s.scope.trim()).not.toBe('')
+      expect(s.why.trim().length).toBeGreaterThan(8)
+      expect(s.without.trim().length).toBeGreaterThan(4)
+    }
+    // 最小权限要可执行：删仓库必须是「可以不给」的那一类
+    const del = TOKEN_SCOPES.find((s) => s.scope === 'delete_repo')
+    expect(del?.without).toContain('可以不给')
   })
 })
 

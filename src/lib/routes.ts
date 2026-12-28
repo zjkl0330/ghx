@@ -83,7 +83,7 @@ export type Route =
    */
   | { kind: 'doc'; owner: string; repo: string; path: string; ref?: string; anchor?: string; scroll?: number }
 
-export type RepoTab = 'code' | 'issues' | 'pulls' | 'actions' | 'releases'
+export type RepoTab = 'code' | 'issues' | 'pulls' | 'discussions' | 'actions' | 'releases'
 
 /** 压一层。同一个路由连续压两次没意义（连点两下），直接忽略 */
 export function pushRoute(stack: Route[], next: Route): Route[] {
@@ -240,6 +240,7 @@ export const REPO_TABS: { key: RepoTab; label: string }[] = [
   { key: 'code', label: '代码' },
   { key: 'issues', label: 'Issues' },
   { key: 'pulls', label: 'PR' },
+  { key: 'discussions', label: '讨论' },
   { key: 'releases', label: '发行版' },
   { key: 'actions', label: '动作' },
 ]

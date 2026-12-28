@@ -18,7 +18,7 @@ export const ACTION_ORDER_KEY = 'ghx.repo.actionorder'
  */
 export const ACTION_HIDDEN_KEY = 'ghx.repo.actionhidden'
 
-/** 17 个操作，顺序即默认顺序 */
+/** 19 个操作，顺序即默认顺序 */
 export const DETAIL_ACTIONS = [
   'star',
   'history',
@@ -27,6 +27,8 @@ export const DETAIL_ACTIONS = [
   'visibility',
   'home',
   'readme',
+  'insight',
+  'discussions',
   'workflows',
   'releases',
   'forks',

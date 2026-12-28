@@ -209,6 +209,30 @@ export interface ClientOptions {
  */
 export type ApiClient = Pick<GitHubClient, 'request'>
 
+/** request 的开关。抽成具名类型是为了让 rawRequest 能原样转发 */
+export interface RequestOpts {
+  /** 强制回源：轮询与刷新按钮用它 */
+  fresh?: boolean
+  /** 打 If-None-Match，304 复用本地那份（通知这类高频轮询） */
+  conditional?: boolean
+  /** 允许写操作重试一次（PUT / DELETE 这类幂等操作） */
+  retryable?: boolean
+}
+
+/** 请求计数：真发出去几次、省下来几次。只增不减，进程内存里，不做上报 */
+export interface RequestStats {
+  /** 真正打到网络的请求数 */
+  requests: number
+  /** 内存缓存命中 */
+  memoryHits: number
+  /** 落盘缓存命中（冷启动第一屏） */
+  diskHits: number
+  /** 被并发合并掉的请求 */
+  coalesced: number
+  /** 304 协商命中：打了一次网络，但没下 body，也不扣额度 */
+  notModified: number
+}
+
 /**
  * GitHub REST 客户端。只做传输与归一化，不含业务判断。
  * baseUrl 可指向镜像，用于直连 github.com 不通时的降级。
@@ -238,6 +262,26 @@ export class GitHubClient {
   private readonly persist: PersistentCache | null
   /** 请求级缓存，跟着 client 走：换令牌就是新实例，不会串数据 */
   private readonly cache = new ResponseCache()
+  /**
+   * 同一个 GET 的并发合并表（path → 进行中的请求）。
+   *
+   * 键只用 path：缓存键与配额都跟着 client 实例走，而实例按账号（tokenId）创建，
+   * 所以这里不需要再拼 provider / 账号前缀 —— 换账号是新实例，表天然是空的。
+   */
+  private readonly inflight = new Map<string, Promise<Page<unknown>>>()
+  /**
+   * 请求与省下来的次数。
+   *
+   * 用来回答「这个版本到底少发了多少请求」：requests 是真的打到网络的次数，
+   * 其余四项都是省下来的。故意不做自增上报 —— 全是本地计数，没有额外请求。
+   */
+  readonly stats: RequestStats = {
+    requests: 0,
+    memoryHits: 0,
+    diskHits: 0,
+    coalesced: 0,
+    notModified: 0,
+  }
   rate: RateLimit | null = null
   scopes: string[] = []
   /**
@@ -451,8 +495,48 @@ export class GitHubClient {
   async request<T>(
     path: string,
     init: RequestInit = {},
-    opts: { fresh?: boolean; conditional?: boolean; retryable?: boolean } = {},
+    opts: RequestOpts = {},
   ): Promise<Page<T>> {
+    const method = (init.method ?? 'GET').toUpperCase()
+    /*
+     * 同一个 GET 的并发合并。
+     *
+     * 首屏一挂载，收藏 / 仓库 / 热门可能同时对同一接口发请求（组件各自 useEffect），
+     * 字节完全一样，多发的每一次都在扣额度。这里按 path 合并：后来的直接等前一次的结果。
+     *
+     * 三种请求不合并，各自回源：
+     *   · fresh —— 语义就是「我就要新的」；
+     *   · conditional —— 它是来问 304 的，合并掉会掩盖调用方自己的节奏；
+     *   · 带 signal —— 取消是调用方自己的意图，合并之后一次取消会把别人的请求一起掐掉。
+     */
+    const mergeable = method === 'GET' && !opts.fresh && !opts.conditional && !init.signal
+    if (mergeable) {
+      const joined = this.inflight.get(path)
+      if (joined) {
+        this.stats.coalesced += 1
+        return (await joined) as Page<T>
+      }
+    }
+
+    const job = this.rawRequest<T>(path, init, opts)
+    if (mergeable) {
+      this.inflight.set(path, job as Promise<Page<unknown>>)
+      // 两个 handler 都要给：只挂 finally 会在失败时留下一个没人处理的拒绝
+      job.then(
+        () => this.inflight.delete(path),
+        () => this.inflight.delete(path),
+      )
+    }
+    return job
+  }
+
+  /** 真正的请求流程。并发合并与命中计数在上面的 request 里 */
+  private async rawRequest<T>(
+    path: string,
+    init: RequestInit = {},
+    opts: RequestOpts = {},
+  ): Promise<Page<T>> {
+    this.stats.requests += 1
     const method = (init.method ?? 'GET').toUpperCase()
     // 条件请求必须真的打网络（304 很便宜），所以不读缓存；但拿到新数据仍要写回去
     const readCache = method === 'GET' && !opts.fresh && !opts.conditional
@@ -463,7 +547,10 @@ export class GitHubClient {
     if (readCache) {
       const hit = this.cache.getEntry<T>(path, ttlFor(path))
       // 命中时带上当前配额信息，避免把很久以前的剩余次数显示给用户
-      if (hit) return { data: hit.value, rate: this.rate, scopes: this.scopes, link: parseLink(null) }
+      if (hit) {
+        this.stats.memoryHits += 1
+        return { data: hit.value, rate: this.rate, scopes: this.scopes, link: parseLink(null) }
+      }
       /*
        * 内存没有，再看设备存储那份 —— 这是冷启动的第一屏来源。
        * 它比内存那份老（可能几个小时前），所以只在内存没有时才用，
@@ -471,6 +558,7 @@ export class GitHubClient {
        */
       const disk = this.persist?.get<T>(path, PERSIST_MAX_AGE)
       if (disk) {
+        this.stats.diskHits += 1
         this.cache.set(path, disk.value, disk.at, disk.etag)
         return { data: disk.value, rate: this.rate, scopes: this.scopes, link: parseLink(null) }
       }
@@ -563,6 +651,7 @@ export class GitHubClient {
 
     // 304：没变化，把本地那份的时间戳刷新一下，界面照常渲染，只是知道「无新数据」
     if (res.status === 304) {
+      this.stats.notModified += 1
       if (stale) this.cache.set(path, stale.value, Date.now(), stale.etag)
       return { data: (stale?.value ?? null) as T, rate, scopes: this.scopes, link, notModified: true }
     }

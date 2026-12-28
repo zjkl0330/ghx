@@ -13,10 +13,7 @@
  * 直接 `.writeText` 会抛 `Cannot read properties of undefined`，
  * 那串英文以前会原样砸到界面上。
  */
-import { Capacitor } from '@capacitor/core'
-import { Clipboard } from '@capacitor/clipboard'
-import { callHarmony } from './harmony'
-import { isHarmony } from './shell'
+import { clipboardNativeWriter } from './platform'
 
 export type CopyChannel = 'native' | 'clipboard' | 'exec'
 
@@ -116,17 +113,13 @@ function readClipboardApi(): CopyDeps['clipboardApi'] {
 /** 写剪贴板，附带用了哪条通道，方便排查「为什么它能复制我不能」 */
 export async function copyTextResult(text: string): Promise<CopyResult> {
   /*
+   * 原生那条通道分三种情况（Capacitor 插件 / 鸿蒙自己的桥 / 没有），
+   * 判断全在门面里；这里只管三条通道的先后顺序。
    * 鸿蒙的 ArkWeb 加载的是 `resource://rawfile`，不是安全上下文，
-   * `navigator.clipboard` 在那里通常是 undefined —— 三条通道里只有原生那条能走。
-   * Capacitor 的 Clipboard 插件在鸿蒙上不存在，所以换成自己的桥。
+   * `navigator.clipboard` 通常是 undefined —— 那边只有原生那条能走。
    */
-  const nativeWriter = isHarmony()
-    ? (t: string) => callHarmony('clipboard', 'write', { text: t }).then(() => undefined)
-    : Capacitor.isNativePlatform()
-      ? (t: string) => Clipboard.write({ string: t })
-      : undefined
   return copyWithDeps(text, {
-    native: nativeWriter,
+    native: clipboardNativeWriter(),
     clipboardApi: readClipboardApi(),
     execCopy: typeof document === 'undefined' ? undefined : execCopy,
   })

@@ -10,9 +10,13 @@
  * cost 1 点、耗时 0.77s。而且 GraphQL 与 REST 是**两个独立的配额池**
  * （`/rate_limit` 的 `resources.core` 与 `resources.graphql` 各 5000，
  * 实测 core 用了 33 时 graphql 仍是 0），所以这条链路一点都不占 REST 额度。
- * 于是这里只放「批量问资产名」这一件事，别的一概不做：查询形状固定、
- * 结果解析成纯数据、任何异常都退化成「这批没问到」，
- * 由调用方回落到逐条 REST —— 少了标记比多 25 次请求划算。
+ *
+ * 文件里有两块：
+ *   1. 批量问「有没有 APK / EXE」—— 查询形状固定、结果解析成纯数据、
+ *      任何异常都退化成「这批没问到」，由调用方回落到逐条 REST；
+ *   2. 只有 GraphQL 才拿得到的三类东西（Discussions、Projects V2、Star 列表），
+ *      这三项没有 REST 回落，拿不到就是 null，界面必须显式说明。
+ * 两块的共同底线：查询只把 owner/name 当变量，解析一律容错。
  */
 
 import type { GitHubClient, GraphQLError } from './api'
@@ -183,4 +187,215 @@ export async function queryRepoPkgs(
   }
 
   return { ok, failed }
+}
+
+/* ------------------------------------------------------------------ *
+ * 只有 GraphQL 能拿到的三类东西
+ *
+ * REST 没有仓库级 Discussions、没有 Projects V2、也没有「用户的 Star 列表」。
+ * 所以这三项不存在「REST 回落」——拿不到就是空，界面显式说明「需要 GraphQL」，
+ * 而不是像安装包标记那样悄悄退化成逐条请求。
+ *
+ * 查询形状同样固定、只把 owner/name 当变量；解析一律容错，
+ * 单个别名出错不影响其它别名。
+ * ------------------------------------------------------------------ */
+
+/** 一次列几条讨论 / 项目 / Star 列表 */
+export const LIST_LIMIT = 20
+
+export interface DiscussionItem {
+  number: number
+  title: string
+  /** ISO 时间；缺了就是空串 */
+  createdAt: string
+  answered: boolean
+  author: string | null
+  category: string | null
+}
+
+export interface ProjectItem {
+  number: number
+  title: string
+  closed: boolean
+  public: boolean
+}
+
+export interface StarList {
+  name: string
+  description: string | null
+  count: number
+}
+
+function obj(v: unknown): Record<string, unknown> | null {
+  return v && typeof v === 'object' ? (v as Record<string, unknown>) : null
+}
+
+function str(v: unknown): string {
+  return typeof v === 'string' ? v : ''
+}
+
+function num(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) ? v : 0
+}
+
+/**
+ * 别名（r0/r1…）响应的通用解析。
+ *
+ * 某个别名缺失或形状不对，就把对应仓库记进 failed —— 让调用方知道
+ * 「这个仓库没问到」和「这个仓库真的没有讨论」是两回事。
+ */
+function parseAliased<T>(
+  res: { data?: unknown; errors?: GraphQLError[] },
+  fullNames: string[],
+  extract: (repo: Record<string, unknown>) => T,
+): { ok: Record<string, T>; failed: string[] } {
+  const ok: Record<string, T> = {}
+  const failed: string[] = []
+  const data = obj(res.data)
+  fullNames.forEach((full, i) => {
+    const repo = obj(data?.[`r${i}`])
+    if (!repo) {
+      failed.push(full)
+      return
+    }
+    ok[full] = extract(repo)
+  })
+  return { ok, failed }
+}
+
+/** 别名键必须从 0 连续，和 fullNames 一一对应 */
+export function buildDiscussionsQuery(refs: RepoRef[]): string {
+  const parts = refs.map(
+    (r, i) =>
+      `r${i}: repository(owner: ${JSON.stringify(r.owner)}, name: ${JSON.stringify(r.name)}) {` +
+      ` discussions(first: ${LIST_LIMIT}, orderBy: {field: UPDATED_AT, direction: DESC}) {` +
+      ` nodes { number title createdAt isAnswered author { login } category { name } } } }`,
+  )
+  return `query { ${parts.join(' ')} }`
+}
+
+export function parseDiscussionsResponse(
+  res: { data?: unknown; errors?: GraphQLError[] },
+  fullNames: string[],
+): { ok: Record<string, DiscussionItem[]>; failed: string[] } {
+  return parseAliased(res, fullNames, (repo) => {
+    const nodes = obj(repo.discussions)?.nodes
+    if (!Array.isArray(nodes)) return []
+    return nodes.map((raw) => {
+      const n = obj(raw) ?? {}
+      return {
+        number: num(n.number),
+        title: str(n.title),
+        createdAt: str(n.createdAt),
+        answered: n.isAnswered === true,
+        author: str(obj(n.author)?.login) || null,
+        category: str(obj(n.category)?.name) || null,
+      }
+    })
+  })
+}
+
+export function buildProjectsQuery(refs: RepoRef[]): string {
+  const parts = refs.map(
+    (r, i) =>
+      `r${i}: repository(owner: ${JSON.stringify(r.owner)}, name: ${JSON.stringify(r.name)}) {` +
+      ` projectsV2(first: ${LIST_LIMIT}) { nodes { number title closed public } } }`,
+  )
+  return `query { ${parts.join(' ')} }`
+}
+
+export function parseProjectsResponse(
+  res: { data?: unknown; errors?: GraphQLError[] },
+  fullNames: string[],
+): { ok: Record<string, ProjectItem[]>; failed: string[] } {
+  return parseAliased(res, fullNames, (repo) => {
+    const nodes = obj(repo.projectsV2)?.nodes
+    if (!Array.isArray(nodes)) return []
+    return nodes.map((raw) => {
+      const n = obj(raw) ?? {}
+      return {
+        number: num(n.number),
+        title: str(n.title),
+        closed: n.closed === true,
+        public: n.public === true,
+      }
+    })
+  })
+}
+
+/**
+ * 当前账号的 Star 列表（GitHub 2022 年上线，REST 至今没有对应端点）。
+ *
+ * 注意这是 **viewer 级** 查询，不是仓库级：同一个令牌在不同账号下拿到的是
+ * 各自的列表，所以结果不能按 tokenId 之外的东西缓存。
+ */
+export function buildStarListsQuery(): string {
+  return (
+    'query { viewer { lists(first: ' +
+    LIST_LIMIT +
+    ') { nodes { name description items(first: 0) { totalCount } } } } }'
+  )
+}
+
+export function parseStarListsResponse(res: {
+  data?: unknown
+  errors?: GraphQLError[]
+}): StarList[] {
+  const lists = obj(obj(res.data)?.viewer)?.lists
+  const nodes = obj(lists)?.nodes
+  if (!Array.isArray(nodes)) return []
+  return nodes.map((raw) => {
+    const n = obj(raw) ?? {}
+    return {
+      name: str(n.name),
+      description: str(n.description) || null,
+      count: num(obj(n.items)?.totalCount),
+    }
+  })
+}
+
+/**
+ * 一个仓库的讨论。`graphqlUrl` 为空（老端点/未开通）时直接返回 null，
+ * 让界面说「这个账号拿不到讨论」，而不是显示一个空列表。
+ */
+export async function queryRepoDiscussions(
+  client: Pick<GitHubClient, 'graphql' | 'graphqlUrl'>,
+  fullName: string,
+): Promise<DiscussionItem[] | null> {
+  const ref = splitFullName(fullName)
+  if (!ref || !client.graphqlUrl) return null
+  try {
+    const res = await client.graphql(buildDiscussionsQuery([ref]))
+    const part = parseDiscussionsResponse(res, [ref.fullName])
+    return part.ok[ref.fullName] ?? null
+  } catch {
+    return null
+  }
+}
+
+export async function queryRepoProjects(
+  client: Pick<GitHubClient, 'graphql' | 'graphqlUrl'>,
+  fullName: string,
+): Promise<ProjectItem[] | null> {
+  const ref = splitFullName(fullName)
+  if (!ref || !client.graphqlUrl) return null
+  try {
+    const res = await client.graphql(buildProjectsQuery([ref]))
+    const part = parseProjectsResponse(res, [ref.fullName])
+    return part.ok[ref.fullName] ?? null
+  } catch {
+    return null
+  }
+}
+
+/** 当前令牌的 Star 列表；拿不到返回 null（与「真的没有列表」区分开） */
+export async function queryStarLists(
+  client: Pick<GitHubClient, 'graphql' | 'graphqlUrl'>,
+): Promise<StarList[] | null> {
+  if (!client.graphqlUrl) return null
+  try {
+    return parseStarListsResponse(await client.graphql(buildStarListsQuery()))
+  } catch {
+    return null
+  }
 }

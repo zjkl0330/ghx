@@ -16,6 +16,8 @@ import {
   serializeStarFolders,
   starFoldersKey,
   type StarFolderStore,
+  applySuggestions,
+  suggestAssignments,
 } from '../star-folders'
 
 const repo = (full: string) => ({ full_name: full })
@@ -188,5 +190,61 @@ describe('筛选与计数', () => {
 describe('存储键', () => {
   it('按账号分片', () => {
     expect(starFoldersKey('abc')).toBe('ghx.starfolders.abc')
+  })
+})
+
+describe('自动分类建议（⑪）', () => {
+  const store = (): StarFolderStore => ({
+    folders: [
+      { id: 'f1', name: '安卓' },
+      { id: 'f2', name: '前端' },
+    ],
+    assign: {},
+  })
+
+  const repo = (full_name: string, extra: Record<string, unknown> = {}) =>
+    ({ full_name, description: null, language: null, topics: [], ...extra }) as never
+
+  it('分组名在话题里直接出现：优先按分组名命中', () => {
+    const s = suggestAssignments(store(), [repo('a/b', { topics: ['vue', '前端'] })])
+    expect(s[0]).toMatchObject({ repo: 'a/b', folderId: 'f2', reason: '命中「前端」' })
+  })
+
+  it('中文分组名能对上英文话题（安卓 ↔ android）', () => {
+    const s = suggestAssignments(store(), [repo('a/b', { topics: ['android'], description: '一个安卓客户端' })])
+    expect(s[0].folderName).toBe('安卓')
+  })
+
+  it('已经归类的仓库不出现在建议里 —— 手动判断优先', () => {
+    const st = store()
+    st.assign['a/b'] = 'f1'
+    expect(suggestAssignments(st, [repo('a/b', { topics: ['android'] })])).toEqual([])
+  })
+
+  it('对不上就是没有建议，不硬塞', () => {
+    expect(suggestAssignments(store(), [repo('x/y', { description: '一个钱包', topics: ['crypto'] })])).toEqual([])
+  })
+
+  it('没有分组时不算（避免每帧空转）', () => {
+    expect(suggestAssignments({ folders: [], assign: {} }, [repo('a/b', { topics: ['android'] })])).toEqual([])
+  })
+
+  it('一个仓库最多一条建议（取分最高的那个分组）', () => {
+    const s = suggestAssignments(store(), [repo('a/b', { topics: ['android', 'vue'] })])
+    expect(s).toHaveLength(1)
+  })
+
+  it('批量应用只写未归类的，且跳过不存在的分组', () => {
+    const st = store()
+    st.assign['keep/me'] = 'f1'
+    const r = applySuggestions(st, [
+      { repo: 'keep/me', folderId: 'f2', folderName: '前端', reason: '' },
+      { repo: 'new/one', folderId: 'f2', folderName: '前端', reason: '' },
+      { repo: 'new/two', folderId: 'gone', folderName: '已删', reason: '' },
+    ])
+    expect(r.applied).toBe(1)
+    expect(r.store.assign['keep/me']).toBe('f1')
+    expect(r.store.assign['new/one']).toBe('f2')
+    expect(r.store.assign['new/two']).toBeUndefined()
   })
 })

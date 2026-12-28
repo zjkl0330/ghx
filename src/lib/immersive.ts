@@ -5,18 +5,19 @@
  * 不用 @capacitor/status-bar 的 hide()：它只藏状态栏，也不设 systemBarsBehavior，
  * 边缘滑入的行为在不同机型上不一致（细节见 ImmersivePlugin.java）。
  */
-import { Capacitor, registerPlugin } from '@capacitor/core'
+import { can } from './platform'
+import { capPlugin } from './platform/capacitor'
 
 interface ImmersiveBridge {
   setEnabled(options: { enabled: boolean }): Promise<{ enabled: boolean }>
   syncInsets(): Promise<{ ok: boolean }>
 }
 
-const Immersive = registerPlugin<ImmersiveBridge>('Immersive')
+const Immersive = capPlugin<ImmersiveBridge>('Immersive')
 
 /** Web 端与插件缺失时静默跳过 —— 全屏只是外观，不该阻塞任何操作。 */
 export async function setImmersive(on: boolean): Promise<void> {
-  if (!Capacitor.isNativePlatform()) return
+  if (!can('immersive')) return
   try {
     await Immersive.setEnabled({ enabled: on })
   } catch {
@@ -32,7 +33,7 @@ export async function setImmersive(on: boolean): Promise<void> {
  * 所以等页面自己认为就绪了，再要一次 —— 这次一定能写进已加载的文档里。
  */
 export async function syncInsets(): Promise<void> {
-  if (!Capacitor.isNativePlatform()) return
+  if (!can('immersive')) return
   try {
     await Immersive.syncInsets()
   } catch {

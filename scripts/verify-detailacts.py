@@ -56,7 +56,7 @@ USER = {
 
 EXPECTED = [
     'Star', '提交历史', '编辑简介与话题', '归档仓库', '仓库主页', '项目自述',
-    '工作流', '发行版', '复刻', '复制仓库地址', '在浏览器打开',
+    'AI 洞察', '工作流', '发行版', '复刻', '复制仓库地址', '在浏览器打开',
     '复制克隆地址', '在 GitHub App 中打开', '下载源码 ZIP', '删除仓库',
 ]
 
@@ -162,7 +162,7 @@ def main():
         print('    实际动作:', labels)
         for want in EXPECTED:
             ok(any(want in x for x in labels), f'有「{want}」')
-        ok(len(labels) >= 14, f'动作数量够（{len(labels)} 个）')
+        ok(len(labels) >= 17, f'动作数量够（{len(labels)} 个）')
 
         print('[B] 在浏览器打开：走的是加速站，不是写死 github.com')
         hints = pg.eval_on_selector_all(
@@ -233,7 +233,9 @@ def main():
         pg.click('.acts-foot .linkbtn')
         pg.wait_for_timeout(500)
         ok(pg.locator('.reorder-bar').count() > 0, '进了排序态')
-        ok(pg.locator('.acts.reorder .actrow').count() == len(EXPECTED) + 1, '排序列出全部动作（含当前仓库不可用的）')
+        # DETAIL_ACTIONS 现在 18 项；这个夹具仓库不是 fork，正常态看不到 sync-upstream，
+        # 所以排序态（全列）应当正好 18 行
+        ok(pg.locator('.acts.reorder .actrow').count() == 18, '排序列出全部 18 个动作（含当前仓库不可用的）')
         pg.click('.actrow:has-text("复刻") .icon-btn')
         pg.wait_for_timeout(400)
         ok(pg.locator('.actrow.hidden:has-text("复刻")').count() == 1, '藏起来的那行在排序态里留着（灰着）')

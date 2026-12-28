@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
-import { Capacitor } from '@capacitor/core'
+import { platformLabel } from '../lib/platform'
 import { APP_VERSION } from '../lib/update'
 import {
   cleanFeedback,
@@ -64,7 +64,7 @@ export function FeedbackSheet(p: { onClose: () => void; onToast: (s: string) => 
       email,
       ...(image ? { image } : {}),
       version: APP_VERSION,
-      platform: Capacitor.getPlatform(),
+      platform: platformLabel(),
     })
     setBusy(false)
     if (!r.ok) {

@@ -22,6 +22,7 @@ const ACTION_LABEL: Record<AuditEntry['action'], string> = {
   'account-switch': '切换账号',
   'token-edit': '修改密钥',
   backup: '备份 / 恢复',
+  'ai-action': 'AI 动作',
 }
 
 function fmt(iso: string): string {

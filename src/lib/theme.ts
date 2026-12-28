@@ -12,6 +12,8 @@ const KEY = 'ghx.theme'
 const DARK_BG = '#0d1117'
 const LIGHT_BG = '#ffffff'
 
+import { applyStoredThemePack } from './theme-pack'
+
 export function isThemePref(v: unknown): v is ThemePref {
   return v === 'system' || v === 'light' || v === 'dark'
 }
@@ -53,6 +55,11 @@ export function applyTheme(theme: ResolvedTheme): void {
   root.style.colorScheme = theme
   const meta = globalThis.document?.querySelector('meta[name="theme-color"]')
   meta?.setAttribute('content', theme === 'dark' ? DARK_BG : LIGHT_BG)
+  /*
+   * 自定义主题（CSS 变量包）盖在基底之上。必须每次切主题都重盖一次：
+   * 基底会把变量重新算一遍，不重盖的话用户切到浅色就会「掉一半」。
+   */
+  applyStoredThemePack(root)
 }
 
 /**

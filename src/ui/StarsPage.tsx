@@ -7,6 +7,8 @@ import {
   assignFolder,
   folderCounts,
   filterByFolder,
+  applySuggestions,
+  suggestAssignments,
   readStarFolders,
   writeStarFolders,
   type FolderSelection,
@@ -403,6 +405,8 @@ export function StarsPage(p: Props) {
     [folders, searched, activeFolder],
   )
   const counts = useMemo(() => folderCounts(folders, searched), [folders, searched])
+  // 建议只在「有分组、且有未归类仓库」时才算；否则每帧都在做无意义的匹配
+  const suggestions = useMemo(() => suggestAssignments(folders, searched), [folders, searched])
 
   const groups = useMemo(() => groupByLanguage(filtered), [filtered])
   const langs = useMemo(() => topLanguages(filtered), [filtered])
@@ -540,6 +544,28 @@ export function StarsPage(p: Props) {
             {f.name} {counts.byId[f.id] ?? 0}
           </button>
         ))}
+        {/*
+          自动分类建议（⑪）：只给「未分类」的仓库提，点了才写。
+          规则在 star-folders.ts 里，全是本地字段匹配 —— 这里只负责把
+          「有几条」摆出来，让用户决定要不要一键归类。
+        */}
+        {suggestions.length > 0 && (
+          <button
+            className="chip"
+            title={suggestions.map((s) => `${s.repo} → ${s.folderName}（${s.reason}）`).join('\n')}
+            onClick={() => {
+              const r = applySuggestions(folders, suggestions)
+              if (!r.applied) {
+                p.onToast('没有可归类的仓库')
+                return
+              }
+              commitFolders(r.store)
+              p.onToast(`已按建议归类 ${r.applied} 个`)
+            }}
+          >
+            建议归类 {suggestions.length}
+          </button>
+        )}
         <button
           className="chip folder-add"
           onClick={() => setFolderSheet({ kind: 'manage' })}

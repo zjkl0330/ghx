@@ -134,6 +134,34 @@ export function activeNotices(list: Notice[], opts: { version: string; acked?: s
     .map((x) => x.n)
 }
 
+/** 编号是否带日期前缀（`2026-12-01-xxx`）。只有这种才谈得上「新的在上」 */
+const DATED_ID = /^\d{4}-\d{2}-\d{2}/
+
+/**
+ * 往期公告：不按版本、过期、已读过滤，只按编号倒序。
+ *
+ * 带日期前缀的编号（`2026-12-01-xxx`）按倒序排，新的在上；不带日期的保持
+ * 原文件顺序 —— 对一串 `fix-1` 这种编号做字符串倒序只会得到莫名其妙的顺序。
+ * 两类混排时带日期的排在前面（它们至少是可比较的）。
+ *
+ * 已过期的条目也留着：「上周那条说了什么」正是用户翻历史的原因。
+ */
+export function historyNotices(list: Notice[]): Notice[] {
+  return list
+    .map((n, i) => ({ n, i }))
+    .sort((a, b) => {
+      const da = DATED_ID.test(a.n.id)
+      const db = DATED_ID.test(b.n.id)
+      if (da && db) {
+        const byId = b.n.id.localeCompare(a.n.id)
+        return byId !== 0 ? byId : a.i - b.i
+      }
+      if (da !== db) return da ? -1 : 1
+      return a.i - b.i
+    })
+    .map((x) => x.n)
+}
+
 /** 读 ack 列表；脏值当空，重复项去掉 */
 export function parseAck(raw: string | null | undefined): string[] {
   const seen = new Set<string>()

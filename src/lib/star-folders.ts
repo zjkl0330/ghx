@@ -275,3 +275,111 @@ export function writeStarFolders(accountId: string | null | undefined, store: St
     /* 写不进去也不影响本次会话 */
   }
 }
+
+/* ---------------- 自动分类建议（⑪） ---------------- */
+
+/**
+ * 常见分组名的中英对照。
+ *
+ * 只收「用户真的会拿来当分组名」的几类。这不是领域分类器，只是一张
+ * 让「分组叫安卓、仓库话题是 android」能对上的小表 —— 表越长越像在猜，
+ * 猜错的代价是用户要一条条改回来。
+ */
+const ALIAS: Record<string, string[]> = {
+  安卓: ['android', 'kotlin', 'jetpack', 'compose', 'gradle'],
+  苹果: ['ios', 'swift', 'swiftui', 'macos', 'xcode'],
+  前端: ['react', 'vue', 'svelte', 'css', 'typescript', 'frontend'],
+  后端: ['server', 'backend', 'database', 'api', 'rust', 'java', 'golang'],
+  工具: ['cli', 'tool', 'utils', 'dotfiles', 'terminal'],
+  人工智能: ['ai', 'llm', 'gpt', 'machine-learning', 'transformer'],
+}
+
+export interface FolderSuggestion {
+  /** 仓库全名，原样（大小写与 GitHub 一致） */
+  repo: string
+  folderId: string
+  folderName: string
+  /** 给用户看的依据，一句话；比一个百分数有用得多 */
+  reason: string
+}
+
+interface SuggestRepo {
+  full_name: string
+  description?: string | null
+  language?: string | null
+  topics?: string[]
+}
+
+/**
+ * 给未分类的星标仓库提建议。
+ *
+ * 三条规矩：
+ *   1. **已经归类的绝不碰** —— 用户的手动判断优先于任何规则；
+ *   2. **只建议不执行** —— 由界面把结果给用户看，点了才写；
+ *   3. **理由必须是能一眼验证的词** —— 分组名直接命中 > 别名命中。
+ *
+ * 不做语言自动建组：那会让「分组列表」在用户没同意的情况下变长，
+ * 而且 `TypeScript` / `JavaScript` 这类名字做分组名几乎没有信息量。
+ */
+export function suggestAssignments(
+  store: StarFolderStore,
+  repos: SuggestRepo[],
+  limit = 60,
+): FolderSuggestion[] {
+  if (!store.folders.length) return []
+  const out: FolderSuggestion[] = []
+
+  for (const r of repos) {
+    const key = r.full_name.toLowerCase()
+    if (store.assign[key]) continue
+
+    const haystack = [r.full_name, r.description ?? '', r.language ?? '', ...(r.topics ?? [])]
+      .join(' ')
+      .toLowerCase()
+
+    let best: { folder: StarFolder; hit: string; score: number } | null = null
+    for (const f of store.folders) {
+      const own = f.name.trim().toLowerCase()
+      if (own.length < 2) continue
+      // 分组名本身命中最可信；别名次之。词越长越具体，分越高
+      if (haystack.includes(own)) {
+        const score = 3 + own.length / 10
+        if (!best || score > best.score) best = { folder: f, hit: f.name, score }
+        continue
+      }
+      for (const alias of ALIAS[f.name.trim()] ?? []) {
+        if (!haystack.includes(alias)) continue
+        const score = 1 + alias.length / 20
+        if (!best || score > best.score) best = { folder: f, hit: alias, score }
+      }
+    }
+
+    if (best) {
+      out.push({
+        repo: r.full_name,
+        folderId: best.folder.id,
+        folderName: best.folder.name,
+        reason: `命中「${best.hit}」`,
+      })
+    }
+    if (out.length >= limit) break
+  }
+  return out
+}
+
+/** 把建议批量落到 store 上；只写仍处于未分类的条目，返回实际写入的数量 */
+export function applySuggestions(
+  store: StarFolderStore,
+  suggestions: FolderSuggestion[],
+): { store: StarFolderStore; applied: number } {
+  let next = store
+  let applied = 0
+  for (const s of suggestions) {
+    const key = s.repo.toLowerCase()
+    if (next.assign[key]) continue
+    if (!next.folders.some((f) => f.id === s.folderId)) continue
+    next = assignFolder(next, s.repo, s.folderId)
+    applied += 1
+  }
+  return { store: next, applied }
+}

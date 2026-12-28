@@ -8,6 +8,7 @@
  * 纯逻辑，不碰网络与存储 —— 单测直接喂假数据。
  */
 
+import { PROVIDERS, providerOf, type ProviderId } from './provider'
 import type { TokenKind, TokenRecord, TokenStatus } from './types'
 
 export interface AccountView {
@@ -18,6 +19,9 @@ export interface AccountView {
   login: string | null
   avatarUrl: string | null
   kind: TokenKind
+  /** 令牌属于哪个平台；不是 GitHub 时列表里要带出来，否则两个同名账号分不清 */
+  provider: ProviderId
+  providerLabel: string
   /** 脱敏指纹，登录名缺失时用来区分同名的两个令牌 */
   preview: string
   active: boolean
@@ -36,25 +40,57 @@ export function accountLabel(rec: Pick<TokenRecord, 'login' | 'name'>): string {
 }
 
 /**
+ * 列表里出现过的重复登录名（小写比较）。
+ *
+ * 同一串名字可能同时存在于 GitHub 与 Gitee —— 那是两个人、两套仓库。
+ * 只有重名时才把平台后缀挂上去，正常情况下不啰嗦。
+ */
+function duplicatedLogins(records: TokenRecord[]): Set<string> {
+  const seen = new Map<string, number>()
+  for (const r of records) {
+    const key = r.login?.trim().toLowerCase()
+    if (!key) continue
+    seen.set(key, (seen.get(key) ?? 0) + 1)
+  }
+  const out = new Set<string>()
+  for (const [key, n] of seen) if (n > 1) out.add(key)
+  return out
+}
+
+/** 标题 = @login（重名时带平台后缀）；没校验过就是令牌名 */
+export function accountTitle(rec: TokenRecord, duplicated: Set<string>): string {
+  const login = rec.login?.trim()
+  if (!login) return accountLabel(rec)
+  const platform = PROVIDERS[providerOf(rec)].label
+  return duplicated.has(login.toLowerCase()) ? `@${login} · ${platform}` : `@${login}`
+}
+
+/**
  * 当前账号置顶，其余保持导入顺序。
  *
  * 不做字母排序是有意的：用户记住的是「第二个是我小号」，
  * 按名字重排会让每次切完账号列表都跳一下。
  */
 export function buildAccounts(records: TokenRecord[], activeId: string | null): AccountView[] {
-  const views = records.map<AccountView>((r) => ({
-    id: r.id,
-    label: accountLabel(r),
-    name: r.name,
-    login: r.login ?? null,
-    avatarUrl: r.avatarUrl ?? null,
-    kind: r.kind,
-    preview: r.preview,
-    active: r.id === activeId,
-    status: r.lastStatus,
-    expiresAt: r.expiresAt ?? null,
-    verified: !!r.login,
-  }))
+  const duplicated = duplicatedLogins(records)
+  const views = records.map<AccountView>((r) => {
+    const provider = providerOf(r)
+    return {
+      id: r.id,
+      label: accountTitle(r, duplicated),
+      name: r.name,
+      login: r.login ?? null,
+      avatarUrl: r.avatarUrl ?? null,
+      kind: r.kind,
+      provider,
+      providerLabel: PROVIDERS[provider].label,
+      preview: r.preview,
+      active: r.id === activeId,
+      status: r.lastStatus,
+      expiresAt: r.expiresAt ?? null,
+      verified: !!r.login,
+    }
+  })
 
   if (!activeId) return views
   const idx = views.findIndex((v) => v.id === activeId)

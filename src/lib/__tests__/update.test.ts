@@ -11,6 +11,7 @@ import {
   parseRelease,
   parseVersion,
   pickApk,
+  pickAssetFor,
   pickBestRelease,
 } from '../update'
 
@@ -394,5 +395,56 @@ describe('pickBestRelease（测试通道）', () => {
   it('全是不可用时返回 null', () => {
     expect(pickBestRelease([], 'https://m')).toBeNull()
     expect(pickBestRelease([rel('nightly')], 'https://m')).toBeNull()
+  })
+})
+
+describe('按平台挑安装包（R9）', () => {
+  const a = (name: string, size: number) => ({ name, size, browser_download_url: 'https://x/' + name })
+
+  it('Windows 只认 .exe，且跳过 electron-builder 的 blockmap', () => {
+    const assets = [a('ghx Setup 2.1.5.exe', 90), a('ghx Setup 2.1.5.exe.blockmap', 1)]
+    expect(pickAssetFor('windows', assets)?.name).toBe('ghx Setup 2.1.5.exe')
+  })
+
+  it('有 x64 与 arm64 时优先 x64 —— 装错架构会直接闪退', () => {
+    const assets = [a('ghx-arm64.exe', 120), a('ghx-x64.exe', 100)]
+    expect(pickAssetFor('windows', assets)?.name).toBe('ghx-x64.exe')
+  })
+
+  it('只有 arm64 时也接受，不能因为「不是 x64」就当没有包', () => {
+    const assets = [a('ghx-arm64.exe', 120)]
+    expect(pickAssetFor('windows', assets)?.name).toBe('ghx-arm64.exe')
+  })
+
+  it('macOS 认 dmg / zip，Linux 认 AppImage / deb / tar.gz', () => {
+    expect(pickAssetFor('macos', [a('ghx.dmg', 80), a('ghx.zip', 70)])?.name).toBe('ghx.dmg')
+    expect(pickAssetFor('macos', [a('ghx.zip', 70)])?.name).toBe('ghx.zip')
+    expect(pickAssetFor('linux', [a('ghx.AppImage', 80)])?.name).toBe('ghx.AppImage')
+    expect(pickAssetFor('linux', [a('ghx.deb', 60)])?.name).toBe('ghx.deb')
+  })
+
+  it('平台对不上就是 null，交给界面说「没有对应安装包」', () => {
+    const onlyApk = [a('ghx.apk', 60)]
+    expect(pickAssetFor('windows', onlyApk)).toBeNull()
+    expect(pickAssetFor('linux', onlyApk)).toBeNull()
+  })
+
+  it('安卓仍走原规则：完整版优先，没有完整版才退到 mini', () => {
+    const both = [a('ghx-2.1.5-mini.apk', 30), a('ghx-2.1.5.apk', 60)]
+    expect(pickAssetFor('android', both)?.name).toBe('ghx-2.1.5.apk')
+    expect(pickAssetFor('android', both, 'mini')?.name).toBe('ghx-2.1.5-mini.apk')
+  })
+
+  it('parseRelease 按目标平台带出对应资产', () => {
+    const raw = {
+      tag_name: 'v2.1.6',
+      assets: [a('ghx-2.1.6.apk', 60), a('ghx Setup 2.1.6.exe', 90)],
+    }
+    const win = parseRelease(raw, 'https://github.com', { target: 'windows' })
+    expect(win?.asset?.name).toBe('ghx Setup 2.1.6.exe')
+    const android = parseRelease(raw, 'https://github.com', { target: 'android' })
+    expect(android?.asset?.name).toBe('ghx-2.1.6.apk')
+    // 没给 target 时按当前壳推断；测试环境是 node，shellKind 不是 desktop → android
+    expect(parseRelease(raw, 'https://github.com')?.asset?.name).toBe('ghx-2.1.6.apk')
   })
 })

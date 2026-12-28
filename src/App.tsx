@@ -1,8 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { App as CapacitorApp } from '@capacitor/app'
-import { Clipboard } from '@capacitor/clipboard'
-import { Capacitor } from '@capacitor/core'
 import { GitHubClient, GitHubError } from './lib/api'
 import { appendAudit, clearAudit, readAudit } from './lib/audit'
 import {
@@ -113,7 +110,7 @@ import {
 } from './lib/notifications'
 import { loadSnapshot, saveSnapshot, type Snapshot } from './lib/snapshot'
 import { GUEST_ID, clearHotCache, warmHotCache } from './lib/hotCache'
-import { callHarmony, onHarmonyBack } from './lib/harmony'
+import { can, exitApp, onAppStateChange, onBackPressed, readClipboardText } from './lib/platform'
 import { isHarmony, isNativeShell } from './lib/shell'
 import { shouldPoll } from './lib/pollgate'
 import { clearStarsSnapshot, forgetStarsSnapshot, primeStarsSnapshot } from './lib/starsCache'
@@ -168,8 +165,12 @@ import {
   readLocalStars,
   toggleLocalStar,
   writeLocalStars,
+  exportStarsJson,
+  mergeStars,
+  parseStarsFile,
   type LocalStar,
 } from './lib/local-stars'
+import { pickTextFile, saveTextFile } from './lib/savefile'
 import { daysUntil, probeToken } from './lib/tokens'
 import { dismissBoot } from './lib/boot'
 import { applyAppearance, readAppearance, writeAppearance, type Appearance } from './lib/appearance'
@@ -441,6 +442,40 @@ export default function App() {
   const [guestMode, setGuestMode] = useState<boolean>(() => readGuestMode())
   const [localStars, setLocalStars] = useState<LocalStar[]>(() => readLocalStars())
   const localStarSet = useMemo(() => localStarNames(localStars), [localStars])
+
+  /**
+   * 本地收藏的跨设备搬运（N11）。
+   *
+   * 没有后端，所以只有文件：导出成 JSON，用户自己放进网盘 / U 盘 / 自己的 Gist，
+   * 到另一台设备再导入。文件里不含令牌与账号 —— 被别人看到也只是收藏列表本身。
+   */
+  async function exportLocalStars() {
+    if (!localStars.length) {
+      showToast('还没有本地收藏可导出')
+      return
+    }
+    const r = await saveTextFile({
+      fileName: 'ghx-stars.json',
+      text: exportStarsJson(localStars),
+      mime: 'application/json',
+    })
+    if (r.ok) showToast(`已导出 ${localStars.length} 条收藏`)
+    else if (!r.cancelled) showToast(r.error ?? '导出失败')
+  }
+
+  async function importLocalStars() {
+    const file = await pickTextFile('application/json')
+    if (!file) return
+    const parsed = parseStarsFile(file.text)
+    if (!parsed.ok) {
+      showToast(parsed.error)
+      return
+    }
+    const merged = mergeStars(localStars, parsed.items)
+    setLocalStars(merged.list)
+    writeLocalStars(merged.list)
+    showToast(`导入 ${merged.added} 条` + (merged.skipped ? `，跳过重复 ${merged.skipped} 条` : ''))
+  }
   /** 界面字体：默认随包内置的 OPPO Sans，可切回系统字体 */
   const [fontPref, setFontPref] = useState<FontPref>(() => readFontPref())
   /** 外观选项：首屏已由 index.html 应用到 <html>，这里接管后续变更 */
@@ -1223,14 +1258,15 @@ export default function App() {
    * - 正在编辑文件或 Gist，跳转会冲掉没保存的输入。
    */
   const probeClipboard = useCallback(async () => {
+    // 只有手机壳能安静地读剪贴板；Web 读它要用户手势与安全上下文，会弹权限框
+    if (!can('clipboardRead')) return
     if (!clipOpenRef.current) return
     const st = clipStateRef.current
     if (!st.ready || st.sheet !== 'none' || clipBlockedByRoute(st.route ?? undefined)) return
 
     let text = ''
     try {
-      const res = await Clipboard.read()
-      text = res.value ?? ''
+      text = await readClipboardText()
     } catch {
       return
     }
@@ -1275,40 +1311,37 @@ export default function App() {
     return () => doc.removeEventListener('visibilitychange', onVis)
   }, [])
 
-  // 之后每次切回前台再读。Android 10+ 不允许后台应用读剪贴板，
-  // 所以「在后台读」实际就是「回前台那一下读」。
-  useEffect(() => {
-    let disposed = false
-    let remove: (() => void) | null = null
-
-    void CapacitorApp.addListener('appStateChange', ({ isActive }) => {
-      setAppActive(isActive)
-      if (!isActive) return
-      void probeClipboard()
-      // 用户可能刚从系统设置里把通知开关拨开，回来要重新看一眼
-      void refreshNotify()
-    }).then((handle) => {
-      if (disposed) void handle.remove()
-      else remove = () => void handle.remove()
-    })
-    return () => {
-      disposed = true
-      remove?.()
-    }
-  }, [probeClipboard, refreshNotify])
+  /*
+   * 之后每次切回前台再读：Android 10+ 不允许后台应用读剪贴板，
+   * 所以「在后台读」实际就是「回前台那一下读」。
+   *
+   * 事件由门面封装（Android / iOS 是 Capacitor 的 appStateChange；网页与桌面没有
+   * 这条事件，由上面那条 visibilitychange 管）。门面在装不上监听时返回一个空的
+   * 取消函数，这里不必再判壳。
+   */
+  useEffect(
+    () =>
+      onAppStateChange((isActive) => {
+        setAppActive(isActive)
+        if (!isActive) return
+        void probeClipboard()
+        // 用户可能刚从系统设置里把通知开关拨开，回来要重新看一眼
+        void refreshNotify()
+      }),
+    [probeClipboard, refreshNotify],
+  )
 
   const requestExit = useCallback(async () => {
     // 网页里没有「退出 App」这回事，只提示，避免按下去毫无反应
-    if (Capacitor.getPlatform() === 'web' && !isHarmony()) {
+    if (!can('exitApp')) {
       showToast('已经在首页')
       return
     }
     const now = Date.now()
     if (exitDecision(exitAtRef.current, now) === 'exit') {
       exitAtRef.current = 0
-      // 鸿蒙没有 CapacitorApp 插件，退出走自己的桥
-      if (isHarmony()) await callHarmony('app', 'exit')
-      else await CapacitorApp.exitApp()
+      // 安卓走 Capacitor，鸿蒙走 ArkWeb 自己的桥，门面里分好了
+      await exitApp()
       return
     }
     exitAtRef.current = now
@@ -1476,22 +1509,13 @@ export default function App() {
     }
   }, [closeSheetTo, popTo, requestExit, tabs])
 
-  // 物理返回键：接管后系统不再直接 finish 掉 Activity
-  useEffect(() => {
-    if (Capacitor.getPlatform() === 'web') return
-    let disposed = false
-    let remove: (() => void) | null = null
-    void CapacitorApp.addListener('backButton', () => {
-      applyBack()
-    }).then((handle) => {
-      if (disposed) void handle.remove()
-      else remove = () => void handle.remove()
-    })
-    return () => {
-      disposed = true
-      remove?.()
-    }
-  }, [applyBack])
+  /*
+   * 系统返回键：Android 走 Capacitor 的 backButton，鸿蒙走 ArkTS 的 onBackPress
+   * （原生侧固定返回 true 接住事件，再回调这里）；网页与桌面没有这个键，
+   * 门面返回一个空的取消函数，所以这里不用再判壳。
+   * 和下面那条 Esc 是同一套逻辑：applyBack 在根层会走 requestExit 的「再按一次退出」。
+   */
+  useEffect(() => onBackPressed(() => applyBack()), [applyBack])
 
   // 网页/桌面按 Esc 走同一套返回逻辑，方便在没有真机时验证层级
   useEffect(() => {
@@ -1506,14 +1530,6 @@ export default function App() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [applyBack])
-
-  /*
-   * 鸿蒙的系统返回由 ArkTS 的 onBackPress 接住（固定返回 true），再回调这里。
-   * 和上面那条 Esc 是同一套逻辑：applyBack 自己在根层会走 requestExit 的
-   * 「再按一次退出」，鸿蒙那边最终落到 app.exit。
-   */
-  useEffect(() => onHarmonyBack(() => applyBack()), [applyBack])
-
 
   /**
    * 启动遮罩的撤除。
@@ -2665,6 +2681,7 @@ export default function App() {
         scopes: rec.scopes,
         expiresAt: rec.expiresAt ?? null,
         baseUrl: rec.baseUrl,
+        provider: rec.provider,
         avatarUrl: rec.avatarUrl ?? null,
         pins: own,
       })
@@ -2737,6 +2754,7 @@ export default function App() {
           scopes: a.scopes,
           expiresAt: a.expiresAt,
           baseUrl: a.baseUrl,
+          provider: a.provider,
         })
         added += 1
         if (kv && a.pins && a.pins.length > 0) {
@@ -4584,6 +4602,8 @@ export default function App() {
           onOpenDashboard={openDashboard}
           onOpenGists={() => pushTo({ kind: 'gists' })}
           onOpenAbout={() => pushTo({ kind: 'about' })}
+          onExportStars={() => void exportLocalStars()}
+          onImportStars={() => void importLocalStars()}
           onOpenFeedback={() => setSheet('feedback')}
           onCheckUpdate={() => void runCheck(true)}
           onLock={lockVault}
@@ -4804,6 +4824,9 @@ export default function App() {
             replaceTopTo({ kind: 'repo', owner: route.owner, repo: route.repo, tab: t })
           }}
           onOpenIssue={(n) => pushTo({ kind: 'issue', owner: route.owner, repo: route.repo, number: n })}
+          onOpenExternal={(url) => {
+            void openExternal(url).catch((err: Error) => showToast(err.message))
+          }}
           onOpenPull={(n) => pushTo({ kind: 'pull', owner: route.owner, repo: route.repo, number: n })}
           onSearch={() => pushTo({ kind: 'search', repo: `${route.owner}/${route.repo}` })}
           me={activeRecord?.login ?? null}
@@ -5152,6 +5175,7 @@ export default function App() {
       {sheet === 'notice' && noticeList.length > 0 && (
         <NoticeSheet
           notices={noticeList}
+          history={notices}
           onAck={ackNotice}
           onDismissAll={() => closeSheetTo('none')}
           onOpenLink={(url) => {
@@ -5507,6 +5531,14 @@ export default function App() {
             setSubReturn('detail')
             setSheet('releases')
           }}
+          onOpenDiscussions={() =>
+            leaveDetailFor({
+              kind: 'repo',
+              owner: detailRepo.owner,
+              repo: detailRepo.name,
+              tab: 'discussions',
+            })
+          }
           onOpenRoute={(r) => {
             // 弹层先收，再压路由：简介里的链接要真的落到页面上
             leaveDetailFor(r)

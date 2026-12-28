@@ -1,3 +1,9 @@
+import {
+  PROVIDERS,
+  looksLikeProviderToken,
+  providerOf,
+  type ProviderId,
+} from './provider'
 import type { KV } from './storage'
 import type { TokenKind, TokenRecord } from './types'
 import { uuidV4 } from './uuid'
@@ -90,14 +96,14 @@ export function kindOf(secret: string): TokenKind {
   return secret.startsWith('github_pat_') ? 'fine-grained' : 'classic'
 }
 
-/** 只做本地格式校验，真实有效性必须联网确认。 */
-export function looksLikeToken(secret: string): boolean {
-  const t = secret.trim()
-  if (t.startsWith('github_pat_')) return /^github_pat_[A-Za-z0-9_]{20,}$/.test(t)
-  if (t.startsWith('ghp_') || t.startsWith('gho_') || t.startsWith('ghu_')) {
-    return /^gh[pou]_[A-Za-z0-9]{20,}$/.test(t)
-  }
-  return /^[A-Za-z0-9_]{20,}$/.test(t)
+/**
+ * 令牌格式校验。
+ *
+ * 平台不同规则不同（GitHub 的 gh*_ 前缀、GitLab 的 glpat-、Gitee 的裸串），
+ * 规则表在 provider.ts。真实有效性仍然必须联网确认 —— 这里只挡「一眼就不是令牌」的输入。
+ */
+export function looksLikeToken(secret: string, provider: ProviderId = 'github'): boolean {
+  return looksLikeProviderToken(provider, secret)
 }
 
 /**
@@ -338,13 +344,20 @@ export class Vault {
     secondary?: string | null
     expiresAt?: string | null
     baseUrl?: string
+    /** 平台。不传就按 baseUrl 推断，推不出当 GitHub —— 老调用方不用改 */
+    provider?: ProviderId
   }): Promise<TokenRecord> {
     const key = this.requireKey()
     const file = this.requireFile()
     const secret = input.secret.trim()
-    if (!looksLikeToken(secret)) throw new Error('令牌格式不正确')
+    const provider = providerOf({ provider: input.provider, baseUrl: input.baseUrl })
+    if (!looksLikeToken(secret, provider)) {
+      throw new Error(`${PROVIDERS[provider].label} 令牌格式不正确`)
+    }
     const secondary = (input.secondary ?? '').trim()
-    if (secondary && !looksLikeToken(secondary)) throw new Error('副密钥格式不正确')
+    if (secondary && !looksLikeToken(secondary, provider)) {
+      throw new Error(`副密钥格式不正确（按 ${PROVIDERS[provider].label} 的规则校验）`)
+    }
 
     const record: TokenRecord = {
       id: uuidV4(this.cryptoImpl),
@@ -357,7 +370,8 @@ export class Vault {
       login: null,
       lastCheckedAt: null,
       lastStatus: 'unknown',
-      baseUrl: input.baseUrl ?? 'https://api.github.com',
+      baseUrl: input.baseUrl ?? PROVIDERS[provider].baseUrl,
+      provider,
       hasSecondary: !!secondary,
       secondaryPreview: secondary ? previewOf(secondary) : null,
     }
@@ -379,7 +393,10 @@ export class Vault {
     const idx = file.records.findIndex((r) => r.id === id)
     if (idx < 0) throw new Error('令牌不存在')
     const next = (secret ?? '').trim()
-    if (next && !looksLikeToken(next)) throw new Error('副密钥格式不正确')
+    // 副密钥跟着主记录的平台走：同一条账号下的两枚令牌必属同一平台
+    if (next && !looksLikeToken(next, providerOf(file.records[idx]))) {
+      throw new Error('副密钥格式不正确')
+    }
 
     if (next) {
       file.secrets2[id] = await this.encrypt(key, next)
@@ -441,13 +458,20 @@ export class Vault {
     scopes?: string[]
     expiresAt?: string | null
     baseUrl?: string
+    /** 备份里带的平台；老备份没有这个字段时按 baseUrl 推断 */
+    provider?: ProviderId
   }): Promise<TokenRecord> {
     const key = this.requireKey()
     const file = this.requireFile()
     const secret = input.secret.trim()
-    if (!looksLikeToken(secret)) throw new Error('备份里的令牌格式不正确')
+    const provider = providerOf({ provider: input.provider, baseUrl: input.baseUrl })
+    if (!looksLikeToken(secret, provider)) {
+      throw new Error(`备份里的 ${PROVIDERS[provider].label} 令牌格式不正确`)
+    }
     const secondary = (input.secondary ?? '').trim()
-    if (secondary && !looksLikeToken(secondary)) throw new Error('备份里的副密钥格式不正确')
+    if (secondary && !looksLikeToken(secondary, provider)) {
+      throw new Error('备份里的副密钥格式不正确')
+    }
 
     const record: TokenRecord = {
       id: uuidV4(this.cryptoImpl),
@@ -461,7 +485,8 @@ export class Vault {
       avatarUrl: input.avatarUrl ?? null,
       lastCheckedAt: null,
       lastStatus: input.login ? 'ok' : 'unknown',
-      baseUrl: input.baseUrl || 'https://api.github.com',
+      baseUrl: input.baseUrl || PROVIDERS[provider].baseUrl,
+      provider,
       hasSecondary: !!secondary,
       secondaryPreview: secondary ? previewOf(secondary) : null,
     }

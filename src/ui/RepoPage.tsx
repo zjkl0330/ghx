@@ -14,11 +14,12 @@ import { PageHeader, PageState } from './PageHeader'
 import { IssuesPage } from './IssuesPage'
 import { PullsPage } from './PullsPage'
 import { ReleasesPage } from './ReleasesPage'
+import { DiscussionsPanel } from './DiscussionsPanel'
 import { Icon } from './icons'
 import { useDescTranslation, type DescOptions } from './useDescTranslation'
 
 /**
- * 仓库主页：代码 / Issues / PR / 发行版 四个内联页签，加一排常用动作。
+ * 仓库主页：代码 / Issues / PR / 讨论 / 发行版 五个内联页签，加一排常用动作。
  *
  * 「动作」不内联而跳到流水线页面：那边已经有完整的运行记录与筛选，
  * 这里再抄一遍只会两套逻辑各自长歪。
@@ -68,6 +69,8 @@ export function RepoPage(p: {
   onDownloadArchive?: (ref: string) => void
   /** Issue / PR 页签里的筛选弹层要接返回键，透传给子页 */
   registerBack?: (fn: () => boolean) => () => void
+  /** 交给系统浏览器打开；讨论条目没有内置详情页 */
+  onOpenExternal: (url: string) => void
   /** 简介机翻：和列表页同一套开关与缓存 */
   descOpts: DescOptions
   /**
@@ -313,6 +316,15 @@ export function RepoPage(p: {
             me={p.me}
             registerBack={p.registerBack}
             onOpen={p.onOpenIssue}
+          />
+        )}
+
+        {p.tab === 'discussions' && (
+          <DiscussionsPanel
+            client={p.client}
+            owner={p.owner}
+            repo={p.repo}
+            onOpenExternal={p.onOpenExternal}
           />
         )}
 

@@ -11,14 +11,15 @@
  * 桌面壳（Electron）没有 GitHub App，只有浏览器 —— 调用方据此换文案。
  */
 
-import { Capacitor, registerPlugin } from '@capacitor/core'
+import { can } from './platform'
+import { capPlugin } from './platform/capacitor'
 
 /** 原生插件 `GithubApp`（见 android/.../GithubAppPlugin.java） */
 interface GithubAppBridge {
   open(options: { url: string }): Promise<{ opened?: boolean; package?: string }>
 }
 
-const GithubApp = registerPlugin<GithubAppBridge>('GithubApp')
+const GithubApp = capPlugin<GithubAppBridge>('GithubApp')
 
 /** 只认这两个主机。别的地址交出去等于把系统 Intent 当跳板 */
 const HOSTS = new Set(['github.com', 'gist.github.com'])
@@ -70,7 +71,7 @@ export function hasGithubApp(): boolean {
 }
 
 function isNative(): boolean {
-  return Capacitor.isNativePlatform()
+  return can('githubApp')
 }
 
 /**

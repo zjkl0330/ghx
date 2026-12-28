@@ -3,7 +3,8 @@
  *
  * 只查询传入的预置包名列表；网页/桌面环境没有该插件，调用方应捕获异常。
  */
-import { Capacitor, registerPlugin } from '@capacitor/core'
+import { can, shellKind, unsupportedText } from './platform'
+import { capPlugin } from './platform/capacitor'
 
 export interface InstalledAppInfo {
   packageName: string
@@ -17,21 +18,21 @@ interface InstalledAppsBridge {
   launcherApps(): Promise<{ apps: InstalledAppInfo[] }>
 }
 
-const InstalledApps = registerPlugin<InstalledAppsBridge>('InstalledApps')
+const InstalledApps = capPlugin<InstalledAppsBridge>('InstalledApps')
 
 export function canReadInstalledApps(): boolean {
-  return Capacitor.isNativePlatform()
+  return can('installedApps')
 }
 
 export async function readInstalledApps(packages: string[]): Promise<InstalledAppInfo[]> {
-  if (!canReadInstalledApps()) throw new Error('当前环境不支持读取本机应用')
+  if (!canReadInstalledApps()) throw new Error(unsupportedText(shellKind(), 'installedApps'))
   const res = await InstalledApps.list({ packages })
   return Array.isArray(res?.apps) ? res.apps : []
 }
 
 /** 列出本机有启动图标的应用（用户添加自定义更新条目时选择用） */
 export async function readLauncherApps(): Promise<InstalledAppInfo[]> {
-  if (!canReadInstalledApps()) throw new Error('当前环境不支持读取本机应用')
+  if (!canReadInstalledApps()) throw new Error(unsupportedText(shellKind(), 'installedApps'))
   const res = await InstalledApps.launcherApps()
   const list = Array.isArray(res?.apps) ? res.apps : []
   return [...list].sort((a, b) => (a.label || '').localeCompare(b.label || ''))

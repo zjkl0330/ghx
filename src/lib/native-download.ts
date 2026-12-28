@@ -13,7 +13,8 @@
  * 由上层退回「交给浏览器」。
  */
 
-import { Capacitor, registerPlugin } from '@capacitor/core'
+import { can } from './platform'
+import { capPlugin } from './platform/capacitor'
 import type { DownloadKind } from './download'
 import { parsePendingDownload, type PendingDownload } from './dl-history'
 
@@ -136,11 +137,11 @@ interface DownloaderBridge {
   ): Promise<{ remove: () => void | Promise<void> }>
 }
 
-const Downloader = registerPlugin<DownloaderBridge>('Downloader')
+const Downloader = capPlugin<DownloaderBridge>('Downloader')
 
 /** 是否跑在原生壳里（网页调试时恒为 false） */
 export function nativeDownloadAvailable(): boolean {
-  return typeof Capacitor?.isNativePlatform === 'function' && Capacitor.isNativePlatform()
+  return can('nativeDownload')
 }
 
 /**

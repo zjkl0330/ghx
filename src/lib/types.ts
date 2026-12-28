@@ -1,3 +1,5 @@
+import type { ProviderId } from './provider'
+
 /** 仓库可见度。GitHub 企业版另有 internal，个人账号不会出现。 */
 export type Visibility = 'public' | 'private' | 'internal'
 
@@ -21,6 +23,13 @@ export interface TokenRecord {
   lastCheckedAt: string | null
   lastStatus: TokenStatus
   baseUrl: string
+  /**
+   * 记录属于哪个平台。
+   *
+   * 旧数据没有这个字段 —— 一律按 baseUrl 推断、推不出就当 GitHub（见 providerOf），
+   * 所以 R1 不需要迁移任何历史记录，也不需要改动存储键。
+   */
+  provider?: ProviderId
   /**
    * 同账号的第二枚令牌（副密钥）。副密钥按用户要求可直接查看，
    * 主密钥仍要过查看密码；这里只存「有没有」与指纹，密文在 vault 的第二个加密区。
@@ -279,6 +288,8 @@ export interface AuditEntry {
     | 'token-edit'
     /** 备份导出与恢复 */
     | 'backup'
+    /** AI 动作（当前只有本地草案，不接模型） */
+    | 'ai-action'
   target: string
   result: 'ok' | 'failed'
   detail: string

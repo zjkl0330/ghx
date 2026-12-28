@@ -41,6 +41,46 @@ describe('账号标题', () => {
   })
 })
 
+describe('平台隔离（R1）', () => {
+  it('每条账号视图都带得出平台，旧记录按 GitHub 算', () => {
+    const list = buildAccounts([rec({ id: 'a', login: 'alpha' })], 'a')
+    expect(list[0].provider).toBe('github')
+    expect(list[0].providerLabel).toBe('GitHub')
+    expect(list[0].label).toBe('@alpha')
+  })
+
+  it('同一 @名字 出现在两个平台：标题带上平台，不混成一个人', () => {
+    const list = buildAccounts(
+      [
+        rec({ id: 'a', login: 'alpha' }),
+        rec({ id: 'b', login: 'alpha', provider: 'gitee', baseUrl: 'https://gitee.com/api/v5' }),
+      ],
+      'a',
+    )
+    const labels = list.map((v) => v.label).sort()
+    expect(labels).toEqual(['@alpha · GitHub', '@alpha · Gitee'])
+  })
+
+  it('不重名时不啰嗦，标题还是干净的 @login', () => {
+    const list = buildAccounts(
+      [
+        rec({ id: 'a', login: 'alpha' }),
+        rec({ id: 'b', login: 'beta', provider: 'gitlab', baseUrl: 'https://gitlab.com/api/v4' }),
+      ],
+      'a',
+    )
+    expect(list.map((v) => v.label).sort()).toEqual(['@alpha', '@beta'])
+  })
+
+  it('没有 provider 字段但 baseUrl 是 Gitee 的旧记录也认得出', () => {
+    const list = buildAccounts(
+      [rec({ id: 'g', login: 'x', baseUrl: 'https://gitee.com/api/v5', provider: undefined })],
+      'g',
+    )
+    expect(list[0].provider).toBe('gitee')
+  })
+})
+
 describe('账号列表', () => {
   const a = rec({ id: 'a', login: 'alpha', name: '甲' })
   const b = rec({ id: 'b', login: 'beta', name: '乙' })

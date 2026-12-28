@@ -21,6 +21,9 @@ interface Props {
   onOpenTokens: () => void
   onOpenSettings: () => void
   onOpenAudit: () => void
+  /** 导出 / 导入本地收藏（无令牌模式的星标）。没有后端，跨设备靠文件 */
+  onExportStars?: () => void
+  onImportStars?: () => void
   onOpenNotifications: () => void
   unreadCount: number
   onOpenSearch: () => void
@@ -189,6 +192,34 @@ export function ProfilePage(p: Props) {
             </span>
             <Icon name="chevron" size={13} className="linkrow-arrow" />
           </button>
+          {/*
+            本地收藏的搬运放在「账号与数据」里：它和备份是同一类事（把本机数据
+            拿出来 / 放回去），但比整份备份轻 —— 只有收藏本身，不含令牌与设置。
+          */}
+          {p.onExportStars && (
+            <button className="linkrow" style={{ marginTop: 8 }} onClick={p.onExportStars}>
+              <span className="act-ic">
+                <Icon name="star" size={15} />
+              </span>
+              <span className="linkrow-main">
+                <b>导出本地收藏</b>
+                <i>存成 JSON，自己放进网盘或 Gist，换设备再导入</i>
+              </span>
+              <Icon name="chevron" size={13} className="linkrow-arrow" />
+            </button>
+          )}
+          {p.onImportStars && (
+            <button className="linkrow" style={{ marginTop: 8 }} onClick={p.onImportStars}>
+              <span className="act-ic">
+                <Icon name="download" size={15} />
+              </span>
+              <span className="linkrow-main">
+                <b>导入本地收藏</b>
+                <i>重复的会跳过，不覆盖本机收藏时间</i>
+              </span>
+              <Icon name="chevron" size={13} className="linkrow-arrow" />
+            </button>
+          )}
         </div>
 
         <div className="section-title">版本</div>
