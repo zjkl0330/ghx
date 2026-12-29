@@ -105,3 +105,129 @@ describe('令牌格式与脱敏', () => {
     expect(looksLikeToken('')).toBe(false)
   })
 })
+
+/* ------------------------------------------------------------------ *
+ * KDF 参数版本化
+ *
+ * 这组用例存在的理由是：加密参数以前写死在代码里，改一次就让所有老库
+ * 解不开。现在参数跟着文件走，于是必须证明「老文件按老参数、新文件按
+ * 新参数、参数被改坏时打不开而不是悄悄用弱参数」这三件事。
+ * ------------------------------------------------------------------ */
+
+const B64 = (u: Uint8Array) => Buffer.from(u).toString('base64')
+
+/** 手工造一个「2022 年的老库」：v2、无 kdf、guard 用 210k 派生 */
+async function legacyV2(pass: string, withGuard = true) {
+  const kv = memoryKV()
+  const raw = crypto.getRandomValues(new Uint8Array(32))
+  const key = await crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, [
+    'encrypt',
+    'decrypt',
+  ])
+  const enc = async (k: CryptoKey, text: string) => {
+    const iv = crypto.getRandomValues(new Uint8Array(12))
+    const ct = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv },
+      k,
+      new TextEncoder().encode(text),
+    )
+    return { iv: B64(iv), ct: B64(new Uint8Array(ct)) }
+  }
+  const salt = crypto.getRandomValues(new Uint8Array(16))
+  const base = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(pass),
+    'PBKDF2',
+    false,
+    ['deriveKey'],
+  )
+  const wrapKey = await crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations: 210_000, hash: 'SHA-256' },
+    base,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  )
+  const file = {
+    v: 2,
+    wrap: 'device',
+    guard: withGuard ? await enc(wrapKey, B64(raw)) : null,
+    guardSalt: withGuard ? B64(salt) : null,
+    check: await enc(key, 'ghx-vault-v1'),
+    records: [],
+    secrets: {},
+    secrets2: {},
+  }
+  await kv.set('ghx.device.v1', B64(raw))
+  await kv.set('ghx.vault.v1', JSON.stringify(file))
+  return { kv, pass, raw }
+}
+
+describe('KDF 参数随文件走', () => {
+  it('新建设备库是 v3，并把 600k 写进文件头', async () => {
+    const kv = memoryKV()
+    const v = new Vault(kv)
+    await v.createDevice()
+    const file = JSON.parse((await kv.get('ghx.vault.v1')) ?? '{}')
+    expect(file.v).toBe(3)
+    expect(file.kdf).toEqual({ alg: 'PBKDF2-SHA256', iter: 600_000 })
+  })
+
+  it('老 v2 库（没有 kdf）仍能按 210k 打开口令', async () => {
+    const { kv, pass } = await legacyV2('correct horse battery')
+    const v = new Vault(kv)
+    expect(await v.autoUnlock()).toBe('need-passphrase')
+    await v.unlock(pass)
+    expect(v.locked).toBe(false)
+    expect(await v.verifyPassphrase(pass)).toBe(true)
+  })
+
+  it('v3 库里把 kdf 改坏就打不开 —— 参数真的是从文件来的', async () => {
+    const kv = memoryKV()
+    const v = new Vault(kv)
+    await v.createDevice()
+    await v.setGuard('correct horse battery')
+    v.lock()
+
+    const file = JSON.parse((await kv.get('ghx.vault.v1')) ?? '{}')
+    file.kdf = { alg: 'PBKDF2-SHA256', iter: 210_000 }
+    await kv.set('ghx.vault.v1', JSON.stringify(file))
+
+    const again = new Vault(kv)
+    await expect(again.unlock('correct horse battery')).rejects.toBeInstanceOf(VaultAuthError)
+  })
+
+  it('打开老库不会悄悄改写文件', async () => {
+    const { kv, pass } = await legacyV2('correct horse battery')
+    const before = await kv.get('ghx.vault.v1')
+    const v = new Vault(kv)
+    await v.unlock(pass)
+    await v.list()
+    expect(await kv.get('ghx.vault.v1')).toBe(before)
+  })
+
+  it('老库开启启动验证时升到 v3 并换成 600k，之后仍能解锁', async () => {
+    const { kv } = await legacyV2('correct horse battery', false)
+    const v = new Vault(kv)
+    await v.unlock('correct horse battery')
+    await v.setGuard('a new passphrase')
+    const file = JSON.parse((await kv.get('ghx.vault.v1')) ?? '{}')
+    expect(file.v).toBe(3)
+    expect(file.kdf.iter).toBe(600_000)
+
+    const again = new Vault(kv)
+    expect(await again.autoUnlock()).toBe('need-passphrase')
+    await again.unlock('a new passphrase')
+    expect(again.locked).toBe(false)
+  })
+
+  it('v1 口令库仍按 210k 打开（它不记录 kdf）', async () => {
+    const kv = memoryKV()
+    const v = new Vault(kv)
+    await v.create('correct horse battery')
+    const rec = await v.add({ name: '老库', secret: SECRET })
+    const again = new Vault(kv)
+    await again.unlock('correct horse battery')
+    expect(await again.secret(rec.id)).toBe(SECRET)
+  })
+})

@@ -39,7 +39,8 @@ describe('免密保险库', () => {
     const raw = (await kv.get('ghx.vault.v1')) as string
     expect(raw).not.toContain(SECRET)
     expect(await kv.get('ghx.device.v1')).toBeTruthy()
-    expect(JSON.parse(raw).v).toBe(2)
+    // v3：与 v2 同构，只是多记了 KDF 参数
+    expect(JSON.parse(raw).v).toBe(3)
   })
 
   it('设备密钥丢失时报错而不是静默空库', async () => {

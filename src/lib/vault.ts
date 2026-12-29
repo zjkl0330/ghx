@@ -10,7 +10,23 @@ import { uuidV4 } from './uuid'
 
 const VAULT_KEY = 'ghx.vault.v1'
 const DEVICE_KEY = 'ghx.device.v1'
-const PBKDF2_ITERATIONS = 210_000
+/**
+ * KDF 参数。
+ *
+ * 以前迭代次数是写死的常量：想提高强度就得改常量，而改常量等于让所有
+ * 老库立刻解不开 —— 所以这个数字事实上被冻在了 2022 年的水平。
+ * 现在它跟着文件走：每个库自己记着自己是用多少轮派生的。
+ */
+export interface KdfParams {
+  alg: 'PBKDF2-SHA256'
+  iter: number
+}
+
+/** 老库（v1 / v2）没有记录，按当年的默认值算 */
+const KDF_LEGACY: KdfParams = { alg: 'PBKDF2-SHA256', iter: 210_000 }
+
+/** 新库：OWASP 现在给 PBKDF2-SHA256 的建议值。低端机解锁约多花一两秒，可接受 */
+const KDF_TARGET: KdfParams = { alg: 'PBKDF2-SHA256', iter: 600_000 }
 const SALT_BYTES = 16
 const IV_BYTES = 12
 const DEVICE_KEY_BYTES = 32
@@ -66,7 +82,22 @@ interface VaultFileV2 extends VaultFileBase {
   guardSalt: string | null
 }
 
-type VaultFile = VaultFileV1 | VaultFileV2
+/**
+ * v3：与 v2 同构（设备密钥 + 可选口令包裹），只是把 KDF 参数写进文件头。
+ *
+ * 为什么必须升版本号而不是加个可选字段：老版本 App 读到 v2+kdf 会忽略
+ * kdf、按 210k 派生，然后把「口令不正确」报给用户 —— 看起来像用户记错了
+ * 口令。升到 v3 则走「不支持的保险库版本」，至少说的是实话。
+ */
+interface VaultFileV3 extends VaultFileBase {
+  v: 3
+  wrap: 'device'
+  kdf: KdfParams
+  guard: CipherBlob | null
+  guardSalt: string | null
+}
+
+type VaultFile = VaultFileV1 | VaultFileV2 | VaultFileV3
 
 export type UnlockState = 'unlocked' | 'need-passphrase' | 'no-vault'
 
@@ -134,12 +165,12 @@ export class Vault {
   /** 当前保险库的布局；尚未加载时为 null。 */
   get mode(): 'device' | 'passphrase' | null {
     if (!this.file) return null
-    return this.file.v === 2 ? 'device' : 'passphrase'
+    return this.file.v === 2 || this.file.v === 3 ? 'device' : 'passphrase'
   }
 
   /** 是否开启了启动验证（仅 v2 可能有）。 */
   get guarded(): boolean {
-    return this.file?.v === 2 && this.file.guard !== null
+    return (this.file?.v === 2 || this.file?.v === 3) && this.file.guard !== null
   }
 
   async exists(): Promise<boolean> {
@@ -150,7 +181,7 @@ export class Vault {
   async create(passphrase: string): Promise<void> {
     if (await this.exists()) throw new Error('保险库已存在')
     const salt = this.cryptoImpl.getRandomValues(new Uint8Array(SALT_BYTES))
-    const key = await this.derive(passphrase, salt)
+    const key = await this.derive(passphrase, salt, KDF_LEGACY)
     const check = await this.encrypt(key, CHECK_PLAINTEXT)
     const file: VaultFileV1 = { v: 1, salt: toB64(salt), check, records: [], secrets: {}, secrets2: {} }
     await this.persist(file)
@@ -163,9 +194,10 @@ export class Vault {
     if (await this.exists()) throw new Error('保险库已存在')
     const raw = this.cryptoImpl.getRandomValues(new Uint8Array(DEVICE_KEY_BYTES))
     const key = await this.importKey(raw)
-    const file: VaultFileV2 = {
-      v: 2,
+    const file: VaultFileV3 = {
+      v: 3,
       wrap: 'device',
+      kdf: KDF_TARGET,
       guard: null,
       guardSalt: null,
       check: await this.encrypt(key, CHECK_PLAINTEXT),
@@ -208,7 +240,7 @@ export class Vault {
     if (!file) throw new Error('保险库不存在')
 
     if (file.v === 1) {
-      const key = await this.derive(passphrase, fromB64(file.salt))
+      const key = await this.derive(passphrase, fromB64(file.salt), KDF_LEGACY)
       if (!(await this.checkKey(key, file.check))) throw new VaultAuthError()
       this.key = key
       this.deviceKey = null
@@ -241,7 +273,7 @@ export class Vault {
     const file = await this.load()
     if (!file) throw new Error('保险库不存在')
     if (file.v === 1) {
-      const key = await this.derive(passphrase, fromB64(file.salt))
+      const key = await this.derive(passphrase, fromB64(file.salt), KDF_LEGACY)
       return this.checkKey(key, file.check)
     }
     if (!file.guard || !file.guardSalt) return false
@@ -260,10 +292,22 @@ export class Vault {
     if (file.guard) throw new Error('启动验证已开启')
     const raw = this.requireDeviceKey()
     const salt = this.cryptoImpl.getRandomValues(new Uint8Array(SALT_BYTES))
-    const wrapKey = await this.derive(passphrase, salt)
-    file.guard = await this.encrypt(wrapKey, toB64(raw))
-    file.guardSalt = toB64(salt)
-    await this.persist(file)
+    /*
+     * 开启动验证时用 KDF_TARGET，并把整个库升到 v3。
+     * 选这个时机升级是有意的：用户此刻正握着口令，设备密钥也在手里，
+     * 重新包裹是一次原子写 —— 不需要额外的迁移入口，也不会在后台偷偷重写。
+     */
+    const wrapKey = await this.derive(passphrase, salt, KDF_TARGET)
+    const guard = await this.encrypt(wrapKey, toB64(raw))
+    const next: VaultFileV3 = {
+      ...(file as VaultFileBase),
+      v: 3,
+      wrap: 'device',
+      kdf: KDF_TARGET,
+      guard,
+      guardSalt: toB64(salt),
+    }
+    await this.persist(next)
   }
 
   /** 关闭启动验证：校验当前口令后，把设备密钥重新放回本地。 */
@@ -282,10 +326,18 @@ export class Vault {
     if (!file.guard) throw new Error('尚未开启启动验证')
     const raw = await this.openGuard(current, file)
     const salt = this.cryptoImpl.getRandomValues(new Uint8Array(SALT_BYTES))
-    const wrapKey = await this.derive(next, salt)
-    file.guard = await this.encrypt(wrapKey, toB64(raw))
-    file.guardSalt = toB64(salt)
-    await this.persist(file)
+    // 改口令顺便复用手边的口令做一次参数升级，免得老库永远停在 210k
+    const wrapKey = await this.derive(next, salt, KDF_TARGET)
+    const guard = await this.encrypt(wrapKey, toB64(raw))
+    const upgraded: VaultFileV3 = {
+      ...(file as VaultFileBase),
+      v: 3,
+      wrap: 'device',
+      kdf: KDF_TARGET,
+      guard,
+      guardSalt: toB64(salt),
+    }
+    await this.persist(upgraded)
   }
 
   /**
@@ -309,9 +361,10 @@ export class Vault {
       secrets2[id] = await this.encrypt(key, await this.decrypt(oldKey, blob))
     }
 
-    const next: VaultFileV2 = {
-      v: 2,
+    const next: VaultFileV3 = {
+      v: 3,
       wrap: 'device',
+      kdf: KDF_TARGET,
       guard: null,
       guardSalt: null,
       check: await this.encrypt(key, CHECK_PLAINTEXT),
@@ -538,9 +591,9 @@ export class Vault {
     return this.file
   }
 
-  private requireDeviceFile(): VaultFileV2 {
+  private requireDeviceFile(): VaultFileV2 | VaultFileV3 {
     const file = this.requireFile()
-    if (file.v !== 2) throw new Error('当前保险库仍是口令模式，请先迁移')
+    if (file.v !== 2 && file.v !== 3) throw new Error('当前保险库仍是口令模式，请先迁移')
     return file
   }
 
@@ -571,9 +624,14 @@ export class Vault {
   }
 
   /** 用口令解开被包裹的设备密钥，口令错时抛 VaultAuthError。 */
-  private async openGuard(passphrase: string, file: VaultFileV2): Promise<Uint8Array> {
+  private async openGuard(
+    passphrase: string,
+    file: VaultFileV2 | VaultFileV3,
+  ): Promise<Uint8Array> {
     if (!file.guard || !file.guardSalt) throw new VaultAuthError()
-    const wrapKey = await this.derive(passphrase, fromB64(file.guardSalt))
+    // v3 自带 kdf；v2 没有，按 210k 派生 —— 这正是老库能继续打开的原因
+    const kdf = file.v === 3 ? file.kdf : KDF_LEGACY
+    const wrapKey = await this.derive(passphrase, fromB64(file.guardSalt), kdf)
     let plain: string
     try {
       plain = await this.decrypt(wrapKey, file.guard)
@@ -596,7 +654,9 @@ export class Vault {
     if (!raw) return null
     const parsed = JSON.parse(raw) as VaultFile
     const version = (parsed as { v?: number }).v
-    if (version !== 1 && version !== 2) throw new Error(`不支持的保险库版本: ${String(version)}`)
+    if (version !== 1 && version !== 2 && version !== 3) {
+      throw new Error(`不支持的保险库版本: ${String(version)}`)
+    }
     // 老库（v1.2.x 及以前）没有副密钥区：补个空对象，后面所有读写都不用再判空
     if (!parsed.secrets2 || typeof parsed.secrets2 !== 'object') parsed.secrets2 = {}
     return parsed
@@ -617,7 +677,11 @@ export class Vault {
     )
   }
 
-  private async derive(passphrase: string, salt: Uint8Array): Promise<CryptoKey> {
+  private async derive(
+    passphrase: string,
+    salt: Uint8Array,
+    kdf: KdfParams = KDF_TARGET,
+  ): Promise<CryptoKey> {
     const base = await this.cryptoImpl.subtle.importKey(
       'raw',
       new TextEncoder().encode(passphrase),
@@ -626,7 +690,7 @@ export class Vault {
       ['deriveKey'],
     )
     return this.cryptoImpl.subtle.deriveKey(
-      { name: 'PBKDF2', salt: salt as unknown as BufferSource, iterations: PBKDF2_ITERATIONS, hash: 'SHA-256' },
+      { name: 'PBKDF2', salt: salt as unknown as BufferSource, iterations: kdf.iter, hash: 'SHA-256' },
       base,
       { name: 'AES-GCM', length: 256 },
       false,
