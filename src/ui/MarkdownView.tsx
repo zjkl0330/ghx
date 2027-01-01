@@ -4,6 +4,7 @@ import type { Route } from '../lib/routes'
 import { tocAnchor } from '../lib/toc'
 import { MdImage } from './MdImage'
 import { SpanText } from './SpanText'
+import { renderMermaidFlow } from '../lib/mermaid-lite'
 
 /**
  * 通用 Markdown 渲染（Issue / PR 正文、评论、发行版说明）。
@@ -109,6 +110,14 @@ export function MarkdownView({
               </div>
             )
           case 'code':
+            if (b.lang.toLowerCase() === 'mermaid') {
+              const svg = renderMermaidFlow(b.text)
+              if (svg) {
+                return (
+                  <div className="md-mermaid" key={i} dangerouslySetInnerHTML={{ __html: svg }} />
+                )
+              }
+            }
             return (
               <pre className="md-code" key={i}>
                 {b.text}

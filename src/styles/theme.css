@@ -10672,3 +10672,13 @@ html[data-form^='watch'] .about-ava {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* 轻量 Mermaid 流程图容器：SVG 由 mermaid-lite.ts 生成，不含脚本 */
+.md-mermaid {
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-deep);
+  overflow-x: auto;
+}

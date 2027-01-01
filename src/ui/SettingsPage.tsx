@@ -4,6 +4,8 @@ import {
   clearThemePack,
   loadThemePack,
   storePack,
+  THEME_PRESETS,
+  type ThemePack,
 } from '../lib/theme-pack'
 import { DEFAULT_BASE_URL } from '../lib/api'
 import { formatBytes } from '../lib/format'
@@ -215,6 +217,13 @@ export function SettingsPage(p: Props) {
     storePack(null)
     setPackMsg('已恢复默认配色')
   }
+
+  function applyPreset(preset: (typeof THEME_PRESETS)[number]) {
+    const pack: ThemePack = { name: preset.name, vars: preset.vars }
+    applyThemePack(pack)
+    storePack(pack)
+    setPackMsg(`已应用「${preset.name}」预设`)
+  }
   const [key, setKey] = useState(p.azureKey)
   const [showKey, setShowKey] = useState(false)
   /** 私有下载目录的占用；null 表示还没查到 */
@@ -341,6 +350,16 @@ export function SettingsPage(p: Props) {
             */}
             <div className="tgl-label" style={{ marginTop: 16 }}>
               自定义主题（CSS 变量）
+            </div>
+            <div className="chips" style={{ padding: '6px 0' }}>
+              {THEME_PRESETS.map((preset) => (
+                <button key={preset.id} className="chip" onClick={() => applyPreset(preset)}>
+                  {preset.name}
+                </button>
+              ))}
+            </div>
+            <div className="hint" style={{ marginTop: 2 }}>
+              内置色板直接套用；下面的地址可以加载自己的主题 JSON，恢复按钮回到默认配色。
             </div>
             <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
               <input

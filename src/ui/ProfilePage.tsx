@@ -26,6 +26,8 @@ interface Props {
   onImportStars?: () => void
   onOpenNotifications: () => void
   unreadCount: number
+  onOpenFeed?: () => void
+  onOpenOffline?: () => void
   onOpenSearch: () => void
   onOpenMe: () => void
   /** 数据看板在底栏，是个主界面页签 */
@@ -118,6 +120,30 @@ export function ProfilePage(p: Props) {
             {p.unreadCount > 0 && <span className="badge count">{p.unreadCount}</span>}
             <Icon name="chevron" size={13} className="linkrow-arrow" />
           </button>
+          {p.onOpenFeed && (
+            <button className="linkrow" onClick={p.onOpenFeed}>
+              <span className="act-ic">
+                <Icon name="flameOn" size={15} />
+              </span>
+              <span className="linkrow-main">
+                <b>动态</b>
+                <i>关注的人与仓库最近发生了什么</i>
+              </span>
+              <Icon name="chevron" size={13} className="linkrow-arrow" />
+            </button>
+          )}
+          {p.onOpenOffline && (
+            <button className="linkrow" onClick={p.onOpenOffline}>
+              <span className="act-ic">
+                <Icon name="repo" size={15} />
+              </span>
+              <span className="linkrow-main">
+                <b>离线仓库</b>
+                <i>已保存的文件可离线阅读和搜索</i>
+              </span>
+              <Icon name="chevron" size={13} className="linkrow-arrow" />
+            </button>
+          )}
           <button className="linkrow" onClick={p.onOpenSearch}>
             <span className="act-ic">
               <Icon name="search" size={15} />

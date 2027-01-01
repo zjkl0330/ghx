@@ -15,6 +15,7 @@ import { IssuesPage } from './IssuesPage'
 import { PullsPage } from './PullsPage'
 import { ReleasesPage } from './ReleasesPage'
 import { DiscussionsPanel } from './DiscussionsPanel'
+import { SecurityInsightsPanel } from './SecurityInsightsPanel'
 import { Icon } from './icons'
 import { useDescTranslation, type DescOptions } from './useDescTranslation'
 
@@ -317,6 +318,14 @@ export function RepoPage(p: {
             registerBack={p.registerBack}
             onOpen={p.onOpenIssue}
           />
+        )}
+
+        {p.tab === 'security' && (
+          <SecurityInsightsPanel client={p.client} owner={p.owner} repo={p.repo} kind="security" />
+        )}
+
+        {p.tab === 'insights' && (
+          <SecurityInsightsPanel client={p.client} owner={p.owner} repo={p.repo} kind="insights" />
         )}
 
         {p.tab === 'discussions' && (

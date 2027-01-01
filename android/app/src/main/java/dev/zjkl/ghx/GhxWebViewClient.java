@@ -131,5 +131,12 @@ final class GhxWebViewClient extends BridgeWebViewClient {
         } catch (Throwable ignored) {
             // 形态没推上去只是圆屏多留一点边距，不该影响页面本身
         }
+        try {
+            if (bridge != null && bridge.getActivity() instanceof MainActivity) {
+                ((MainActivity) bridge.getActivity()).flushWidgetEntry();
+            }
+        } catch (Throwable ignored) {
+            // 小组件入口推不出去不该影响页面
+        }
     }
 }

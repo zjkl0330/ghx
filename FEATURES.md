@@ -39,7 +39,7 @@
 
 ---
 
-## 1. 页面与路由（25 个 kind，`src/lib/routes.ts`）
+## 1. 页面与路由（27 个 kind，`src/lib/routes.ts`）
 
 每个 kind 都必须在 `App.tsx` 有渲染分支。`scripts/verify-routes.py` 会做三集合互校。
 
@@ -51,11 +51,13 @@
 | `audit` | 审计日志 | `AuditLog` | 检 |
 | `about` | 关于 | `AboutPage` | 检 |
 | `notifications` | 通知 | `NotificationsPage` | 检 |
+| `feed` | 动态（关注的人与仓库 events） | `HomeFeedPage` | 检 |
+| `offline` | 离线仓库（已保存文件只读与搜索） | `OfflineReposPage` | 检 |
 | `search` | 全局搜索（可带 `repo` 锁定仓库） | `SearchPage` | 检 |
 | `user` | 用户主页 | `UserPage` | 检 |
 | `gists` | Gist 列表（带 `login` 是他人公开） | `GistsPage` | 检 |
 | `gist` | 单个 Gist（空 id = 新建） | `GistPage` | 检 |
-| `repo` | 仓库主页，`tab` 五选一 | `RepoPage` | 检 |
+| `repo` | 仓库主页，`tab` 七选一 | `RepoPage` | 检 |
 | `issues` | Issue 列表（**进栈前归一成 `repo`+`tab:'issues'`**） | — | 检 |
 | `pulls` | PR 列表（同上） | — | 检 |
 | `issue` | Issue 详情 | `IssuePage` | 检 |
@@ -132,7 +134,11 @@
 
 `iOS` 档没有滑块，所以**不接管拖动**（拖了没有反馈，等于把点击吞掉）。
 
-**仓库主页五个页签**（`RepoTab`）：
+按住底栏横向拖到另一格松手 = **重排页签顺序**（落点与起点不同时只重排、不切页签；顺序写回 `ghx.tabs`）；落点不变才按点击切页签。
+
+主屏幕小组件（`GhxWidgetProvider`）提供「ghx 通知」快捷入口，点击拉起 App 并用 `#ghx-entry=notifications` 跳到通知页。
+
+**仓库主页七个页签**（`RepoTab`）：
 
 | 页签 | 内容 | 保证 |
 |---|---|---|
@@ -140,7 +146,10 @@
 | Issues | 列表 + 筛选（状态、关键词、标签、作者、指派、里程碑、近 N 天） | 检 |
 | PR | 列表 + 同样的筛选（PR 端点不支持时客户端兜底） | 检 |
 | Actions | 最近运行、状态汇总 | 检 |
+| 讨论 | DiscussionsPanel：GraphQL 拉取列表，点开走浏览器 | 检 |
 | 发行版 | 全部 release，预发布 / 草稿标、附件、累计下载；可切换只看正式版 | 检 |
+| 安全 | 只读展示 Dependabot / code scanning / secret scanning 告警分布；无权限时说明 | 检 |
+| 洞察 | 只读展示最近 14 天访问量与独立访客；无权限时说明 | 检 |
 
 ---
 
@@ -254,7 +263,7 @@
 | PR 审阅 | 批准、要求修改、指定审核人 | 检 |
 | PR 合并 | squash / merge / rebase，带 head sha 防错合，草稿转可审阅 | 检 |
 | 行内评论 | 发送与回复，单独忙状态不灰掉合并按钮 | ⚠ |
-| 通知 | 收件箱按仓库分组，未读 / 全部，标记已读 / 完成 / 全部已读 | 检 |
+| 通知 | 收件箱按仓库分组，未读 / 全部，标记已读 / 完成 / 全部已读；行内右滑完成、左滑切换已读，多选批量标记完成 / 已读，短时撤销条；多账号合并收件箱按账号分客户端执行并支持按账号筛选 | 检 + 测 |
 | 通知订阅 | 每条单独取消 / 恢复订阅 | ⚠ |
 | 通知直读 | 线程详情里取最近 8 条评论，Issue 与 PR 两种 URL 都认 | 检 |
 | Gist | 自己（含私有）/ 他人公开；详情、新建、编辑（多文件增删改名，只发改动项）、删除、加星、复制全文 | 检 |
@@ -410,13 +419,13 @@ for t in $TAGS; do git show $t:src/ui/RepoDetailSheet.tsx | grep -o "action('[A-
 
 ---
 
-## 16. 门禁清单（107 个 verify 脚本 + 2340 条单测）
+## 16. 门禁清单（107 个 verify 脚本 + 2508 条单测）
 
 前后端都有一层，改完必须全绿。
 
 ```bash
 npx tsc -b                 # 注意：不是 tsc --noEmit（根 tsconfig 是空 files + references，--noEmit 永远 0 错）
-npx vitest run             # 2235 条 / 110 文件
+npx vitest run             # 2508 条 / 135 文件
 npx vite build
 bash scripts/test-chunked.sh   # 原生下载层（JVM 真跑，含限速与 503）
 python3 scripts/check-npe-guards.py

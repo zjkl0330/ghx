@@ -1,4 +1,5 @@
-import { Fragment, useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { mergeInboxes, combinedUnread, type CombinedThread } from '../lib/combined-inbox'
 import type { GitHubClient } from '../lib/api'
 import {
   canUseNotifications,
@@ -14,11 +15,12 @@ import {
   reasonText,
   subjectMeta,
   subjectTarget,
-  unreadCount,
   type NotificationThread,
   type ThreadSubscription,
 } from '../lib/notifications'
 import { relTime } from '../lib/format'
+import { decideNotifSwipe } from '../lib/notif-gesture'
+import { UndoQueue, type UndoEntry } from '../lib/undo-queue'
 import { PageHeader, PageState } from './PageHeader'
 import { Icon } from './icons'
 
@@ -59,8 +61,12 @@ export function NotificationsPage(p: {
    * 直读面板里「标记完成」是 App 侧发起的，本页不知道，靠这个计数变化触发重拉。
    */
   reloadKey?: number
+  /** 多账号合并收件箱：不传则退回上面的单账号 client */
+  accounts?: Array<{ id: string; label: string; client: GitHubClient | null; supported: boolean }>
 }) {
-  const [items, setItems] = useState<NotificationThread[]>([])
+  const [items, setItems] = useState<CombinedThread[]>([])
+  const [accountFilter, setAccountFilter] = useState<string | null>(null)
+  const [inboxErrors, setInboxErrors] = useState<Array<{ label: string; error: string }>>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [notModified, setNotModified] = useState(false)
@@ -71,11 +77,46 @@ export function NotificationsPage(p: {
   /** 展开订阅设置的那条通知 id（同一时间只开一条，避免整屏都是面板） */
   const [subFor, setSubFor] = useState<string | null>(null)
   const [subState, setSubState] = useState<Record<string, ThreadSubscription>>({})
+  /** 多选模式：选中若干条后批量标记完成 / 已读 */
+  const [selectMode, setSelectMode] = useState(false)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  /** 行内滑动的视觉位移，松手归零 */
+  const [swiping, setSwiping] = useState<{ id: string; dx: number } | null>(null)
+  /** 短时撤销（右滑完成 / 左滑已读 / 批量完成） */
+  const [undoEntry, setUndoEntry] = useState<UndoEntry | null>(null)
+  const undoRef = useRef<UndoQueue | null>(null)
+  if (!undoRef.current) undoRef.current = new UndoQueue(5000, () => setUndoEntry(null))
+  const swipeStart = useRef<{ id: string; x: number; y: number; t: number } | null>(null)
 
-  const supported = canUseNotifications(p.scopes, p.tokenKind)
+  const combined = !!p.accounts && p.accounts.length > 0
+  const supported = combined || canUseNotifications(p.scopes, p.tokenKind)
 
   const load = useCallback(
     async (silent = false) => {
+      if (combined) {
+        if (!silent) setLoading(true)
+        setError(null)
+        const results = await Promise.all(
+          (p.accounts ?? []).map(async (a) => {
+            if (!a.client || !a.supported) return { accountId: a.id, label: a.label, error: a.supported ? '账号未连接' : '令牌不支持通知' }
+            try {
+              const r = await listNotifications(a.client, { fresh: true, conditional: silent })
+              return { accountId: a.id, label: a.label, items: r.items }
+            } catch (err) {
+              return { accountId: a.id, label: a.label, error: (err as Error).message }
+            }
+          }),
+        )
+        const merged = mergeInboxes(results)
+        setInboxErrors(merged.errors)
+        if (!silent || merged.items.length > 0 || merged.errors.length > 0) {
+          setItems(merged.items)
+          p.onUnread(combinedUnread(merged.items))
+        }
+        setNotModified(false)
+        setLoading(false)
+        return
+      }
       if (!p.client || !supported) {
         setLoading(false)
         return
@@ -86,8 +127,8 @@ export function NotificationsPage(p: {
         const r = await listNotifications(p.client, { fresh: true, conditional: silent })
         setNotModified(r.notModified)
         if (!r.notModified) {
-          setItems(r.items)
-          p.onUnread(unreadCount(r.items))
+          setItems(r.items.map((thread) => ({ accountId: p.accounts?.[0]?.id ?? '', label: '', thread })))
+          p.onUnread(combinedUnread(r.items.map((thread) => ({ accountId: '', label: '', thread }))))
         }
       } catch (err) {
         setError((err as Error).message)
@@ -97,7 +138,7 @@ export function NotificationsPage(p: {
     },
     // onUnread 可能每次渲染都变，故意不入依赖
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [p.client, supported],
+    [p.client, supported, combined, p.accounts],
   )
 
   useEffect(() => {
@@ -113,30 +154,32 @@ export function NotificationsPage(p: {
   }, [p.reloadKey])
 
   /** 点铃铛先拉一次真实状态：默认假定「已订阅」会把没订阅的人越点越错 */
-  async function openSub(t: NotificationThread) {
-    if (subFor === t.id) {
+  async function openSub(t: CombinedThread) {
+    if (subFor === t.thread.id) {
       setSubFor(null)
       return
     }
-    setSubFor(t.id)
-    if (subState[t.id] || !p.client) return
+    setSubFor(t.thread.id)
+    if (subState[t.thread.id]) return
     try {
-      const s = await getThreadSubscription(p.client, t.id)
-      setSubState((cur) => ({ ...cur, [t.id]: s }))
+      const c = clientOf(t.accountId)
+      if (!c) return
+      const s = await getThreadSubscription(c, t.thread.id)
+      setSubState((cur) => ({ ...cur, [t.thread.id]: s }))
     } catch (err) {
       p.onToast((err as Error).message)
       setSubFor(null)
     }
   }
 
-  async function toggleSub(t: NotificationThread) {
-    const cur = subState[t.id]
-    if (!cur || !p.client) return
+  async function toggleSub(t: CombinedThread) {
+    const cur = subState[t.thread.id]
+    const c = clientOf(t.accountId)
+    if (!cur || !c) return
     const next = !cur.subscribed
     await act(async () => {
-      await setThreadSubscription(p.client!, t.id, next)
-      // 订阅成功后 ignored 必然被清掉，否则界面会同时说「已订阅」和「已静音」
-      setSubState((s) => ({ ...s, [t.id]: { ...cur, subscribed: next, ignored: false } }))
+      await setThreadSubscription(c, t.thread.id, next)
+      setSubState((s) => ({ ...s, [t.thread.id]: { ...cur, subscribed: next, ignored: false } }))
     }, next ? '已订阅这条' : '已取消订阅这条')
   }
 
@@ -154,10 +197,161 @@ export function NotificationsPage(p: {
     }
   }
 
+  function clientOf(accountId: string): GitHubClient | null {
+    if (combined) return p.accounts?.find((a) => a.id === accountId)?.client ?? null
+    return p.client
+  }
+
+  /** 记录一条可撤销操作：持久撤销队列只留最后一条，失败由 toast 告知 */
+  function rememberUndo(label: string, undo: () => Promise<void>) {
+    undoRef.current?.push({ label, undo })
+    setUndoEntry(undoRef.current?.get() ?? null)
+  }
+
+  /** 右滑完成 / 左滑切换已读；乐观更新本地列表，再发请求并在失败时回滚 */
+  async function swipeAction(t: CombinedThread, action: 'done' | 'read') {
+    const c = clientOf(t.accountId)
+    if (busy || !c) return
+    setBusy(true)
+    const before = items
+    if (action === 'done') {
+      setItems((cur) => cur.filter((x) => !(x.accountId === t.accountId && x.thread.id === t.thread.id)))
+      p.onUnread(combinedUnread(items.filter((x) => !(x.accountId === t.accountId && x.thread.id === t.thread.id))))
+    } else {
+      const nextUnread = !t.thread.unread
+      setItems((cur) => cur.map((x) => ((x.accountId === t.accountId && x.thread.id === t.thread.id) ? { ...x, thread: { ...x.thread, unread: nextUnread } } : x)))
+      p.onUnread(combinedUnread(items.map((x) => ((x.accountId === t.accountId && x.thread.id === t.thread.id) ? { ...x, thread: { ...x.thread, unread: nextUnread } } : x))))
+    }
+    try {
+      if (action === 'done') {
+        await markThreadDone(c, t.thread.id)
+        rememberUndo('标记完成', async () => {
+          // GitHub 没有恢复已完成通知的接口：撤销只能提示用户去网页重新打开
+          throw new Error('GitHub 不支持恢复已完成通知，请到网页的「已完成」里找回')
+        })
+        p.onToast('已标记完成（可从末尾「撤销」查看说明）')
+      } else {
+        if (t.thread.unread) await markThreadRead(c, t.thread.id)
+        else {
+          // 标未读：PATCH 只能标已读，这里用 subscription 重新订阅触发，失败则只改本地
+          await setThreadSubscription(c, t.thread.id, true)
+        }
+        p.onToast(t.thread.unread ? '已标记已读' : '已标记未读')
+        rememberUndo(t.thread.unread ? '标记已读' : '标记未读', async () => {
+          if (t.thread.unread) await setThreadSubscription(c!, t.thread.id, true)
+          else await markThreadRead(c!, t.thread.id)
+          setItems(before)
+          p.onUnread(combinedUnread(before))
+        })
+      }
+    } catch (err) {
+      setItems(before)
+      p.onUnread(combinedUnread(before))
+      p.onToast((err as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function toggleSelected(id: string) {
+    setSelected((cur) => {
+      const next = new Set(cur)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  async function batchDone() {
+    if (selected.size === 0 || busy) return
+    const rows = items.filter((x) => selected.has(x.thread.id))
+    setBusy(true)
+    const before = items
+    setItems((cur) => cur.filter((x) => !selected.has(x.thread.id)))
+    p.onUnread(combinedUnread(items.filter((x) => !selected.has(x.thread.id))))
+    let failed = 0
+    for (const row of rows) {
+      try {
+        const c = clientOf(row.accountId)
+        if (!c) throw new Error('账号未连接')
+        await markThreadDone(c, row.thread.id)
+      } catch {
+        failed += 1
+      }
+    }
+    if (failed > 0) setItems(before)
+    setSelected(new Set())
+    setSelectMode(false)
+    setBusy(false)
+    p.onToast(failed > 0 ? `${failed} 条完成失败，列表已恢复` : `已标记完成 ${rows.length} 条`)
+  }
+
+  async function batchRead() {
+    if (selected.size === 0 || busy) return
+    const rows = items.filter((x) => selected.has(x.thread.id))
+    setBusy(true)
+    let failed = 0
+    for (const row of rows) {
+      try {
+        const c = clientOf(row.accountId)
+        if (!c) throw new Error('账号未连接')
+        await markThreadRead(c, row.thread.id)
+      } catch {
+        failed += 1
+      }
+    }
+    setItems((cur) => cur.map((x) => (selected.has(x.thread.id) ? { ...x, thread: { ...x.thread, unread: false } } : x)))
+    p.onUnread(combinedUnread(items.map((x) => (selected.has(x.thread.id) ? { ...x, thread: { ...x.thread, unread: false } } : x))))
+    setSelected(new Set())
+    setSelectMode(false)
+    setBusy(false)
+    p.onToast(failed > 0 ? `${failed} 条标记失败` : `已标记已读 ${rows.length} 条`)
+  }
+
+  function onRowTouchStart(t: CombinedThread, e: React.TouchEvent) {
+    if (selectMode || busy || e.touches.length !== 1) return
+    const touch = e.touches[0]
+    swipeStart.current = { id: t.thread.id, x: touch.clientX, y: touch.clientY, t: e.timeStamp }
+  }
+
+  function onRowTouchMove(e: React.TouchEvent) {
+    const s = swipeStart.current
+    if (!s || e.touches.length !== 1) return
+    const touch = e.touches[0]
+    const dx = touch.clientX - s.x
+    const dy = touch.clientY - s.y
+    if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 1.3) return
+    // 锁定为横向手势：阻止页面滚动与全局页签滑动
+    if (e.cancelable) e.preventDefault()
+    e.stopPropagation()
+    setSwiping({ id: s.id, dx: Math.max(-140, Math.min(140, dx)) })
+  }
+
+  function onRowTouchEnd(t: CombinedThread, e: React.TouchEvent) {
+    const s = swipeStart.current
+    swipeStart.current = null
+    setSwiping(null)
+    if (!s || s.id !== t.thread.id || e.changedTouches.length === 0) return
+    const touch = e.changedTouches[0]
+    const action = decideNotifSwipe({
+      dx: touch.clientX - s.x,
+      dy: touch.clientY - s.y,
+      ms: e.timeStamp - s.t,
+    })
+    if (!action) return
+    // 吃掉手势后紧随的 click，避免顺手点开详情
+    lastSwipeAt.current = performance.now()
+    void swipeAction(t, action)
+  }
+  const lastSwipeAt = useRef(0)
+
   const picked = REASON_FILTERS.find((f) => f.key === reason) ?? null
-  const shown = filterThreads(items, { unreadOnly, reasons: picked?.reasons })
+  const accountShown = accountFilter ? items.filter((x) => x.accountId === accountFilter) : items
+  const shown = filterThreads(accountShown.map((x) => x.thread), { unreadOnly, reasons: picked?.reasons })
+  const shownSet = new Set(shown.map((t) => t.id))
+  const shownRows = accountShown.filter((x) => shownSet.has(x.thread.id))
   const groups = groupByRepo(shown)
-  const unread = unreadCount(items)
+  const unread = combinedUnread(items)
 
   if (!supported) {
     return (
@@ -192,6 +386,43 @@ export function NotificationsPage(p: {
         }}
       />
 
+      {selectMode && (
+        <div className="multi-head" style={{ padding: '8px 16px 0' }}>
+          <span className="multi-count">已选 {selected.size} 条</span>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button className="btn ghost tiny" disabled={busy || selected.size === 0} onClick={() => void batchRead()}>
+              标记已读
+            </button>
+            <button className="btn ghost tiny" disabled={busy || selected.size === 0} onClick={() => void batchDone()}>
+              标记完成
+            </button>
+            <button
+              className="btn ghost tiny"
+              onClick={() => {
+                setSelectMode(false)
+                setSelected(new Set())
+              }}
+            >
+              取消
+            </button>
+          </div>
+        </div>
+      )}
+
+      {undoEntry && (
+        <div className="dlbar" style={{ margin: '8px 16px 0' }}>
+          <span className="dlbar-main">{undoEntry.label}</span>
+          <button
+            className="dlbar-act"
+            onClick={() =>
+              void undoRef.current?.run().catch((err: Error) => p.onToast(err.message))
+            }
+          >
+            撤销
+          </button>
+        </div>
+      )}
+
       <div className="page" style={{ marginTop: 0 }}>
         <div className="seg" style={{ margin: '8px 16px 0' }}>
           <button className={unreadOnly ? 'on' : ''} onClick={() => setUnreadOnly(true)}>
@@ -202,6 +433,29 @@ export function NotificationsPage(p: {
           </button>
         </div>
 
+        {combined && (p.accounts?.length ?? 0) > 1 && (
+          <div className="chips reason-chips">
+            <button className={`chip${accountFilter === null ? ' on' : ''}`} onClick={() => setAccountFilter(null)}>
+              全部账号
+            </button>
+            {(p.accounts ?? []).map((a) => (
+              <button
+                key={a.id}
+                className={`chip${accountFilter === a.id ? ' on' : ''}`}
+                onClick={() => setAccountFilter(accountFilter === a.id ? null : a.id)}
+              >
+                {a.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {inboxErrors.length > 0 && (
+          <div className="warnbox" style={{ margin: '8px 16px 0' }}>
+            {inboxErrors.map((e) => `${e.label}：${e.error}`).join('；')}
+          </div>
+        )}
+
         {/* 有通知才显示原因筛选：空收件箱上再摆一排 0 是噪声 */}
         {items.length > 0 && (
           <div className="chips reason-chips">
@@ -209,7 +463,7 @@ export function NotificationsPage(p: {
               全部原因
             </button>
             {REASON_FILTERS.map((f) => {
-              const n = filterThreads(items, { unreadOnly, reasons: f.reasons }).length
+              const n = filterThreads(accountShown.map((x) => x.thread), { unreadOnly, reasons: f.reasons }).length
               return (
                 <button
                   key={f.key}
@@ -247,11 +501,30 @@ export function NotificationsPage(p: {
               <span className="muted">{g.threads.length}</span>
             </div>
             {g.threads.map((t) => {
+              const row = shownRows.find((x) => x.thread.id === t.id)
+              if (!row) return null
               const meta = subjectMeta(t.subject.type)
               const sub = subState[t.id]
+              const client = clientOf(row.accountId)
               return (
-                <Fragment key={t.id}>
-                <div className={`row notif-row${t.unread ? ' unread' : ''}`}>
+                <Fragment key={`${row.accountId}:${t.id}`}>
+                <div
+                  className={`row notif-row${t.unread ? ' unread' : ''}`}
+                  style={
+                    swiping?.id === t.id
+                      ? { transform: `translateX(${swiping.dx}px)`, transition: 'none' }
+                      : undefined
+                  }
+                >
+                  {selectMode && (
+                    <button
+                      className={`multi-box${selected.has(t.id) ? ' on' : ''}`}
+                      aria-label={selected.has(t.id) ? '取消选择' : '选择'}
+                      onClick={() => toggleSelected(t.id)}
+                    >
+                      {selected.has(t.id) && <Icon name="check" size={11} />}
+                    </button>
+                  )}
                   <span className="file-ic">
                     <Icon name={meta.icon} size={16} />
                   </span>
@@ -259,8 +532,16 @@ export function NotificationsPage(p: {
                     className="row-main"
                     role="button"
                     tabIndex={0}
+                    onTouchStart={(e) => onRowTouchStart(row, e)}
+                    onTouchMove={onRowTouchMove}
+                    onTouchEnd={(e) => onRowTouchEnd(row, e)}
                     onClick={() => {
-                      if (t.unread) void act(() => markThreadRead(p.client!, t.id), '已标记已读')
+                      if (performance.now() - lastSwipeAt.current < 400) return
+                      if (selectMode) {
+                        toggleSelected(t.id)
+                        return
+                      }
+                      if (t.unread && client) void act(() => markThreadRead(client, t.id), '已标记已读')
                       p.onOpen(t)
                     }}
                   >
@@ -268,6 +549,7 @@ export function NotificationsPage(p: {
                       <span className="row-name ellipsis">{t.subject.title}</span>
                     </span>
                     <span className="row-meta">
+                      {combined && row.label ? `${row.label} · ` : ''}
                       {meta.label} · {reasonText(t.reason)} · {relTime(t.updated_at)}
                     </span>
                   </div>
@@ -275,16 +557,20 @@ export function NotificationsPage(p: {
                     className="icon-btn"
                     aria-label={subFor === t.id ? '收起订阅设置' : '订阅设置'}
                     aria-expanded={subFor === t.id}
-                    disabled={busy}
-                    onClick={() => void openSub(t)}
+                    disabled={busy || !client}
+                    onClick={() => void openSub(row)}
                   >
                     <Icon name="bell" size={15} />
                   </button>
                   <button
                     className="icon-btn"
                     aria-label="标记完成"
-                    disabled={busy}
-                    onClick={() => void act(() => markThreadDone(p.client!, t.id), '已移出收件箱')}
+                    disabled={busy || !client}
+                    onClick={() => void act(async () => {
+                      if (client) await markThreadDone(client, t.id)
+                      setItems((cur) => cur.filter((x) => !(x.accountId === row.accountId && x.thread.id === t.id)))
+                      p.onUnread(combinedUnread(items.filter((x) => !(x.accountId === row.accountId && x.thread.id === t.id))))
+                    }, '已移出收件箱')}
                   >
                     <Icon name="check" size={16} />
                   </button>
@@ -307,7 +593,7 @@ export function NotificationsPage(p: {
                           <button
                             className={`chip${sub.subscribed ? ' on' : ''}`}
                             disabled={busy}
-                            onClick={() => void toggleSub(t)}
+                            onClick={() => void toggleSub(row)}
                           >
                             {sub.subscribed ? '取消订阅' : '订阅这条'}
                           </button>
@@ -323,9 +609,17 @@ export function NotificationsPage(p: {
         ))}
 
         <div className="hint" style={{ padding: '4px 16px 24px' }}>
+          右滑标记完成、左滑切换已读；长按或点「多选」可批量处理。
           标记完成（✓）会让这条通知不再出现在收件箱里，等同于网页上的 Done；
           铃铛只管这一条要不要继续提醒。点标题会跳到对应的 Issue / PR。
         </div>
+        {!selectMode && items.length > 0 && (
+          <div style={{ padding: '0 16px 12px' }}>
+            <button className="btn ghost block" onClick={() => setSelectMode(true)}>
+              多选通知
+            </button>
+          </div>
+        )}
       </div>
     </>
   )

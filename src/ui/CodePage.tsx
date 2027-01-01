@@ -106,6 +106,8 @@ export function CodePage(p: {
   onOpenDir: (path: string) => void
   onOpenFile: (path: string) => void
   onEdit: (path: string, sha: string) => void
+  /** 把当前文件保存为离线副本 */
+  onSaveOffline?: (path: string, content: string) => void
   /** 在当前目录新建文件：把目录带到编辑器里预填，省得手敲 `docs/` 前缀 */
   onNewFile: (dir: string) => void
   /** 只读模式（无令牌）：新建、上传、编辑这些写入入口全部收起 */
@@ -487,6 +489,15 @@ export function CodePage(p: {
               <button className="icon-btn" onClick={() => setSheetOpen(true)} aria-label="更多操作">
                 <Icon name="dots" size={16} />
               </button>
+              {p.onSaveOffline && file.text && (
+                <button
+                  className="btn ghost tiny"
+                  onClick={() => p.onSaveOffline?.(file.item.path, file.text)}
+                  aria-label="保存为离线副本"
+                >
+                  离线
+                </button>
+              )}
               {!p.readOnly && (
                 <button className="btn ghost tiny" onClick={() => p.onEdit(file.item.path, file.item.sha)}>
                   <Icon name="edit" size={13} />

@@ -56,3 +56,12 @@ export function fallbackTab(list: TabKey[], current: TabKey): TabKey {
   if (content.includes(current)) return current
   return content[0] ?? 'repos'
 }
+
+/** 拖动重排：把 from 位置的页签移到 to 位置；越界或同位置原样返回 */
+export function moveTab(list: TabKey[], from: number, to: number): TabKey[] {
+  if (from < 0 || to < 0 || from >= list.length || to >= list.length || from === to) return list
+  const next = [...list]
+  const [item] = next.splice(from, 1)
+  next.splice(to, 0, item)
+  return next
+}

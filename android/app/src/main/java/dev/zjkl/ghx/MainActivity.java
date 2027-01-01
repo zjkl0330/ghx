@@ -19,6 +19,18 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
 
+    /** 主屏幕小组件点击时带的入口参数（如 notifications） */
+    static final String EXTRA_WIDGET_ENTRY = GhxWidgetProvider.EXTRA_ENTRY;
+    /** 待处理的小组件入口：onCreate 时 Bridge 还没加载完，等页面就绪后注入 */
+    private String pendingWidgetEntry;
+    /** 页面未就绪时的重试计数，最多 10 次（约 4 秒） */
+    private int widgetEntryAttempts;
+
+    /** 页面加载完时由 GhxWebViewClient 回调：把还没推出去的小组件入口补上 */
+    void flushWidgetEntry() {
+        syncWidgetEntry();
+    }
+
     /** 通知栏「安装」按钮带过来的安装包路径 */
     static final String EXTRA_INSTALL_PATH = "dev.zjkl.ghx.INSTALL_PATH";
 
@@ -135,6 +147,47 @@ public class MainActivity extends BridgeActivity {
             handleInstallIntent(getIntent());
         } catch (Throwable t) {
             BootFailure.note(this, "handleInstallIntent", t);
+        }
+
+        // 从主屏幕小组件进来的
+        try {
+            String entry = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_WIDGET_ENTRY);
+            if (entry != null && !entry.isEmpty()) {
+                getIntent().removeExtra(EXTRA_WIDGET_ENTRY);
+                pendingWidgetEntry = entry;
+                syncWidgetEntry();
+            }
+        } catch (Throwable t) {
+            BootFailure.note(this, "widgetEntry", t);
+        }
+    }
+
+    /**
+     * 把小组件入口推给网页层：写 location.hash，页面侧监听 hashchange 并消费。
+     */
+    private void syncWidgetEntry() {
+        if (pendingWidgetEntry == null) return;
+        Bridge b = getBridge();
+        WebView wv = b == null ? null : b.getWebView();
+        String url = wv == null ? null : wv.getUrl();
+        // 页面还没加载到应用地址时注入会落在 about:blank 上丢失：延时重试
+        if (wv == null || url == null || url.startsWith("about:")) {
+            if (widgetEntryAttempts < 10) {
+                widgetEntryAttempts += 1;
+                new android.os.Handler(getMainLooper())
+                        .postDelayed(() -> guarded("widgetEntryRetry", this::syncWidgetEntry), 400);
+            }
+            return;
+        }
+        String entry = pendingWidgetEntry;
+        pendingWidgetEntry = null;
+        widgetEntryAttempts = 0;
+        try {
+            wv.evaluateJavascript(
+                "(function(){ if (location.hash.indexOf('ghx-entry=') === -1) { location.hash = '#ghx-entry=" + entry.replace("'", "") + "'; } })();",
+                null);
+        } catch (Throwable t) {
+            BootFailure.note(this, "widgetEntryPush", t);
         }
     }
 
@@ -327,6 +380,16 @@ public class MainActivity extends BridgeActivity {
         super.onNewIntent(intent);
         setIntent(intent);
         try {
+            String entry = intent.getStringExtra(EXTRA_WIDGET_ENTRY);
+            if (entry != null && !entry.isEmpty()) {
+                intent.removeExtra(EXTRA_WIDGET_ENTRY);
+                pendingWidgetEntry = entry;
+                syncWidgetEntry();
+            }
+        } catch (Throwable t) {
+            BootFailure.note(this, "widgetEntry", t);
+        }
+        try {
             handleInstallIntent(intent);
         } catch (Throwable t) {
             BootFailure.note(this, "onNewIntent", t);
@@ -386,6 +449,13 @@ public class MainActivity extends BridgeActivity {
             WatchBridge.sync(this, true);
         } catch (Throwable t) {
             BootFailure.note(this, "onResume", t);
+        }
+
+        // 小组件入口若因为页面还没加载好没推出去，回到前台再补一次
+        try {
+            syncWidgetEntry();
+        } catch (Throwable t) {
+            BootFailure.note(this, "syncWidgetEntry", t);
         }
 
         // 刚从「安装未知应用」设置页回来：放行了就接着装，不用用户再点一次

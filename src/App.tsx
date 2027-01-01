@@ -176,7 +176,7 @@ import { dismissBoot } from './lib/boot'
 import { applyAppearance, readAppearance, writeAppearance, type Appearance } from './lib/appearance'
 import { motionProfile } from './lib/motion'
 import { setImmersive, syncInsets } from './lib/immersive'
-import { DEFAULT_TABS, TAB_DEFS, fallbackTab, normalizeTabs, toggleTab, type TabKey } from './lib/tabs'
+import { DEFAULT_TABS, TAB_DEFS, fallbackTab, moveTab, normalizeTabs, toggleTab, type TabKey } from './lib/tabs'
 import { forgetAll, forgetPrefix } from './lib/sheetstate'
 import {
   DEFAULT_CHANNEL,
@@ -259,6 +259,11 @@ import type {
 import { Vault } from './lib/vault'
 import { buildAccounts, accountLabel, switchMessage } from './lib/accounts'
 import { collectAllPages } from './lib/star-sync'
+import { baselineReleases, diffReleases, type RepoReleaseSnapshot, type SeenReleases } from './lib/release-alerts'
+import { parseFeedEvents } from './lib/home-feed'
+import { OFFLINE_STORAGE_KEY, offlineKey, putOfflineFile, type OfflineRepo } from './lib/offline-repo'
+import { HomeFeedPage } from './ui/HomeFeedPage'
+import { OfflineReposPage } from './ui/OfflineReposPage'
 import type { StarSyncPlan } from './lib/star-sync'
 import { forkSyncStateFromCompare, type ForkSyncState } from './lib/fork-update'
 import { mergeUpstreamToast } from './lib/repo-meta'
@@ -638,6 +643,11 @@ export default function App() {
   const [pipelineReload, setPipelineReload] = useState(0)
   /** 未读通知数，给底栏/个人页角标用 */
   const [unread, setUnread] = useState(0)
+  /** 关注仓库的新版本提醒（按仓库 tag 指纹去重，存本机 KV） */
+  const [releaseAlerts, setReleaseAlerts] = useState<Array<{ repo: string; tag: string; url?: string }>>([])
+  const releaseAlertsReady = useRef(false)
+  /** 离线仓库副本（按 fullname@branch 存本地 KV） */
+  const [offlineRepos, setOfflineRepos] = useState<Record<string, OfflineRepo>>({})
   /** 正在直读的通知线程；null 表示没开面板 */
   const [thread, setThread] = useState<NotificationThread | null>(null)
   /** 通知页重拉信号：面板里标记完成后加一 */
@@ -1103,6 +1113,27 @@ export default function App() {
    * 不是用户真正看到的那一帧。
    */
   const pageScrollNow = (): number => readScroll()
+
+  /**
+   * 原生小组件入口：MainActivity 把 `#ghx-entry=notifications` 写进 hash。
+   * 页面加载完成与 hashchange 两条路都要消费，消费完立刻清掉 hash，
+   * 避免刷新时重复跳转。
+   */
+  useEffect(() => {
+    if (!unlocked) return
+    const consume = () => {
+      const raw = (globalThis.location?.hash ?? '').replace(/^#/, '')
+      if (!raw.startsWith('ghx-entry=')) return
+      const entry = decodeURIComponent(raw.slice('ghx-entry='.length))
+      try {
+        globalThis.history?.replaceState?.(null, '', globalThis.location.pathname + globalThis.location.search)
+      } catch { /* 忽略 */ }
+      if (entry === 'notifications') pushTo({ kind: 'notifications' })
+    }
+    consume()
+    globalThis.addEventListener?.('hashchange', consume)
+    return () => globalThis.removeEventListener?.('hashchange', consume)
+  }, [unlocked, pushTo])
 
   /** 栈顶换了：上一页滚到哪了记下来，新一页要从头上读 */
   useEffect(() => {
@@ -2956,6 +2987,66 @@ export default function App() {
     }
   }, [unlocked, client, appActive, sessionLocked])
 
+  /** 关注仓库的发版提醒：拉当前账号 star 的前 30 个仓库，逐个查最新 Release */
+  useEffect(() => {
+    if (!unlocked || !client || guestMode || !activeId || !kvRef.current) return
+    const kv = kvRef.current
+    const c = client
+    let cancelled = false
+    void (async () => {
+      const raw = await kv.get('ghx.releasealerts.seen.v1')
+      let seen: SeenReleases = {}
+      try {
+        seen = raw ? JSON.parse(raw) : {}
+      } catch {
+        seen = {}
+      }
+      if (cancelled) return
+      if (!releaseAlertsReady.current) {
+        releaseAlertsReady.current = true
+        if (!raw) {
+          // 首次启用：先建基线，避免把历史版本一次性全弹出来
+          const starred = await c.listStarred(1, 30)
+          const first: RepoReleaseSnapshot[] = starred.data.map((r) => ({ repo: r.full_name, tag: null }))
+          await kv.set('ghx.releasealerts.seen.v1', JSON.stringify(baselineReleases(first)))
+          return
+        }
+      }
+      const starred = await c.listStarred(1, 30)
+      if (cancelled) return
+      const snapshots: RepoReleaseSnapshot[] = []
+      const links: Record<string, string> = {}
+      let idx = 0
+      const list = starred.data.slice(0, 30)
+      await Promise.all(
+        Array.from({ length: 3 }, async () => {
+          while (idx < list.length) {
+            const r = list[idx++]
+            try {
+              const { data } = await c.latestRelease(r.owner, r.name)
+              if (data) {
+                snapshots.push({ repo: r.full_name, tag: data.tag_name })
+                links[r.full_name.toLowerCase()] = data.html_url
+              }
+            } catch {
+              /* 没有发行版或权限不足就跳过 */
+            }
+          }
+        }),
+      )
+      if (cancelled) return
+      const result = diffReleases(snapshots, seen)
+      await kv.set('ghx.releasealerts.seen.v1', JSON.stringify(result.next))
+      if (cancelled) return
+      setReleaseAlerts(
+        result.fresh.map((r) => ({ repo: r.repo, tag: r.tag!, url: links[r.repo.toLowerCase()] })),
+      )
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [unlocked, client, guestMode, activeId])
+
   // 解锁后静默查一次：有新版本只在列表顶部提示，不打断使用。
   // 关掉「更新提示」就一次都不查 —— 省请求，也省掉那个红点。
   useEffect(() => {
@@ -3613,6 +3704,39 @@ export default function App() {
     [client, logAudit],
   )
 
+  /** 把当前已读文件存进离线副本；本地 KV 失败只提示，不影响在线阅读 */
+  const saveOfflineFile = useCallback(
+    async (fullName: string, branch: string, path: string, content: string) => {
+      const kv = kvRef.current
+      if (!kv) return
+      const key = offlineKey(fullName, branch)
+      const cur = offlineRepos[key] ?? { fullName, branch, savedAt: 0, files: {} }
+      const next = putOfflineFile(cur, path, content)
+      if (next === cur) {
+        showToast('这份文件已保存在离线副本中')
+        return
+      }
+      const all = { ...offlineRepos, [key]: next }
+      setOfflineRepos(all)
+      await kv.set(OFFLINE_STORAGE_KEY, JSON.stringify(all))
+      showToast('已保存到离线副本')
+    },
+    [offlineRepos, showToast],
+  )
+
+  const deleteOfflineRepo = useCallback(
+    async (key: string) => {
+      const kv = kvRef.current
+      if (!kv) return
+      const all = { ...offlineRepos }
+      delete all[key]
+      setOfflineRepos(all)
+      await kv.set(OFFLINE_STORAGE_KEY, JSON.stringify(all))
+      showToast('已删除离线副本')
+    },
+    [offlineRepos, showToast],
+  )
+
   /** 无视某个复刻的上游更新提醒：写入本地清单并立即从提醒里摘掉 */
   const ignoreFork = useCallback(
     (repo: Repo) => {
@@ -4014,6 +4138,13 @@ export default function App() {
     const kv = kvRef.current
     if (!kv) return
     void kv.get(FORK_IGNORE_KEY).then((raw) => setForkIgnored(parseForkIgnore(raw)))
+    void kv.get(OFFLINE_STORAGE_KEY).then((raw) => {
+      if (!raw) return
+      try {
+        const parsed = JSON.parse(raw)
+        if (parsed && typeof parsed === 'object') setOfflineRepos(parsed)
+      } catch { /* 坏数据按空处理 */ }
+    })
   }, [ready])
 
   useEffect(() => {
@@ -4253,6 +4384,13 @@ export default function App() {
        * 两个 setState 在同一批里，渲染一次，动画起点就是手指松开的位置。
        */
       setTabDragOrigin(d.x + d.tw / 2)
+      /* 落点和起点不同：重排页签顺序，不改当前页签；落点相同才切页签 */
+      if (idx !== i && i >= 0 && i < tabs.length) {
+        const next = moveTab(tabs, idx, i)
+        setTabs(next)
+        if (kvRef.current) void kvRef.current.set(TABS_KEY, JSON.stringify(next))
+        return
+      }
       if (key && key !== tab) enterTab(key)
     }
 
@@ -4464,6 +4602,8 @@ export default function App() {
           forkCheckSkipped={guestMode ? 0 : forkCheckSkipped}
           onSyncFork={guestMode ? undefined : syncOwnFork}
           forkIgnoredList={guestMode ? undefined : forkIgnoredItems}
+          releaseAlerts={releaseAlerts}
+          onDismissReleaseAlert={(full) => setReleaseAlerts((cur) => cur.filter((x) => x.repo !== full))}
           onIgnoreFork={guestMode ? undefined : ignoreFork}
           onRestoreFork={guestMode ? undefined : restoreFork}
           onToast={showToast}
@@ -4593,6 +4733,8 @@ export default function App() {
           onOpenSettings={() => pushTo({ kind: 'settings' })}
           onOpenAudit={() => pushTo({ kind: 'audit' })}
           onOpenNotifications={() => pushTo({ kind: 'notifications' })}
+          onOpenFeed={() => pushTo({ kind: 'feed' })}
+          onOpenOffline={() => pushTo({ kind: 'offline' })}
           unreadCount={unread}
           onOpenSearch={() => pushTo({ kind: 'search' })}
           onOpenMe={() => {
@@ -5128,10 +5270,48 @@ export default function App() {
           onToast={showToast}
           onUnread={setUnread}
           reloadKey={notifTick}
+          accounts={syncAccounts.map((a) => {
+            const rec = records.find((r) => r.id === a.id)
+            return {
+              id: a.id,
+              label: a.label,
+              client: clientsRef.current[a.id] ?? (a.id === activeId ? client : null),
+              supported: !!rec && canUseNotifications(rec.scopes, rec.kind),
+            }
+          })}
           onOpen={(t) => {
             setThread(t)
             setSheet('thread')
           }}
+        />
+      )}
+
+      {route?.kind === 'feed' && (
+        <HomeFeedPage
+          loadEvents={async () => {
+            if (!client || !activeRecord?.login) return []
+            const res = await client.request<Array<{
+              id: string; type: string; created_at: string; repo: { name: string }
+              actor?: { login: string }; payload?: Record<string, unknown>
+            }>>(`/users/${encodeURIComponent(activeRecord.login)}/events?per_page=100`, {}, { fresh: true })
+            return parseFeedEvents(res.data ?? [])
+          }}
+          onBack={popTo}
+          onOpen={(item) => {
+            const t = item.target
+            if (!t) return
+            if (item.kind === 'pr' && t.number) pushTo({ kind: 'pull', owner: t.owner, repo: t.repo, number: t.number })
+            else if (item.kind === 'issue' && t.number) pushTo({ kind: 'issue', owner: t.owner, repo: t.repo, number: t.number })
+            else pushTo({ kind: 'repo', owner: t.owner, repo: t.repo, tab: 'code' })
+          }}
+        />
+      )}
+
+      {route?.kind === 'offline' && (
+        <OfflineReposPage
+          repos={offlineRepos}
+          onDelete={(key) => void deleteOfflineRepo(key)}
+          onBack={popTo}
         />
       )}
 
@@ -5566,6 +5746,9 @@ export default function App() {
             setSheet('stargazers')
           }}
           onOpenParent={(fullName) => void openRepoByName(fullName)}
+          onSaveOffline={(path, content) =>
+            void saveOfflineFile(detailRepo.full_name, detailRepo.default_branch, path, content)
+          }
           onDownloadArchive={() =>
             requestDownload(
               archiveTarget({

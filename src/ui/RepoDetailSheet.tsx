@@ -84,6 +84,8 @@ interface Props {
   onOpenOwner?: () => void
   /** 下载源码 ZIP：开统一下载面板（测速选线在那边，和安装包共用一套） */
   onDownloadArchive?: () => void
+  /** 保存当前已读文件为离线副本 */
+  onSaveOffline?: (path: string, content: string) => void
   /** 简介里的 GitHub 链接在 App 内打开 */
   onOpenRoute?: (r: Route) => void
   /**

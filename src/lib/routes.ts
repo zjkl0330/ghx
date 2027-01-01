@@ -23,6 +23,10 @@ export type Route =
   /** 关于：作者、功能、免责声明、官网。设置里的入口进来 */
   | { kind: 'about' }
   | { kind: 'notifications' }
+  /** Home feed：我关注的人与仓库最近发生了什么 */
+  | { kind: 'feed' }
+  /** 离线仓库：已保存的文件可离线阅读和搜索 */
+  | { kind: 'offline' }
   | { kind: 'search'; repo?: string }
   | { kind: 'user'; login: string }
   /** Gist 列表：不带 login 是自己的（含私有），带 login 是他人的公开片段 */
@@ -83,7 +87,7 @@ export type Route =
    */
   | { kind: 'doc'; owner: string; repo: string; path: string; ref?: string; anchor?: string; scroll?: number }
 
-export type RepoTab = 'code' | 'issues' | 'pulls' | 'discussions' | 'actions' | 'releases'
+export type RepoTab = 'code' | 'issues' | 'pulls' | 'discussions' | 'actions' | 'releases' | 'security' | 'insights'
 
 /** 压一层。同一个路由连续压两次没意义（连点两下），直接忽略 */
 export function pushRoute(stack: Route[], next: Route): Route[] {
@@ -193,6 +197,10 @@ export function routeLabel(r: Route): string {
       return '关于'
     case 'notifications':
       return '通知'
+    case 'feed':
+      return '动态'
+    case 'offline':
+      return '离线仓库'
     case 'search':
       return r.repo ? `搜 ${r.repo}` : '搜索'
     case 'user':
@@ -243,6 +251,8 @@ export const REPO_TABS: { key: RepoTab; label: string }[] = [
   { key: 'discussions', label: '讨论' },
   { key: 'releases', label: '发行版' },
   { key: 'actions', label: '动作' },
+  { key: 'security', label: '安全' },
+  { key: 'insights', label: '洞察' },
 ]
 
 /** 把仓库主页切到某个页签 */

@@ -18,12 +18,16 @@
 /** 允许被覆盖的变量。只放「颜色」这一类，间距与字号不放 —— 改那个会真的弄坏布局 */
 export const THEME_PACK_VARS = [
   '--bg',
-  '--fg',
-  '--fg-dim',
-  '--card',
+  '--surface',
+  '--surface-2',
+  '--surface-3',
+  '--bg-deep',
   '--line',
-  '--accent',
-  '--accent-fg',
+  '--text',
+  '--text-2',
+  '--text-dim',
+  '--accent-rgb',
+  '--accent-fg-rgb',
 ] as const
 
 export type ThemePackVar = (typeof THEME_PACK_VARS)[number]
@@ -40,6 +44,97 @@ const VALUE_MAX = 64
 
 /** 颜色白名单：井号色、rgb/rgba、hsl/hsla，且只允许数字与常见分隔符 */
 const COLOR = /^(#[0-9a-fA-F]{3,8}|rgba?\(\s*[\d.,%\s/]+\s*\)|hsla?\(\s*[\d.,%\s/deg]+\s*\))$/
+
+/** 强调色 RGB 列表（--accent-rgb / --accent-fg-rgb）：三个 0–255 整数 */
+const RGB_TRIPLE = /^(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})$/
+
+function validVarValue(key: ThemePackVar, v: string): boolean {
+  if (v.length === 0 || v.length > VALUE_MAX) return false
+  if (key === '--accent-rgb' || key === '--accent-fg-rgb') {
+    const m = RGB_TRIPLE.exec(v)
+    if (!m) return false
+    return [m[1], m[2], m[3]].every((n) => Number(n) <= 255)
+  }
+  return COLOR.test(v)
+}
+
+/** 内置主题预设（对应 Tentako 的编辑器色板），走同一套白名单与校验 */
+export interface ThemePreset {
+  id: string
+  name: string
+  vars: Partial<Record<ThemePackVar, string>>
+}
+
+export const THEME_PRESETS: ThemePreset[] = [
+  {
+    id: 'catppuccin',
+    name: 'Catppuccin',
+    vars: {
+      '--bg': '#1e1e2e',
+      '--surface': '#313244',
+      '--surface-2': '#45475a',
+      '--surface-3': '#585b70',
+      '--bg-deep': '#11111b',
+      '--line': '#585b70',
+      '--text': '#cdd6f4',
+      '--text-2': '#bac2de',
+      '--text-dim': '#a6adc8',
+      '--accent-rgb': '137, 180, 250',
+      '--accent-fg-rgb': '137, 180, 250',
+    },
+  },
+  {
+    id: 'dracula',
+    name: 'Dracula',
+    vars: {
+      '--bg': '#282a36',
+      '--surface': '#343746',
+      '--surface-2': '#44475a',
+      '--surface-3': '#565a6e',
+      '--bg-deep': '#1e1f29',
+      '--line': '#44475a',
+      '--text': '#f8f8f2',
+      '--text-2': '#e4e4ee',
+      '--text-dim': '#bd93f9',
+      '--accent-rgb': '189, 147, 249',
+      '--accent-fg-rgb': '189, 147, 249',
+    },
+  },
+  {
+    id: 'nord',
+    name: 'Nord',
+    vars: {
+      '--bg': '#2e3440',
+      '--surface': '#3b4252',
+      '--surface-2': '#434c5e',
+      '--surface-3': '#4c566a',
+      '--bg-deep': '#242933',
+      '--line': '#4c566a',
+      '--text': '#eceff4',
+      '--text-2': '#d8dee9',
+      '--text-dim': '#a9b4c7',
+      '--accent-rgb': '136, 192, 208',
+      '--accent-fg-rgb': '136, 192, 208',
+    },
+  },
+  {
+    id: 'tokyo-night',
+    name: 'Tokyo Night',
+    vars: {
+      '--bg': '#1a1b26',
+      '--surface': '#24283b',
+      '--surface-2': '#2f3549',
+      '--surface-3': '#3b4261',
+      '--bg-deep': '#16161e',
+      '--line': '#414868',
+      '--text': '#c0caf5',
+      '--text-2': '#a9b1d6',
+      '--text-dim': '#9aa5ce',
+      '--accent-rgb': '122, 162, 247',
+      '--accent-fg-rgb': '122, 162, 247',
+    },
+  },
+]
 
 export type PackParse = { ok: true; pack: ThemePack } | { ok: false; error: string }
 
@@ -66,8 +161,7 @@ export function parseThemePack(raw: unknown): PackParse {
     if (!(THEME_PACK_VARS as readonly string[]).includes(key)) continue
     if (typeof value !== 'string') return { ok: false, error: `${key} 的值不是文本` }
     const v = value.trim()
-    if (v.length === 0 || v.length > VALUE_MAX) return { ok: false, error: `${key} 的值长度不对` }
-    if (!COLOR.test(v)) return { ok: false, error: `${key} 只支持颜色值` }
+    if (!validVarValue(key as ThemePackVar, v)) return { ok: false, error: `${key} 的值不是合法颜色` }
     vars[key as ThemePackVar] = v
   }
 

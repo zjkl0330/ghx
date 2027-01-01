@@ -118,6 +118,9 @@ interface Props {
   onIgnoreFork?: (repo: Repo) => void
   /** 恢复某个复刻的上游更新提醒 */
   onRestoreFork?: (repo: Repo) => void
+  /** 关注仓库的新版本提醒 */
+  releaseAlerts?: Array<{ repo: string; tag: string; url?: string }>
+  onDismissReleaseAlert?: (full: string) => void
   onToast?: (msg: string) => void
 }
 

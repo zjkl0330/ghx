@@ -8,6 +8,7 @@ import {
   parseThemePack,
   readStoredPack,
   storePack,
+  THEME_PRESETS,
 } from '../theme-pack'
 
 /**
@@ -92,9 +93,9 @@ describe('应用与恢复', () => {
 
   it('应用只写白名单变量，并打上主题名标记', () => {
     const { el, props } = fakeRoot()
-    applyThemePack({ name: '深夜', vars: { '--bg': '#111', '--accent': '#0af' } }, el)
+    applyThemePack({ name: '深夜', vars: { '--bg': '#111', '--accent-rgb': '0, 170, 255' } }, el)
     expect(props.get('--bg')).toBe('#111')
-    expect(props.get('--accent')).toBe('#0af')
+    expect(props.get('--accent-rgb')).toBe('0, 170, 255')
     expect(props.get('@data-themepack')).toBe('深夜')
   })
 
@@ -112,17 +113,36 @@ describe('应用与恢复', () => {
     const el = {
       style: {
         setProperty: (k: string) => {
-          if (k === '--fg') throw new Error('bad')
+          if (k === '--text') throw new Error('bad')
         },
         removeProperty: () => undefined,
       },
       setAttribute: () => undefined,
     } as unknown as HTMLElement
-    expect(() => applyThemePack({ name: 't', vars: { '--fg': '#fff', '--bg': '#000' } }, el)).not.toThrow()
+    expect(() => applyThemePack({ name: 't', vars: { '--text': '#fff', '--bg': '#000' } }, el)).not.toThrow()
   })
 })
 
 describe('持久化', () => {
+  it('四套内置主题预设都能通过校验并覆盖真实 CSS 变量', () => {
+    expect(THEME_PRESETS.map((p) => p.id)).toEqual(['catppuccin', 'dracula', 'nord', 'tokyo-night'])
+    for (const p of THEME_PRESETS) {
+      const parsed = parseThemePack(p)
+      expect(parsed.ok, p.name).toBe(true)
+      if (!parsed.ok) continue
+      expect(parsed.pack.vars['--bg']).toBeTruthy()
+      expect(parsed.pack.vars['--text']).toBeTruthy()
+      expect(parsed.pack.vars['--accent-rgb']).toMatch(/^\d{1,3}, \d{1,3}, \d{1,3}$/)
+    }
+  })
+
+  it('accent-rgb 拒绝越界值和非三元组', () => {
+    for (const v of ['256, 0, 0', '1,2', 'rgb(1,2,3)', '1, 2, 3; }']) {
+      expect(parseThemePack({ name: 't', vars: { '--accent-rgb': v } }).ok).toBe(false)
+    }
+    expect(parseThemePack({ name: 't', vars: { '--accent-rgb': '0, 128, 255' } }).ok).toBe(true)
+  })
+
   it('存进去再读出来是同一份；坏数据读成 null', () => {
     storePack({ name: '深夜', vars: { '--bg': '#111' } })
     expect(readStoredPack()).toEqual({ name: '深夜', vars: { '--bg': '#111' } })
