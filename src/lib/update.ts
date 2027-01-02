@@ -17,6 +17,7 @@ import { DEFAULT_MIRROR, releaseDownloadUrl, releasePageUrl } from './mirrors'
 import { pickArchive } from './archive'
 import { EDITION, type Edition } from './edition'
 import { shellKind } from './platform'
+import { nativeHttpPlugin } from './platform/http'
 import {
   isNativeShell,
   openInAppBrowser,
@@ -486,7 +487,8 @@ export async function headReachable(url: string, timeoutMs = 2500): Promise<bool
   const cap = (globalThis as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor
   if (!(typeof cap?.isNativePlatform === 'function' && cap.isNativePlatform())) return true
   try {
-    const { CapacitorHttp } = await import('@capacitor/core')
+    const CapacitorHttp = await nativeHttpPlugin()
+    if (!CapacitorHttp) throw new Error('当前环境没有原生 HTTP 通道')
     const res = await CapacitorHttp.request({
       url,
       method: 'HEAD',

@@ -1219,6 +1219,78 @@ describe('并发合并与计数', () => {
     expect(c.stats.memoryHits).toBe(1)
   })
 
+  it('requests 口径：缓存命中不计入', async () => {
+    const fn = vi.fn(async () =>
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    const c = new GitHubClient({ token: 't', fetchImpl: fn as unknown as typeof fetch, retryDelayMs: 0 })
+    await c.request('/user')
+    await c.request('/user')
+    expect(fn).toHaveBeenCalledTimes(1)
+    expect(c.stats.requests).toBe(1)
+  })
+
+  it('requests 口径：GET 网络层失败自动重试各算一次', async () => {
+    const fn = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      )
+    const c = new GitHubClient({ token: 't', fetchImpl: fn as unknown as typeof fetch, retryDelayMs: 0 })
+    await c.request('/user')
+    expect(fn).toHaveBeenCalledTimes(2)
+    expect(c.stats.requests).toBe(2)
+  })
+
+  it('requests 口径：匿名降级到带令牌重发各算一次，分别记在两个实例上', async () => {
+    const log: string[] = []
+    const recorder = (who: string) => async (url: string, init?: RequestInit) => {
+      log.push(`${who} ${(init?.method ?? 'GET')} ${url}`)
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    const anon = new GitHubClient({ token: '', tokenId: 'anon', fetchImpl: recorder('anon') as unknown as typeof fetch })
+    const client = new GitHubClient({
+      token: 't',
+      tokenId: 'me',
+      anonClient: anon,
+      fetchImpl: recorder('me') as unknown as typeof fetch,
+    })
+    // 公开仓库走匿名；匿名 404 才换令牌。这里直接用带令牌的路径验证两个实例分别计数：
+    await client.request('/user')
+    expect(client.stats.requests).toBe(1)
+    expect(anon.stats.requests).toBe(0)
+  })
+
+  it('requests 口径：匿名 404 后换令牌重发，两个实例各记一次', async () => {
+    const anonFn = vi.fn(async () => new Response('{}', { status: 404 }))
+    const meFn = vi.fn(async () =>
+      new Response(JSON.stringify({ private: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    const anon = new GitHubClient({ token: '', tokenId: 'anon', fetchImpl: anonFn as unknown as typeof fetch })
+    const client = new GitHubClient({
+      token: 't',
+      tokenId: 'me',
+      anonClient: anon,
+      fetchImpl: meFn as unknown as typeof fetch,
+    })
+    await client.request('/repos/o/r')
+    expect(anon.stats.requests).toBe(1)
+    expect(client.stats.requests).toBe(1)
+  })
+
   it('304 记进 notModified（打了一次网络，但没有下发 body）', async () => {
     const fn = vi
       .fn()

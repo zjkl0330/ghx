@@ -90,7 +90,7 @@ export const CAPABILITY_SUPPORT: Record<Capability, readonly ShellKind[]> = {
   fileExport: ['android', 'ios'],
   inAppBrowser: ['android', 'ios'],
   githubApp: ['android', 'ios'],
-  nativeDownload: ['android', 'ios'],
+  nativeDownload: ['android', 'ios', 'desktop'],
   apkInstall: ['android'],
   immersive: ['android'],
   installedApps: ['android'],

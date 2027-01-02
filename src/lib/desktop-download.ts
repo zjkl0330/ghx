@@ -1,17 +1,11 @@
 /**
- * 桌面壳的应用内下载（P2）。
+ * 桌面壳的应用内下载（Electron IPC，主进程流式写盘）。
  *
- * ⚠️ 未验证，且**默认不启用**：下面的封装已经就位，但下载面板仍然走
- * 原来的通道（手机原生 DownloaderPlugin / 桌面交给浏览器）。
+ * 已接线：`nativeDownloadAvailable()` 在桌面并入这条通道，`innerDownload`
+ * / `cancelInnerDownload` 各有桌面分支；私有仓库的鉴权头经 `dl:start` 透传。
  *
- * 为什么先不接线：主进程那边的 `dl:start` 没有在真实 Windows / macOS 上
- * 跑过 —— 大文件、断网、用户名带中文、同名覆盖这四种情况都还没有结论。
- * 一旦把 `nativeDownloadAvailable()` 改成就绪，坏的那天用户看到的是
- * 「下载失败」而不是「交给浏览器」，比没有这个功能更糟。
- *
- * 打开的顺序：真机跑通上面四种情况 → 在 `native-download.ts` 的
- * `nativeDownloadAvailable()` 里并上 `desktopDownloadAvailable()` →
- * 给 `innerDownload` 加桌面分支 → 再把这行注释删掉。
+ * 仍未在真实 Windows / macOS 上验证：大文件、断网、用户名带中文、同名覆盖
+ * 这四种情况没有结论。桌面面板保留「交给浏览器」，遇到失败可手动切换。
  */
 
 export interface DesktopProgress {

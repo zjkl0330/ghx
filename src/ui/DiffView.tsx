@@ -14,12 +14,7 @@ export interface ReviewDiff {
   canComment: boolean
   busy: boolean
   /** 返回 true 表示发表成功，调用方负责清空输入 */
-  onSend: (input: {
-    path: string
-    line: number
-    side: 'LEFT' | 'RIGHT'
-    body: string
-  }) => Promise<boolean>
+  onSend: (input: { path: string; line: number; side: 'LEFT' | 'RIGHT'; body: string }) => Promise<boolean>
   onReply: (commentId: number, body: string) => Promise<boolean>
 }
 
@@ -31,7 +26,15 @@ export interface ReviewDiff {
  *
  * 带 review 时每行可点：点一下在行下展开输入框，已有的评论线程也贴在对应行下。
  */
-export function DiffView(p: { files: PullFile[]; defaultOpen?: number; review?: ReviewDiff }) {
+export function DiffView(p: {
+  files: PullFile[]
+  defaultOpen?: number
+  review?: ReviewDiff
+  /** 受控的「已看」集合：不传就没有勾选框与筛选 */
+  viewed?: Set<string>
+  /** 点勾选框回调。不传时只显示状态、不可改 */
+  onToggleViewed?: (filename: string) => void
+}) {
   const [open, setOpen] = useState<Record<string, boolean>>(() => {
     const init: Record<string, boolean> = {}
     p.files.slice(0, p.defaultOpen ?? 0).forEach((f) => {
@@ -39,29 +42,75 @@ export function DiffView(p: { files: PullFile[]; defaultOpen?: number; review?: 
     })
     return init
   })
+  /** 只看未看：手机上文件多时用来收敛待读范围 */
+  const [onlyUnseen, setOnlyUnseen] = useState(false)
+
+  const viewed = p.viewed
+  const seenCount = viewed ? p.files.filter((f) => viewed.has(f.filename)).length : 0
+  const shown = viewed && onlyUnseen ? p.files.filter((f) => !viewed.has(f.filename)) : p.files
 
   return (
     <div className="diff">
-      {p.files.map((f) => {
+      {viewed && (
+        <div className="diff-tools">
+          <button
+            className={`chip${onlyUnseen ? ' on' : ''}`}
+            onClick={() => setOnlyUnseen((v) => !v)}
+            aria-pressed={onlyUnseen}
+          >
+            只看未看
+          </button>
+          <span className="diff-progress" style={{ marginLeft: 'auto' }}>
+            已看 {seenCount}/{p.files.length}
+          </span>
+        </div>
+      )}
+      {viewed && shown.length === 0 && p.files.length > 0 && (
+        <div className="diff-more">全部文件都看过了，取消「只看未看」可以再看</div>
+      )}
+      {shown.map((f) => {
         const meta = fileStatusMeta(f.status)
         const isOpen = !!open[f.filename]
+        const isSeen = !!viewed?.has(f.filename)
         return (
           <div className="diff-file" key={f.filename}>
-            <button
-              className="diff-head"
-              onClick={() => setOpen((s) => ({ ...s, [f.filename]: !s[f.filename] }))}
-            >
-              <span className={`diff-mark s-${f.status}`}>{meta.mark}</span>
-              <span className="diff-name ellipsis">
-                {f.filename}
-                {f.previous_filename && <i className="diff-from"> ← {f.previous_filename}</i>}
-              </span>
-              <span className="diff-stat">
-                <b className="add">+{f.additions}</b>
-                <b className="del">−{f.deletions}</b>
-              </span>
-              <Icon name={isOpen ? 'chevron' : 'arrowRight'} size={13} />
-            </button>
+            <div className="diff-head">
+              {viewed && (
+                <button
+                  className={`diff-viewed${isSeen ? ' on' : ''}`}
+                  disabled={!p.onToggleViewed}
+                  aria-pressed={isSeen}
+                  aria-label={`${isSeen ? '取消已看' : '标记已看'} ${f.filename}`}
+                  title={isSeen ? '已看：点一下取消' : '标记为已看'}
+                  onClick={() => p.onToggleViewed?.(f.filename)}
+                >
+                  {isSeen && <Icon name="check" size={12} />}
+                </button>
+              )}
+              <div
+                className="diff-head-main"
+                role="button"
+                tabIndex={0}
+                aria-expanded={isOpen}
+                onClick={() => setOpen((s) => ({ ...s, [f.filename]: !s[f.filename] }))}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' && e.key !== ' ') return
+                  e.preventDefault()
+                  setOpen((s) => ({ ...s, [f.filename]: !s[f.filename] }))
+                }}
+              >
+                <span className={`diff-mark s-${f.status}`}>{meta.mark}</span>
+                <span className="diff-name ellipsis">
+                  {f.filename}
+                  {f.previous_filename && <i className="diff-from"> ← {f.previous_filename}</i>}
+                </span>
+                <span className="diff-stat">
+                  <b className="add">+{f.additions}</b>
+                  <b className="del">−{f.deletions}</b>
+                </span>
+                <Icon name={isOpen ? 'chevron' : 'arrowRight'} size={13} />
+              </div>
+            </div>
 
             {isOpen && <FilePatch file={f} review={p.review} />}
           </div>
@@ -72,7 +121,10 @@ export function DiffView(p: { files: PullFile[]; defaultOpen?: number; review?: 
 }
 
 function FilePatch({ file, review }: { file: PullFile; review?: ReviewDiff }) {
-  const [pick, setPick] = useState<{ line: number; side: 'LEFT' | 'RIGHT' } | null>(null)
+  const [pick, setPick] = useState<{
+    line: number
+    side: 'LEFT' | 'RIGHT'
+  } | null>(null)
   const [draft, setDraft] = useState('')
   const [replyTo, setReplyTo] = useState<number | null>(null)
   const [replyDraft, setReplyDraft] = useState('')

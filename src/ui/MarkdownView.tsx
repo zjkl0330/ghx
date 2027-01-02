@@ -5,6 +5,7 @@ import { tocAnchor } from '../lib/toc'
 import { MdImage } from './MdImage'
 import { SpanText } from './SpanText'
 import { renderMermaidFlow } from '../lib/mermaid-lite'
+import { latexToHtml } from '../lib/latex-lite'
 
 /**
  * 通用 Markdown 渲染（Issue / PR 正文、评论、发行版说明）。
@@ -116,6 +117,12 @@ export function MarkdownView({
                 return (
                   <div className="md-mermaid" key={i} dangerouslySetInnerHTML={{ __html: svg }} />
                 )
+              }
+            }
+            if (['latex', 'tex', 'math'].includes(b.lang.toLowerCase())) {
+              const html = latexToHtml(b.text)
+              if (html) {
+                return <div className="md-math" key={i} dangerouslySetInnerHTML={{ __html: html }} />
               }
             }
             return (

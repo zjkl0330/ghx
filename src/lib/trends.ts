@@ -20,6 +20,7 @@
  */
 
 import { compactNumber } from './format'
+import { nativeHttpPlugin } from './platform/http'
 import type { KV } from './storage'
 import type { TrendingRange } from './trending'
 import type { Repo } from './types'
@@ -414,7 +415,8 @@ const TIMEOUT_MS = 15_000
  */
 export const defaultTrendHttp: TrendHttp = async (url) => {
   if (isNativeShell()) {
-    const { CapacitorHttp } = await import('@capacitor/core')
+    const CapacitorHttp = await nativeHttpPlugin()
+    if (!CapacitorHttp) throw new Error('当前环境没有原生 HTTP 通道')
     const res = await CapacitorHttp.request({
       url,
       method: 'GET',

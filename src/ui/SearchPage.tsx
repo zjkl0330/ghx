@@ -21,6 +21,18 @@ import { PageState } from './PageHeader'
 import { PageHeader } from './PageHeader'
 import { Icon } from './icons'
 import { isCommitEnter } from '../lib/ime'
+import type { KV } from '../lib/storage'
+import {
+  GUEST_SAVED_ID,
+  SAVED_SEARCH_MAX,
+  addSavedSearch,
+  findSavedSearch,
+  loadSavedSearches,
+  removeSavedSearch,
+  renameSavedSearch,
+  saveSavedSearches,
+  type SavedSearch,
+} from '../lib/saved-search'
 
 type Row =
   | { kind: 'repo'; full: string; title: string; sub: string; stars?: number }
@@ -63,6 +75,10 @@ export function SearchPage(p: {
   disableCode?: boolean
   /** owner/repo；只搜这个仓库 */
   scope?: string
+  /** 设备存储；缺省时保存的搜索只留在内存（本次会话） */
+  kv?: KV | null
+  /** 按令牌分开保存，切号不串 */
+  tokenId?: string
   onBack: () => void
   onOpenRepo: (full: string) => void
   onOpenUser: (login: string) => void
@@ -123,6 +139,67 @@ export function SearchPage(p: {
   const scope = guestScoped ? undefined : p.scope
   /** 头像取不到就退回首字母，避免列表里出现一排破图 */
   const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({})
+
+  /* ------------------------------ 保存的搜索 ------------------------------ */
+  const savedToken = p.tokenId ?? GUEST_SAVED_ID
+  const [saved, setSaved] = useState<SavedSearch[]>([])
+  const [savedManage, setSavedManage] = useState(false)
+  const [draftId, setDraftId] = useState<string | null>(null)
+  const [draftTerm, setDraftTerm] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    void loadSavedSearches(p.kv ?? null, savedToken).then((list) => {
+      if (alive) setSaved(list)
+    })
+    return () => {
+      alive = false
+    }
+  }, [p.kv, savedToken])
+
+  function commitSaved(next: SavedSearch[]) {
+    setSaved(next)
+    void saveSavedSearches(p.kv ?? null, savedToken, next)
+  }
+
+  const currentSaved = lastRun ? findSavedSearch(saved, lastRun.kind, lastRun.term) : null
+
+  function toggleSaveCurrent() {
+    if (!lastRun) return
+    if (currentSaved) {
+      commitSaved(removeSavedSearch(saved, currentSaved.id))
+      p.onToast('已取消保存')
+      return
+    }
+    commitSaved(
+      addSavedSearch(saved, { term: lastRun.term, kind: lastRun.kind, sort: lastRun.sort }),
+    )
+    p.onToast('已保存这次搜索')
+  }
+
+  function applySaved(s: SavedSearch) {
+    const kk: SearchKind = SEARCH_KINDS.some((k) => k.key === s.kind)
+      ? (s.kind as SearchKind)
+      : 'repos'
+    const ss = normalizeSearchSort(s.sort)
+    setKind(kk)
+    setTerm(s.term)
+    if (kk === 'repos') setSort(ss)
+    void run(kk, s.term, ss)
+  }
+
+  function startRename(s: SavedSearch) {
+    setDraftId(s.id)
+    setDraftTerm(s.term)
+  }
+
+  function commitRename() {
+    if (!draftId) return
+    const next = renameSavedSearch(saved, draftId, draftTerm)
+    setDraftId(null)
+    setDraftTerm('')
+    if (next !== saved) commitSaved(next)
+  }
 
   async function fetchPage(
     k: SearchKind,
@@ -329,6 +406,8 @@ export function SearchPage(p: {
   const quota = searchQuotaHint(kind)
   // 无令牌也保留「代码」：点进去明确说明需要令牌，而不是把入口藏起来
   const kinds = scope ? scopeKinds : SEARCH_KINDS
+  // 限定到仓库时不能搜「仓库」和「用户」，这两类收藏先不列出来
+  const shownSaved = saved.filter((s) => kinds.some((k) => k.key === s.kind))
 
   return (
     <>
@@ -404,6 +483,92 @@ export function SearchPage(p: {
                 {s.label}
               </button>
             ))}
+          </div>
+        )}
+
+        {(saved.length > 0 || lastRun) && (
+          <div className="search-log">
+            <div className="search-log-head">
+              <span>
+                保存的搜索
+                {saved.length > 0 ? ` ${saved.length}/${SAVED_SEARCH_MAX}` : ''}
+              </span>
+              <span>
+                {lastRun && (
+                  <button className="linkbtn" onClick={toggleSaveCurrent}>
+                    {currentSaved ? '取消保存当前' : '保存当前搜索'}
+                  </button>
+                )}
+                {saved.length > 0 && (
+                  <button
+                    className="linkbtn"
+                    onClick={() => {
+                      setSavedManage((v) => !v)
+                      setDraftId(null)
+                      setDraftTerm('')
+                    }}
+                  >
+                    {savedManage ? '完成' : '管理'}
+                  </button>
+                )}
+              </span>
+            </div>
+            {savedManage
+              ? saved.map((s) => (
+                  <div className="saved-row" key={s.id}>
+                    {draftId === s.id ? (
+                      <>
+                        <input
+                          value={draftTerm}
+                          autoFocus
+                          onChange={(e) => setDraftTerm(e.target.value)}
+                          onBlur={commitRename}
+                          onKeyDown={(e) => {
+                            if (isCommitEnter(e)) commitRename()
+                            if (e.key === 'Escape') {
+                              setDraftId(null)
+                              setDraftTerm('')
+                            }
+                          }}
+                        />
+                        <button
+                          className="linkbtn"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={commitRename}
+                        >
+                          保存
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <span className="saved-term">{s.term}</span>
+                        <button className="linkbtn" onClick={() => startRename(s)}>
+                          改名
+                        </button>
+                        <button
+                          className="linkbtn"
+                          onClick={() => commitSaved(removeSavedSearch(saved, s.id))}
+                        >
+                          删除
+                        </button>
+                      </>
+                    )}
+                  </div>
+                ))
+              : shownSaved.length > 0 && (
+                  <div className="chips" style={{ padding: '2px 16px 0' }}>
+                    {shownSaved.map((s) => (
+                      <button
+                        key={s.id}
+                        className="chip"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => applySaved(s)}
+                      >
+                        {s.term}
+                      </button>
+                    ))}
+                  </div>
+                )}
           </div>
         )}
 

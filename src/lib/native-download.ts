@@ -15,6 +15,7 @@
 
 import { can } from './platform'
 import { capPlugin } from './platform/capacitor'
+import { cancelDesktopDownload, desktopDownload, desktopDownloadAvailable, type DesktopProgress } from './desktop-download'
 import type { DownloadKind } from './download'
 import { parsePendingDownload, type PendingDownload } from './dl-history'
 
@@ -192,6 +193,20 @@ export interface InnerDownloadOptions {
  * 也会带着状态码回来，上层照样能换线路重试。
  */
 export async function innerDownload(o: InnerDownloadOptions): Promise<NativeDownloadResult> {
+  if (desktopDownloadAvailable()) {
+    // 桌面壳：主进程流式下载（断点续传不支持，但大文件/断网不再依赖浏览器）
+    // 桌面的取消按「最终落盘路径」索引；开始前只能先记名字，结束时清掉
+    desktopActivePath = null
+    const r = await desktopDownload({
+      url: o.url,
+      fileName: o.fileName,
+      ...(o.headers ? { headers: o.headers } : {}),
+      onProgress: (d: DesktopProgress) =>
+        o.onProgress?.({ bytes: d.bytes, total: d.total, kbps: 0, parts: 1 }),
+    })
+    desktopActivePath = null
+    return r
+  }
   if (!nativeDownloadAvailable()) throw new Error('当前环境不支持应用内下载')
   let handle: { remove: () => void | Promise<void> } | null = null
   if (o.onProgress) {
@@ -315,8 +330,20 @@ export async function clearDlFiles(): Promise<DlClearResult> {
   }
 }
 
-/** 取消当前下载（原生侧会关掉连接并删掉 .part） */
+/** 取消当前下载（原生侧会关掉连接并删掉 .part；桌面按最终路径找那次下载） */
+let desktopActivePath: string | null = null
 export async function cancelInnerDownload(): Promise<void> {
+  if (desktopDownloadAvailable()) {
+    if (desktopActivePath) {
+      try {
+        await cancelDesktopDownload(desktopActivePath)
+      } catch {
+        // 取消是尽力而为
+      }
+      desktopActivePath = null
+    }
+    return
+  }
   if (!nativeDownloadAvailable()) return
   try {
     await Downloader.cancel()

@@ -26,7 +26,13 @@ import {
   type PullRequest,
   type PullReview,
 } from '../lib/pulls'
-import { addComment, listCommentPage, listLatestComments, listTimeline, type IssueComment } from '../lib/issues'
+import {
+  addComment,
+  listCommentPage,
+  listLatestComments,
+  listTimeline,
+  type IssueComment,
+} from '../lib/issues'
 import type { TimelineItem } from '../lib/timeline'
 import { PageHeader, PageState } from './PageHeader'
 import { TimelineList } from './TimelineList'
@@ -37,7 +43,13 @@ import { useDocTranslation } from './useDocTranslation'
 import { DiffView } from './DiffView'
 import { Icon } from './icons'
 import { useKeptState } from './useKept'
-import { EMPTY_FILTER, activeCount, filterSummary, matchesFilter, type IssueFilter } from '../lib/issue-filter'
+import {
+  EMPTY_FILTER,
+  activeCount,
+  filterSummary,
+  matchesFilter,
+  type IssueFilter,
+} from '../lib/issue-filter'
 import { listMilestones, milestoneExists, type Milestone } from '../lib/milestones'
 import { IssueFilterSheet } from './IssueFilterSheet'
 import { ReviewerSheet } from './ReviewerSheet'
@@ -49,6 +61,17 @@ import {
   type ReviewComment,
 } from '../lib/review-comments'
 import { useLoad } from './useLoad'
+import type { KV } from '../lib/storage'
+import {
+  GUEST_PR_VIEWED_ID,
+  loadPrViewed,
+  prKeyOf,
+  pruneViewed,
+  savePrViewed,
+  toggleViewed,
+  viewedSet,
+  type PrViewedMap,
+} from '../lib/pr-viewed'
 import { useMore } from './useMore'
 
 /** PR 列表 */
@@ -91,7 +114,11 @@ export function PullsPage(p: {
   const more = useMore(
     (page) =>
       p.client
-        ? listPulls(p.client, p.owner, p.repo, { state: filter, perPage: 40, page })
+        ? listPulls(p.client, p.owner, p.repo, {
+            state: filter,
+            perPage: 40,
+            page,
+          })
         : Promise.resolve([]),
     40,
     [p.client, p.owner, p.repo, filter],
@@ -145,11 +172,7 @@ export function PullsPage(p: {
             </button>
           ))}
         </div>
-        <button
-          className={`flt-btn${advN > 0 ? ' on' : ''}`}
-          onClick={openSheet}
-          aria-label="高级筛选"
-        >
+        <button className={`flt-btn${advN > 0 ? ' on' : ''}`} onClick={openSheet} aria-label="高级筛选">
           <Icon name="filter" size={14} />
           {advN > 0 ? `筛选 ${advN}` : '筛选'}
         </button>
@@ -191,7 +214,12 @@ export function PullsPage(p: {
       </div>
 
       {items.length > 0 && !more.done && (
-        <button className="btn ghost block" style={{ marginTop: 10 }} onClick={more.loadMore} disabled={more.loading}>
+        <button
+          className="btn ghost block"
+          style={{ marginTop: 10 }}
+          onClick={more.loadMore}
+          disabled={more.loading}
+        >
           {more.loading ? '加载中…' : more.error ? '加载失败，点此重试' : '加载更多'}
         </button>
       )}
@@ -270,6 +298,10 @@ export function PullPage(p: {
   target?: TargetLang
   azureKey?: string
   store?: TranslationStore | null
+  /** 本地 KV：存「已看过的文件」。不传就只在内存里生效 */
+  kv?: KV | null
+  /** 按账号分开存；缺省用访客 key */
+  tokenId?: string
 }) {
   /** 描述与审核意见的行内链接上下文（分支用 HEAD，GitHub 会解析到默认分支） */
   const linkCtx: LinkContext = {
@@ -303,6 +335,13 @@ export function PullPage(p: {
   const [olderBusy, setOlderBusy] = useState(false)
   const [events, setEvents] = useState<TimelineItem[]>([])
   const [commentDraft, setCommentDraft] = useState('')
+  /**
+   * 已看过的文件。GitHub 没有读写这个状态的接口，只按账号存在本机 ——
+   * 独立加载，不放进 load() 的 Promise.all：读不到本地记录不该拖垮整个 PR。
+   */
+  const [viewedMap, setViewedMap] = useState<PrViewedMap>({})
+  const prKey = prKeyOf(p.owner, p.repo, p.number)
+  const viewedToken = p.tokenId ?? GUEST_PR_VIEWED_ID
 
   /** 描述与审核意见各一套：描述先到，审核是随后拉的，混在一起会互相取消 */
   const bodyBlocks = useMemo(
@@ -364,13 +403,14 @@ export function PullPage(p: {
           pullFiles(p.client, p.owner, p.repo, p.number, silent),
           pullCommits(p.client, p.owner, p.repo, p.number, silent),
           listReviews(p.client, p.owner, p.repo, p.number, silent),
-          listLatestComments(p.client, p.owner, p.repo, p.number, silent).catch(
-            () => ({ items: [] as IssueComment[], page: 1, last: 1, hasOlder: false }),
-          ),
+          listLatestComments(p.client, p.owner, p.repo, p.number, silent).catch(() => ({
+            items: [] as IssueComment[],
+            page: 1,
+            last: 1,
+            hasOlder: false,
+          })),
           listTimeline(p.client, p.owner, p.repo, p.number, silent).catch(() => [] as TimelineItem[]),
-          listReviewComments(p.client, p.owner, p.repo, p.number, silent).catch(
-            () => [] as ReviewComment[],
-          ),
+          listReviewComments(p.client, p.owner, p.repo, p.number, silent).catch(() => [] as ReviewComment[]),
         ])
         setPr(d)
         setFiles(f)
@@ -393,6 +433,37 @@ export function PullPage(p: {
     void load()
   }, [load])
 
+  /*
+   * 已看记录：文件列表到位后顺手把已经不存在的文件名清掉
+   * （强推 / 删文件 / 改名都会留下旧名字，否则计数会出现「已看 3/2」）。
+   * files 为空表示还没拉到，这时原样保留。
+   */
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      const m = await loadPrViewed(p.kv ?? null, viewedToken)
+      if (cancelled) return
+      const names = files.map((f) => f.filename)
+      const next = names.length ? pruneViewed(m, prKey, names) : m
+      if (next !== m) await savePrViewed(p.kv ?? null, viewedToken, next)
+      setViewedMap(next)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [p.kv, viewedToken, prKey, files])
+
+  const toggleFileViewed = useCallback(
+    (filename: string) => {
+      setViewedMap((m) => {
+        const next = toggleViewed(m, prKey, filename)
+        void savePrViewed(p.kv ?? null, viewedToken, next)
+        return next
+      })
+    },
+    [p.kv, viewedToken, prKey],
+  )
+
   // mergeable 初始是 null，服务端要后台算；等一会儿再问一次
   useEffect(() => {
     if (pr?.state !== 'open' || pr.mergeable !== null) return
@@ -407,7 +478,10 @@ export function PullPage(p: {
     if (!pr || !p.client || busy) return
     setBusy(true)
     try {
-      await mergePull(p.client, p.owner, p.repo, p.number, { method, sha: pr.head.sha })
+      await mergePull(p.client, p.owner, p.repo, p.number, {
+        method,
+        sha: pr.head.sha,
+      })
       p.onToast(`已用 ${method === 'squash' ? 'squash' : method === 'rebase' ? 'rebase' : '合并提交'} 合并`)
       setMergePanel(false)
       setConfirm(false)
@@ -462,9 +536,7 @@ export function PullPage(p: {
       return true
     } catch (err) {
       const e = err as { status?: number; body?: unknown; message?: string }
-      p.onToast(
-        e.status ? reviewCommentFailure(e.status, e.body) : (e.message ?? '评论失败'),
-      )
+      p.onToast(e.status ? reviewCommentFailure(e.status, e.body) : (e.message ?? '评论失败'))
       return false
     } finally {
       setInlineBusy(false)
@@ -481,9 +553,7 @@ export function PullPage(p: {
       return true
     } catch (err) {
       const e = err as { status?: number; body?: unknown; message?: string }
-      p.onToast(
-        e.status ? reviewCommentFailure(e.status, e.body) : (e.message ?? '回复失败'),
-      )
+      p.onToast(e.status ? reviewCommentFailure(e.status, e.body) : (e.message ?? '回复失败'))
       return false
     } finally {
       setInlineBusy(false)
@@ -500,11 +570,7 @@ export function PullPage(p: {
       await load(true)
     } catch (err) {
       const e = err as { status?: number; message?: string }
-      p.onToast(
-        e.status === 403
-          ? '没有推送权限，标记可审阅需要 write 权限'
-          : (e.message ?? '标记失败'),
-      )
+      p.onToast(e.status === 403 ? '没有推送权限，标记可审阅需要 write 权限' : (e.message ?? '标记失败'))
     } finally {
       setBusy(false)
     }
@@ -517,7 +583,10 @@ export function PullPage(p: {
     try {
       const res = await listCommentPage(p.client, p.owner, p.repo, p.number, cpage.page - 1)
       setComments((prev) => [...res.items, ...prev])
-      setCpage((cur) => ({ page: res.page, last: Math.max(res.last, cur.last) }))
+      setCpage((cur) => ({
+        page: res.page,
+        last: Math.max(res.last, cur.last),
+      }))
     } catch (err) {
       p.onToast((err as Error).message)
     } finally {
@@ -577,7 +646,9 @@ export function PullPage(p: {
             <div className="detail-head">
               <div className="detail-title">{pr.title}</div>
               <div className="detail-meta">
-                <span className={`pill ${pr.merged_at ? 'pill-merged' : pr.state === 'open' ? 'pill-open' : 'pill-closed'}`}>
+                <span
+                  className={`pill ${pr.merged_at ? 'pill-merged' : pr.state === 'open' ? 'pill-open' : 'pill-closed'}`}
+                >
                   {pullStateText(pr)}
                 </span>
                 <span>
@@ -652,7 +723,12 @@ export function PullPage(p: {
 
                 <ReactionBar
                   client={p.client}
-                  target={{ kind: 'issue', owner: p.owner, repo: p.repo, number: p.number }}
+                  target={{
+                    kind: 'issue',
+                    owner: p.owner,
+                    repo: p.repo,
+                    number: p.number,
+                  }}
                   me={p.login}
                   onToast={p.onToast}
                 />
@@ -703,8 +779,14 @@ export function PullPage(p: {
                           ) : (
                             <b>{r.user?.login ?? '未知'}</b>
                           )}
-                          <span className={`pill ${r.state === 'APPROVED' ? 'pill-open' : r.state === 'CHANGES_REQUESTED' ? 'pill-closed' : ''}`}>
-                            {r.state === 'APPROVED' ? '已批准' : r.state === 'CHANGES_REQUESTED' ? '要求修改' : '已评论'}
+                          <span
+                            className={`pill ${r.state === 'APPROVED' ? 'pill-open' : r.state === 'CHANGES_REQUESTED' ? 'pill-closed' : ''}`}
+                          >
+                            {r.state === 'APPROVED'
+                              ? '已批准'
+                              : r.state === 'CHANGES_REQUESTED'
+                                ? '要求修改'
+                                : '已评论'}
                           </span>
                         </div>
                         {r.body?.trim() && (
@@ -814,6 +896,8 @@ export function PullPage(p: {
             {tab === 'diff' && (
               <DiffView
                 files={files}
+                viewed={viewedSet(viewedMap, prKey)}
+                onToggleViewed={toggleFileViewed}
                 review={{
                   comments: inline,
                   me: p.login,
@@ -857,7 +941,11 @@ export function PullPage(p: {
                     <Icon name="check" size={14} />
                     批准
                   </button>
-                  <button className="btn ghost" disabled={busy} onClick={() => setReviewPanel('REQUEST_CHANGES')}>
+                  <button
+                    className="btn ghost"
+                    disabled={busy}
+                    onClick={() => setReviewPanel('REQUEST_CHANGES')}
+                  >
                     要求修改
                   </button>
                 </div>
@@ -887,7 +975,11 @@ export function PullPage(p: {
                         </button>
                       </div>
                     ) : (
-                      <button className="btn primary" style={{ marginTop: 10 }} onClick={() => setConfirm(true)}>
+                      <button
+                        className="btn primary"
+                        style={{ marginTop: 10 }}
+                        onClick={() => setConfirm(true)}
+                      >
                         下一步
                       </button>
                     )}

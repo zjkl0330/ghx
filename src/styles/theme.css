@@ -12,8 +12,8 @@
    * 界面字体族。OPPO Sans 排第一，但它只覆盖 400 一档，
    * 600 由合成加粗顶上；`system` 分支在下面按 data-font 覆盖。
    */
-  --font-ui: 'OPPO Sans', -apple-system, 'Noto Sans CJK SC', 'PingFang SC',
-    'Microsoft YaHei', system-ui, sans-serif;
+  --font-ui:
+    'OPPO Sans', -apple-system, 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
 
   --bg: #0d1117;
   --surface: #161b22;
@@ -573,7 +573,9 @@ html[data-motion='snappy'] {
   border: 1.5px solid var(--line);
   display: grid;
   place-items: center;
-  transition: border-color var(--mo-base) var(--mo-ease), transform var(--mo-quick) var(--mo-ease);
+  transition:
+    border-color var(--mo-base) var(--mo-ease),
+    transform var(--mo-quick) var(--mo-ease);
 }
 
 .swatch i {
@@ -603,8 +605,7 @@ html[data-motion='snappy'] {
 /* 切到系统字体：只换字体族，字号与行高一个字都不动，
    否则切换瞬间整页会重新排版、滚动位置跟着跳。 */
 html[data-font='system'] {
-  --font-ui: -apple-system, 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei',
-    system-ui, sans-serif;
+  --font-ui: -apple-system, 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
 }
 
 html,
@@ -1067,12 +1068,7 @@ textarea {
   pointer-events: none;
   background:
     radial-gradient(64% 120% at 50% 108%, rgba(var(--accent-rgb), 0.06), transparent 66%),
-    linear-gradient(
-      to top,
-      rgba(1, 4, 9, 0.1) 0%,
-      rgba(1, 4, 9, 0.04) 46%,
-      rgba(1, 4, 9, 0) 100%
-    );
+    linear-gradient(to top, rgba(1, 4, 9, 0.1) 0%, rgba(1, 4, 9, 0.04) 46%, rgba(1, 4, 9, 0) 100%);
   /*
    * 压暗层必须很浅。
    *
@@ -1135,12 +1131,7 @@ html[data-theme='light'] .glass-backdrop {
      玻璃反而更像一块实色板。留 3% 只为了让玻璃边缘和页面有分界。 */
   background:
     radial-gradient(64% 120% at 50% 108%, rgba(9, 105, 218, 0.08), transparent 66%),
-    linear-gradient(
-      to top,
-      rgba(31, 35, 40, 0.03) 0%,
-      rgba(31, 35, 40, 0.01) 46%,
-      rgba(31, 35, 40, 0) 100%
-    );
+    linear-gradient(to top, rgba(31, 35, 40, 0.03) 0%, rgba(31, 35, 40, 0.01) 46%, rgba(31, 35, 40, 0) 100%);
 }
 
 /*
@@ -1662,7 +1653,6 @@ html[data-tabbar='ios'] .look-preview .tabbar {
 .app.with-tabs > .page {
   padding-bottom: calc(var(--tabbar-h) + 22px + var(--safe-bottom));
 }
-
 
 /* 批量操作条：浮在玻璃底栏之上 */
 .actionbar {
@@ -2665,7 +2655,9 @@ h1.title {
   border-radius: 9px;
   text-align: left;
   color: var(--text);
-  transition: border-color var(--mo-base) var(--mo-ease), background-color var(--mo-base) var(--mo-ease);
+  transition:
+    border-color var(--mo-base) var(--mo-ease),
+    background-color var(--mo-base) var(--mo-ease);
 }
 
 .fork-origin .fo-ic {
@@ -3712,6 +3704,35 @@ h1.title {
   padding: 0 16px;
   font-size: 11px;
   color: var(--text-dim);
+}
+
+.saved-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px 0;
+  font-size: 12px;
+}
+
+.saved-term {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+.saved-row input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-deep);
+  color: var(--text);
 }
 
 .chip.on {
@@ -8566,8 +8587,7 @@ html[data-desktop='1'] ::-webkit-scrollbar-corner {
    · 动效已经由内联脚本切成 calm。
    这些规则放在文件最后，确保能盖掉前面按 data-font / data-glass 写的值。 */
 html[data-safe='1'] {
-  --font-ui: -apple-system, 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei',
-    system-ui, sans-serif;
+  --font-ui: -apple-system, 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
 }
 
 html[data-safe='1'] .tabbar,
@@ -8587,7 +8607,6 @@ html[data-safe='1'] .tabbar {
 html[data-safe='1'] .tabbar::after {
   display: none;
 }
-
 
 /* ---- 回到顶部 ----
  *
@@ -8905,7 +8924,9 @@ html[data-safe='1'] .backtotop {
  */
 
 @keyframes mask-in {
-  from { opacity: 0; }
+  from {
+    opacity: 0;
+  }
 }
 
 /*
@@ -8944,9 +8965,15 @@ html[data-safe='1'] .backtotop {
 
 /* 选中页签的图标轻轻弹一下。别用大力回弹（0.5 以上），玻璃底栏会显得廉价 */
 @keyframes tab-pop {
-  0% { transform: scale(1); }
-  45% { transform: scale(1.12); }
-  100% { transform: scale(1); }
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 
 /* ── 进入 ── */
@@ -8976,19 +9003,33 @@ html[data-safe='1'] .backtotop {
 }
 
 .rows > .row:nth-child(1),
-.shop-grid > .shop-card:nth-child(1) { animation-delay: 0s; }
+.shop-grid > .shop-card:nth-child(1) {
+  animation-delay: 0s;
+}
 .rows > .row:nth-child(2),
-.shop-grid > .shop-card:nth-child(2) { animation-delay: 0.016s; }
+.shop-grid > .shop-card:nth-child(2) {
+  animation-delay: 0.016s;
+}
 .rows > .row:nth-child(3),
-.shop-grid > .shop-card:nth-child(3) { animation-delay: 0.032s; }
+.shop-grid > .shop-card:nth-child(3) {
+  animation-delay: 0.032s;
+}
 .rows > .row:nth-child(4),
-.shop-grid > .shop-card:nth-child(4) { animation-delay: 0.048s; }
+.shop-grid > .shop-card:nth-child(4) {
+  animation-delay: 0.048s;
+}
 .rows > .row:nth-child(5),
-.shop-grid > .shop-card:nth-child(5) { animation-delay: 0.064s; }
+.shop-grid > .shop-card:nth-child(5) {
+  animation-delay: 0.064s;
+}
 .rows > .row:nth-child(6),
-.shop-grid > .shop-card:nth-child(6) { animation-delay: 0.08s; }
+.shop-grid > .shop-card:nth-child(6) {
+  animation-delay: 0.08s;
+}
 .rows > .row:nth-child(n + 7),
-.shop-grid > .shop-card:nth-child(n + 7) { animation-delay: 0.096s; }
+.shop-grid > .shop-card:nth-child(n + 7) {
+  animation-delay: 0.096s;
+}
 
 .toast {
   animation: toast-in var(--mo-base) var(--mo-ease) backwards;
@@ -9001,7 +9042,9 @@ html[data-safe='1'] .backtotop {
 /* ── 按压回执 ── */
 
 .btn {
-  transition: transform var(--mo-quick) var(--mo-ease), filter var(--mo-quick) var(--mo-ease);
+  transition:
+    transform var(--mo-quick) var(--mo-ease),
+    filter var(--mo-quick) var(--mo-ease);
 }
 
 .btn:not(:disabled):active {
@@ -9009,7 +9052,9 @@ html[data-safe='1'] .backtotop {
 }
 
 .icon-btn {
-  transition: transform var(--mo-quick) var(--mo-ease), background-color var(--mo-quick) var(--mo-ease),
+  transition:
+    transform var(--mo-quick) var(--mo-ease),
+    background-color var(--mo-quick) var(--mo-ease),
     filter var(--mo-quick) var(--mo-ease);
 }
 
@@ -9025,7 +9070,9 @@ html[data-safe='1'] .backtotop {
 .shop-card,
 .actrow,
 .linkrow {
-  transition: transform var(--mo-quick) var(--mo-ease), background-color var(--mo-quick) var(--mo-ease);
+  transition:
+    transform var(--mo-quick) var(--mo-ease),
+    background-color var(--mo-quick) var(--mo-ease);
 }
 
 .row:active,
@@ -9042,8 +9089,11 @@ html[data-safe='1'] .backtotop {
 }
 
 .chip {
-  transition: transform var(--mo-quick) var(--mo-ease), background-color var(--mo-quick) var(--mo-ease),
-    color var(--mo-quick) var(--mo-ease), filter var(--mo-quick) var(--mo-ease);
+  transition:
+    transform var(--mo-quick) var(--mo-ease),
+    background-color var(--mo-quick) var(--mo-ease),
+    color var(--mo-quick) var(--mo-ease),
+    filter var(--mo-quick) var(--mo-ease);
 }
 
 .chip:active {
@@ -9076,7 +9126,9 @@ html[data-motion='snappy'] .file-row:active {
 
 /* 分段控件（热门的时间范围）切换时背景滑过去，不要硬切 */
 .seg button {
-  transition: background-color var(--mo-base) var(--mo-ease), color var(--mo-base) var(--mo-ease),
+  transition:
+    background-color var(--mo-base) var(--mo-ease),
+    color var(--mo-base) var(--mo-ease),
     box-shadow var(--mo-base) var(--mo-ease);
 }
 
@@ -9115,7 +9167,6 @@ html[data-motion='snappy'] .file-row:active {
 }
 
 /* ── 关闭：系统偏好与「动效：精简」都要能真的关掉 ── */
-
 
 /* 批量操作条从底栏后面升上来：它是「进入选择模式」的信号，硬切会让人一愣 */
 @keyframes bar-up {
@@ -10186,8 +10237,7 @@ html[data-form^='watch'] .lbconfirm .btn {
   border: 1px solid var(--line);
   border-radius: 16px;
   background:
-    radial-gradient(92% 130% at 2% 0%, rgba(var(--accent-rgb), 0.1), transparent 62%),
-    var(--surface);
+    radial-gradient(92% 130% at 2% 0%, rgba(var(--accent-rgb), 0.1), transparent 62%), var(--surface);
 }
 
 .about-tile {
@@ -10583,12 +10633,7 @@ html[data-form^='watch'] .about-ava {
     right: 0;
     bottom: -16px;
     height: 16px;
-    background: linear-gradient(
-      to bottom,
-      var(--surface) 0%,
-      var(--surface) 38%,
-      transparent 100%
-    );
+    background: linear-gradient(to bottom, var(--surface) 0%, var(--surface) 38%, transparent 100%);
     pointer-events: none;
   }
 
@@ -10681,4 +10726,199 @@ html[data-form^='watch'] .about-ava {
   border-radius: 8px;
   background: var(--bg-deep);
   overflow-x: auto;
+}
+
+/* 轻量 LaTeX 公式：由 latex-lite.ts 拼 HTML，无脚本、无外部字体 */
+.md-math {
+  margin: 8px 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-deep);
+  overflow-x: auto;
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.tex {
+  font-family: 'Cambria Math', 'STIX Two Math', Georgia, serif;
+  white-space: nowrap;
+}
+
+.tex-display {
+  display: block;
+  text-align: center;
+  font-size: 16px;
+}
+
+.tex-frac {
+  display: inline-flex;
+  flex-direction: column;
+  vertical-align: middle;
+  text-align: center;
+  margin: 0 2px;
+}
+
+.tex-num {
+  border-bottom: 1px solid var(--text);
+  padding: 0 3px 1px;
+  line-height: 1.2;
+}
+
+.tex-den {
+  padding: 1px 3px 0;
+  line-height: 1.2;
+}
+
+.tex-sqrt-body {
+  border-top: 1px solid var(--text);
+  padding: 1px 2px 0;
+  margin-left: 1px;
+}
+
+.tex-text {
+  font-style: normal;
+}
+
+/* ---------- 逐行归属（blame） ---------- */
+/* 段头：一行归属信息，下面的 .code-line 才显示逐行内容 */
+.blame-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  font-size: 9.5px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.blame-head.link {
+  cursor: pointer;
+}
+
+.blame-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+}
+
+.blame-sha {
+  flex: none;
+  color: var(--blue-text);
+}
+
+.blame-sub {
+  min-width: 0;
+  color: var(--text-dim);
+}
+
+
+/* ---------- diff 已看文件（#7） ---------- */
+.diff-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 10px;
+}
+
+.diff-progress {
+  font-size: 10.5px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+/* 原先是整条按钮，现在外层是容器：内层负责展开，左侧单独一颗勾选框 */
+.diff-head {
+  padding: 0;
+}
+
+.diff-head-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+
+.diff-viewed {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-left: 10px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: transparent;
+}
+
+.diff-viewed.on {
+  background: var(--blue-soft);
+  border-color: var(--blue-line-soft);
+  color: var(--blue);
+}
+
+.diff-viewed:disabled {
+  opacity: 0.5;
+}
+
+/* ---------- 离线发件箱（#5） ---------- */
+.outbox-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  font-size: 10.5px;
+  color: var(--amber);
+  background: var(--amber-bg);
+  border-top: 1px solid var(--amber-line);
+  border-bottom: 1px solid var(--amber-line);
+}
+
+.outbox-bar .linkbtn {
+  margin-left: auto;
+  flex: none;
+}
+
+.outbox-list {
+  padding: 2px 16px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.outbox-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+}
+
+.outbox-desc {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-2);
+}
+
+.outbox-state {
+  flex: none;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.outbox-state.bad {
+  color: var(--red-text);
+}
+
+.blame-head.link:focus-visible,
+.diff-head-main:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
 }

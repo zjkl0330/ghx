@@ -11,7 +11,6 @@ import {
   platformLabel,
   readClipboardText,
   shellKind,
-  unsupportedText,
 } from '../platform'
 import { CAPABILITY_LABEL, type Capability, type ShellKind } from '../platform/types'
 
@@ -51,7 +50,6 @@ describe('能力矩阵', () => {
 
   it('桌面与网页不会凭空多出手机专属能力', () => {
     const phoneOnly: Capability[] = [
-      'nativeDownload',
       'apkInstall',
       'immersive',
       'installedApps',
@@ -61,6 +59,10 @@ describe('能力矩阵', () => {
       'clipboardRead',
       'appState',
     ]
+    // 应用内下载在桌面走主进程 IPC（desktop-download.ts），手机走原生插件；
+    // 这里校验两条通道的矩阵：桌面有、网页没有。
+    expect(canOn('desktop', 'nativeDownload')).toBe(true)
+    expect(canOn('web', 'nativeDownload')).toBe(false)
     for (const cap of phoneOnly) {
       expect(canOn('desktop', cap)).toBe(false)
       expect(canOn('web', cap)).toBe(false)
@@ -79,13 +81,12 @@ describe('能力矩阵', () => {
 })
 
 describe('按当前壳降级', () => {
-  it('桌面壳：手机能力全是 false，平台名与错误文案对得上', async () => {
+  it('桌面壳：应用内下载可用，其余手机能力仍降级', async () => {
     vi.stubGlobal('ghxDesktop', { desktop: true })
     expect(shellKind()).toBe('desktop')
     expect(platformLabel()).toBe('desktop')
-    expect(can('nativeDownload')).toBe(false)
+    expect(can('nativeDownload')).toBe(true)
     expect(can('fileExport')).toBe(false)
-    expect(unsupportedText('desktop', 'nativeDownload')).toBe('当前环境（桌面版）不支持应用内下载')
     await expect(exitApp()).rejects.toThrow('当前环境（桌面版）不支持退出应用')
   })
 

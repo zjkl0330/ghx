@@ -10,6 +10,7 @@
  * 这里只做「怎么发」，协议细节在 webdav.ts。
  */
 import { DavError, type DavRequest, type DavResponse, type DavTransport } from './webdav'
+import { nativeHttpPlugin } from './platform/http'
 
 function isNative(): boolean {
   const cap = (globalThis as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor
@@ -26,7 +27,8 @@ const NATIVE_TIMEOUT = 20_000
  * 直接 request 就走 OkHttp —— 只影响这一条 WebDAV 通道。
  */
 const nativeSend: DavTransport = async (req: DavRequest): Promise<DavResponse> => {
-  const { CapacitorHttp } = await import('@capacitor/core')
+  const CapacitorHttp = await nativeHttpPlugin()
+  if (!CapacitorHttp) throw new Error('当前环境没有原生 HTTP 通道')
   try {
     const res = await CapacitorHttp.request({
       url: req.url,

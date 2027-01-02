@@ -10,6 +10,7 @@
  */
 
 import { resolveImageSrc } from './images'
+import { replaceShortcodes, replaceShortcodesOutsideCode } from './emoji-shortcode'
 
 /**
  * 行内片段。
@@ -71,6 +72,8 @@ export function inline(raw: string): string {
   s = s.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
   // 裸 HTML 标签（div / img / a / br 等）
   s = s.replace(/<\/?[a-zA-Z][^>]*>/g, ' ')
+  // emoji 短码：放在行内代码去反引号之前，代码里的 `:smile:` 保持原样
+  s = replaceShortcodesOutsideCode(s)
   // 行内代码
   s = s.replace(/`([^`]+)`/g, '$1')
   // 粗体、斜体、删除线
@@ -170,7 +173,9 @@ export function parseInline(raw: string): Span[] {
     i = best.at + best.len
   }
   flush()
-  return linkifySpans(out)
+  const spans = linkifySpans(out)
+  if (!spans.some((sp) => sp.t !== 'code' && sp.v.indexOf(':') >= 0)) return spans
+  return spans.map((sp) => (sp.t === 'code' ? sp : { ...sp, v: replaceShortcodes(sp.v) }))
 }
 
 /**

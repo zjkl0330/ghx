@@ -221,7 +221,10 @@ export interface RequestOpts {
 
 /** 请求计数：真发出去几次、省下来几次。只增不减，进程内存里，不做上报 */
 export interface RequestStats {
-  /** 真正打到网络的请求数 */
+  /**
+   * **走到 `fetch` 的次数**：内存/磁盘命中、并发合并不计，但一次业务请求里的
+   * 重试与匿名降级会各算一次（它们各自真的发了请求）。
+   */
   requests: number
   /** 内存缓存命中 */
   memoryHits: number
@@ -365,6 +368,8 @@ export class GitHubClient {
     const outer = init.signal
     // 调用方已经取消了，没必要真发出去
     if (outer?.aborted) throw abortError()
+    // 口径：走到 fetch 就算一次网络尝试（缓存命中与并发合并不到这里）
+    this.stats.requests += 1
     if (this.timeoutMs <= 0) return this.fetchImpl(url, init)
 
     const ctrl = new AbortController()
@@ -536,7 +541,8 @@ export class GitHubClient {
     init: RequestInit = {},
     opts: RequestOpts = {},
   ): Promise<Page<T>> {
-    this.stats.requests += 1
+    // requests 计数已挪到 fetchOnce：那里才是「真的走到网络」的唯一入口，
+    // 内存/磁盘命中与并发合并不应计入，重试与匿名降级各算一次。
     const method = (init.method ?? 'GET').toUpperCase()
     // 条件请求必须真的打网络（304 很便宜），所以不读缓存；但拿到新数据仍要写回去
     const readCache = method === 'GET' && !opts.fresh && !opts.conditional

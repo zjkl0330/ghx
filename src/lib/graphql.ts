@@ -86,14 +86,19 @@ function releasesOf(node: unknown): Pick<Release, 'draft' | 'assets'>[] | null {
   if (!rel || !Array.isArray(rel.nodes)) return null
   const out: Pick<Release, 'draft' | 'assets'>[] = []
   for (const raw of rel.nodes) {
-    const item = raw as { isDraft?: unknown; releaseAssets?: { nodes?: unknown } } | null
+    const item = raw as {
+      isDraft?: unknown
+      releaseAssets?: { nodes?: unknown }
+    } | null
     if (!item || typeof item !== 'object') return null
     const assets = item.releaseAssets?.nodes
     if (!Array.isArray(assets)) return null
     const list: Release['assets'] = []
     for (const a of assets) {
       const name = (a as { name?: unknown } | null)?.name
-      list.push({ name: typeof name === 'string' ? name : '' } as Release['assets'][number])
+      list.push({
+        name: typeof name === 'string' ? name : '',
+      } as Release['assets'][number])
     }
     out.push({ draft: item.isDraft === true, assets: list })
   }
@@ -142,9 +147,7 @@ export function parsePkgResponse(
       failed.push(full)
       return
     }
-    ok[full] = badgesOfAssets(
-      list.flatMap((r) => (r.draft ? [] : (r.assets ?? []).map((a) => a.name ?? ''))),
-    )
+    ok[full] = badgesOfAssets(list.flatMap((r) => (r.draft ? [] : (r.assets ?? []).map((a) => a.name ?? ''))))
   })
 
   return { ok, failed }
@@ -178,7 +181,10 @@ export async function queryRepoPkgs(
   for (const chunk of chunkRefs(valid, PKG_BATCH)) {
     try {
       const { data, errors } = await client.graphql(buildPkgQuery(chunk.map((c) => c.ref)))
-      const part = parsePkgResponse({ data, errors }, chunk.map((c) => c.full))
+      const part = parsePkgResponse(
+        { data, errors },
+        chunk.map((c) => c.full),
+      )
       Object.assign(ok, part.ok)
       failed.push(...part.failed)
     } catch {
@@ -337,10 +343,7 @@ export function buildStarListsQuery(): string {
   )
 }
 
-export function parseStarListsResponse(res: {
-  data?: unknown
-  errors?: GraphQLError[]
-}): StarList[] {
+export function parseStarListsResponse(res: { data?: unknown; errors?: GraphQLError[] }): StarList[] {
   const lists = obj(obj(res.data)?.viewer)?.lists
   const nodes = obj(lists)?.nodes
   if (!Array.isArray(nodes)) return []
@@ -395,6 +398,112 @@ export async function queryStarLists(
   if (!client.graphqlUrl) return null
   try {
     return parseStarListsResponse(await client.graphql(buildStarListsQuery()))
+  } catch {
+    return null
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * 逐行归属（blame）
+ *
+ * REST 没有 blame 端点，只有 GraphQL 的 `object(expression) → Commit.blame`。
+ * 拿不到就不回落，返回 null，由界面显式说「当前线路不提供 GraphQL」。
+ * ------------------------------------------------------------------ */
+
+/**
+ * 一段连续归属于同一提交的行。
+ *
+ * `start` / `end` 是 1 起、闭区间；`age` 1（最新）到 10（最旧），
+ * 与 GitHub 网页的渐变色档位同口径；`date` 是毫秒时间戳，解析不出给 0。
+ */
+export interface BlameRange {
+  start: number
+  end: number
+  age: number
+  sha: string
+  headline: string
+  author: string
+  date: number
+}
+
+/**
+ * 查询形状固定，owner / name / ref / path 一律走变量 ——
+ * 路径里会带引号、空格、中文，拼进查询串迟早转义漏一处。
+ */
+export function buildBlameQuery(): string {
+  return (
+    'query($o: String!, $n: String!, $ref: String!, $path: String!) {' +
+    ' repository(owner: $o, name: $n) {' +
+    ' object(expression: $ref) {' +
+    ' ... on Commit { blame(path: $path) { ranges {' +
+    ' startingLine endingLine age' +
+    ' commit { oid messageHeadline committedDate author { name user { login } } }' +
+    ' } } } } } }'
+  )
+}
+
+function clampAge(v: number): number {
+  return Math.min(10, Math.max(1, Math.round(v)))
+}
+
+/**
+ * 解析 blame 响应。
+ *
+ * 结构缺失返回 null（没问到），`ranges` 为空数组返回 []（确实没数据）。
+ * 单段形状不对就跳过，不让一条脏数据把整份 blame 打没。
+ */
+export function parseBlameResponse(res: { data?: unknown; errors?: GraphQLError[] }): BlameRange[] | null {
+  const repo = obj(obj(res.data)?.repository)
+  const commit = obj(obj(repo?.object))
+  const blame = obj(commit?.blame)
+  const ranges = blame?.ranges
+  if (!Array.isArray(ranges)) return null
+  const out: BlameRange[] = []
+  for (const raw of ranges) {
+    const r = obj(raw)
+    if (!r) continue
+    const start = Math.round(num(r.startingLine))
+    const end = Math.round(num(r.endingLine))
+    if (start < 1 || end < start) continue
+    const c = obj(r.commit)
+    if (!c) continue
+    const author = obj(c.author)
+    const login = str(obj(author?.user)?.login)
+    const dateText = str(c.committedDate)
+    const parsed = dateText ? Date.parse(dateText) : NaN
+    const ageNum = typeof r.age === 'number' && Number.isFinite(r.age) ? r.age : 5
+    out.push({
+      start,
+      end,
+      age: clampAge(ageNum),
+      sha: str(c.oid),
+      headline: str(c.messageHeadline),
+      author: login || str(author?.name),
+      date: Number.isFinite(parsed) ? parsed : 0,
+    })
+  }
+  return out
+}
+
+/**
+ * 取一个文件的逐行归属。`graphqlUrl` 为空、或响应里没有 blame 结构时返回 null。
+ */
+export async function queryBlame(
+  client: Pick<GitHubClient, 'graphql' | 'graphqlUrl'>,
+  owner: string,
+  name: string,
+  ref: string,
+  path: string,
+): Promise<BlameRange[] | null> {
+  if (!client.graphqlUrl) return null
+  try {
+    const res = await client.graphql(buildBlameQuery(), {
+      o: owner,
+      n: name,
+      ref: ref || 'HEAD',
+      path,
+    })
+    return parseBlameResponse(res)
   } catch {
     return null
   }

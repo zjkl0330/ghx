@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { mergeInboxes, combinedUnread, type CombinedThread } from '../lib/combined-inbox'
-import type { GitHubClient } from '../lib/api'
+import { isNetworkError, type GitHubClient } from '../lib/api'
 import {
   canUseNotifications,
   filterThreads,
@@ -20,6 +20,36 @@ import {
 } from '../lib/notifications'
 import { relTime } from '../lib/format'
 import { decideNotifSwipe } from '../lib/notif-gesture'
+import {
+  GUEST_SNOOZE_ID,
+  SNOOZE_PRESETS,
+  addSnooze,
+  findSnooze,
+  isSnoozed,
+  loadSnoozes,
+  pruneSnoozes,
+  removeSnooze,
+  saveSnoozes,
+  snoozeLeftText,
+  snoozeUntil,
+  type NotifSnooze,
+} from '../lib/notif-snooze'
+import type { KV } from '../lib/storage'
+import {
+  GUEST_OUTBOX_ID,
+  addOutbox,
+  classifyOutboxError,
+  failOutboxItem,
+  loadOutbox,
+  markSending,
+  nextDue,
+  retryOutboxItem,
+  discardOutboxItem,
+  describeOutbox,
+  saveOutbox,
+  type OutboxDraft,
+  type OutboxItem,
+} from '../lib/outbox'
 import { UndoQueue, type UndoEntry } from '../lib/undo-queue'
 import { PageHeader, PageState } from './PageHeader'
 import { Icon } from './icons'
@@ -63,6 +93,9 @@ export function NotificationsPage(p: {
   reloadKey?: number
   /** 多账号合并收件箱：不传则退回上面的单账号 client */
   accounts?: Array<{ id: string; label: string; client: GitHubClient | null; supported: boolean }>
+  /** 暂缓清单的落盘入口：不传就只留内存 */
+  kv?: KV | null
+  tokenId?: string
 }) {
   const [items, setItems] = useState<CombinedThread[]>([])
   const [accountFilter, setAccountFilter] = useState<string | null>(null)
@@ -87,6 +120,144 @@ export function NotificationsPage(p: {
   const undoRef = useRef<UndoQueue | null>(null)
   if (!undoRef.current) undoRef.current = new UndoQueue(5000, () => setUndoEntry(null))
   const swipeStart = useRef<{ id: string; x: number; y: number; t: number } | null>(null)
+  /** 本地暂缓清单：藏起来的通知，到点自动回来 */
+  const [snoozes, setSnoozes] = useState<NotifSnooze[]>([])
+  /** 展开暂缓设置的那条通知 id */
+  const [snoozeFor, setSnoozeFor] = useState<string | null>(null)
+  /** 只看暂缓中的那些 */
+  const [snoozedOnly, setSnoozedOnly] = useState(false)
+  const [clock, setClock] = useState(() => Date.now())
+  const snoozeToken = p.tokenId || GUEST_SNOOZE_ID
+
+  /**
+   * 离线发件箱：断网时把「已读 / 完成 / 评论」之类先记下来，联网后按顺序补发。
+   * 只影响本机，不上传任何东西；失败留在列表里，等用户重试或丢弃。
+   */
+  const [outbox, setOutbox] = useState<OutboxItem[]>([])
+  const [outboxBusy, setOutboxBusy] = useState(false)
+  /** 展开离线队列明细 */
+  const [outboxOpen, setOutboxOpen] = useState(false)
+  const outboxToken = p.tokenId || GUEST_OUTBOX_ID
+  const flushingRef = useRef(false)
+  /** 队列的最新一份：并发入队与补发同时发生时不互相覆盖 */
+  const outboxRef = useRef<OutboxItem[]>([])
+
+  /** 统一写状态：内存 ref、界面、落盘三处一起更新 */
+  function commitOutbox(next: OutboxItem[]): void {
+    outboxRef.current = next
+    setOutbox(next)
+    void saveOutbox(p.kv ?? null, outboxToken, next)
+  }
+
+  /** 把一个动作塞进发件箱（不立刻发）。返回是否是重复点击 */
+  function enqueue(draft: OutboxDraft, doneLabel: string): void {
+    const { list, deduped } = addOutbox(outboxRef.current, draft, Date.now(), draft.account ?? null)
+    if (deduped) return
+    commitOutbox(list)
+    p.onToast(`${doneLabel}：已离线排队，联网后自动发出`)
+  }
+
+  /** 把一条排队项发给 GitHub。只处理通知页会排的那几类 */
+  async function sendQueued(item: OutboxItem): Promise<void> {
+    const c = clientOf(item.account ?? '') ?? p.client
+    if (!c) throw new Error('这个账号当前没有连接')
+    switch (item.kind) {
+      case 'read':
+        if (!item.threadId) throw new Error('缺少通知 id')
+        await markThreadRead(c, item.threadId)
+        return
+      case 'done':
+        if (!item.threadId) throw new Error('缺少通知 id')
+        await markThreadDone(c, item.threadId)
+        return
+      default:
+        // 这个页面只会排「已读 / 完成」；别的类型留着也不该自动重发，按永久失败处理
+        throw Object.assign(new Error('这种操作暂不支持离线补发'), { status: 422 })
+    }
+  }
+
+  /** 把到点的排队项按顺序发出去；发成功的移除，失败的按类别重试或停下 */
+  async function flushOutbox(): Promise<void> {
+    if (flushingRef.current) return
+    flushingRef.current = true
+    setOutboxBusy(true)
+    try {
+      for (let guard = 0; guard < 20; guard++) {
+        const list = outboxRef.current
+        const item = nextDue(list, Date.now())
+        if (!item) break
+        commitOutbox(markSending(list, item.id))
+        try {
+          await sendQueued(item)
+          commitOutbox(outboxRef.current.filter((it) => it.id !== item.id))
+        } catch (err) {
+          const after = failOutboxItem(outboxRef.current, item.id, classifyOutboxError(err), Date.now())
+          commitOutbox(after)
+          // 可能已到达但查不回来的那种：停在原地等用户确认，不再空转
+          const now = after.find((it) => it.id === item.id)
+          if (now && now.error == null && now.uncertain) break
+        }
+      }
+    } finally {
+      flushingRef.current = false
+      setOutboxBusy(false)
+    }
+  }
+
+  // 读回该账号的排队项；换号 / 锁屏后读到的是另一份（或空）
+  useEffect(() => {
+    let cancelled = false
+    void loadOutbox(p.kv ?? null, outboxToken).then((list) => {
+      if (cancelled) return
+      outboxRef.current = list
+      setOutbox(list)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [p.kv, outboxToken])
+
+  // 恢复联网就自动补发一次；组件卸载时摘掉监听
+  useEffect(() => {
+    const onOnline = () => void flushOutbox()
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+    // flushOutbox 每次渲染都是新函数，这里只看「有没有东西要发」
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outbox.length])
+
+  // 一进来就已经联网、且上次留了待发项：直接补一轮，不用等用户点「现在发送」
+  useEffect(() => {
+    if (outbox.length === 0) return
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+    if (outbox.every((it) => it.error != null || it.notBefore > Date.now())) return
+    void flushOutbox()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outbox.length])
+
+  // 退避到点后自动再试：没有这个定时器，失败一次要等用户点按钮
+  useEffect(() => {
+    const due = outbox.filter((it) => it.error == null).map((it) => it.notBefore)
+    if (due.length === 0) return
+    // 多等 200ms：定时器可能比墙钟早醒几毫秒，那会儿条目还没到点，白跑一轮又没人再叫它
+    const wait = Math.max(0, Math.min(...due) - Date.now()) + 200
+    const t = window.setTimeout(() => void flushOutbox(), wait)
+    return () => window.clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outbox])
+
+  /** 用户点重试：清掉错误并马上发一轮 */
+  function retryOutbox(id: string) {
+    commitOutbox(retryOutboxItem(outboxRef.current, id, Date.now()))
+    void flushOutbox()
+  }
+
+  function discardOutbox(id: string) {
+    commitOutbox(discardOutboxItem(outboxRef.current, id))
+  }
+
+  const pendingCount = outbox.filter((it) => it.error == null).length
+  const failedCount = outbox.filter((it) => it.error != null).length
 
   const combined = !!p.accounts && p.accounts.length > 0
   const supported = combined || canUseNotifications(p.scopes, p.tokenKind)
@@ -153,6 +324,24 @@ export function NotificationsPage(p: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.reloadKey])
 
+  // 暂缓清单跟着账号走：换号后重新读对方的
+  useEffect(() => {
+    let cancelled = false
+    void loadSnoozes(p.kv ?? null, snoozeToken).then((list) => {
+      if (!cancelled) setSnoozes(list)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [p.kv, snoozeToken])
+
+  // 有暂缓条目时每 30 秒走一格，到点的自动回收到收件箱
+  useEffect(() => {
+    if (snoozes.length === 0) return
+    const t = setInterval(() => setClock(Date.now()), 30_000)
+    return () => clearInterval(t)
+  }, [snoozes.length])
+
   /** 点铃铛先拉一次真实状态：默认假定「已订阅」会把没订阅的人越点越错 */
   async function openSub(t: CombinedThread) {
     if (subFor === t.thread.id) {
@@ -183,7 +372,7 @@ export function NotificationsPage(p: {
     }, next ? '已订阅这条' : '已取消订阅这条')
   }
 
-  async function act(fn: () => Promise<unknown>, ok: string) {
+  async function act(fn: () => Promise<unknown>, ok: string, offline?: OutboxDraft) {
     if (busy) return
     setBusy(true)
     try {
@@ -191,7 +380,23 @@ export function NotificationsPage(p: {
       p.onToast(ok)
       await load(true)
     } catch (err) {
-      p.onToast((err as Error).message)
+      if (offline && isNetworkError(err)) {
+        enqueue(offline, ok)
+        // 断网时重拉只会再失败一次：本地先按排队的动作改界面
+        if (offline.kind === 'done' && offline.threadId) {
+          const id = offline.threadId
+          const left = items.filter((x) => x.thread.id !== id)
+          setItems(left)
+          p.onUnread(combinedUnread(left))
+        } else if (offline.kind === 'read' && offline.threadId) {
+          const id = offline.threadId
+          const next = items.map((x) => (x.thread.id === id ? { ...x, thread: { ...x.thread, unread: false } } : x))
+          setItems(next)
+          p.onUnread(combinedUnread(next))
+        }
+      } else {
+        p.onToast((err as Error).message)
+      }
     } finally {
       setBusy(false)
     }
@@ -245,6 +450,21 @@ export function NotificationsPage(p: {
         })
       }
     } catch (err) {
+      // 只有「完成」与「标已读」能离线排队；标未读走的是重新订阅，语义不同，失败就回滚
+      const canQueue = action === 'done' || (action === 'read' && t.thread.unread)
+      if (isNetworkError(err) && canQueue) {
+        // 断网：记进发件箱，界面先按成功处理，联网后自动补
+        enqueue(
+          {
+            kind: action === 'done' ? 'done' : 'read',
+            threadId: t.thread.id,
+            account: t.accountId || p.tokenId || null,
+          },
+          action === 'done' ? '标记完成' : '标记已读',
+        )
+        setBusy(false)
+        return
+      }
       setItems(before)
       p.onUnread(combinedUnread(before))
       p.onToast((err as Error).message)
@@ -262,6 +482,32 @@ export function NotificationsPage(p: {
     })
   }
 
+  /** 存一份暂缓清单：内存 + 落盘 */
+  function persistSnoozes(next: NotifSnooze[]) {
+    setSnoozes(next)
+    void saveSnoozes(p.kv ?? null, snoozeToken, next)
+  }
+
+  /** 把一条通知暂缓到 key 对应的时长，到点自动回到收件箱 */
+  function snoozeThread(id: string, key: string) {
+    const nowMs = Date.now()
+    const until = snoozeUntil(nowMs, key)
+    if (until === null) return
+    const prev = pruneSnoozes(snoozes, nowMs)
+    persistSnoozes(addSnooze(prev, id, until))
+    setSnoozeFor(null)
+    p.onToast(`已暂缓，${snoozeLeftText(until, nowMs)}回来`)
+    rememberUndo('暂缓通知', async () => {
+      setSnoozes(prev)
+      await saveSnoozes(p.kv ?? null, snoozeToken, prev)
+    })
+  }
+
+  function unsnoozeThread(id: string) {
+    persistSnoozes(removeSnooze(snoozes, id))
+    p.onToast('已恢复显示')
+  }
+
   async function batchDone() {
     if (selected.size === 0 || busy) return
     const rows = items.filter((x) => selected.has(x.thread.id))
@@ -275,8 +521,19 @@ export function NotificationsPage(p: {
         const c = clientOf(row.accountId)
         if (!c) throw new Error('账号未连接')
         await markThreadDone(c, row.thread.id)
-      } catch {
-        failed += 1
+      } catch (err) {
+        if (isNetworkError(err)) {
+          enqueue(
+            {
+              kind: 'done',
+              threadId: row.thread.id,
+              account: row.accountId || p.tokenId || null,
+            },
+            '标记完成',
+          )
+        } else {
+          failed += 1
+        }
       }
     }
     if (failed > 0) setItems(before)
@@ -347,9 +604,17 @@ export function NotificationsPage(p: {
 
   const picked = REASON_FILTERS.find((f) => f.key === reason) ?? null
   const accountShown = accountFilter ? items.filter((x) => x.accountId === accountFilter) : items
-  const shown = filterThreads(accountShown.map((x) => x.thread), { unreadOnly, reasons: picked?.reasons })
+  const live = pruneSnoozes(snoozes, clock)
+  const snoozedCount = accountShown.filter((x) => isSnoozed(live, x.thread.id, clock)).length
+  const baseRows = accountShown.filter((x) =>
+    snoozedOnly ? isSnoozed(live, x.thread.id, clock) : !isSnoozed(live, x.thread.id, clock),
+  )
+  const shown = filterThreads(baseRows.map((x) => x.thread), {
+    unreadOnly: snoozedOnly ? false : unreadOnly,
+    reasons: picked?.reasons,
+  })
   const shownSet = new Set(shown.map((t) => t.id))
-  const shownRows = accountShown.filter((x) => shownSet.has(x.thread.id))
+  const shownRows = baseRows.filter((x) => shownSet.has(x.thread.id))
   const groups = groupByRepo(shown)
   const unread = combinedUnread(items)
 
@@ -385,6 +650,43 @@ export function NotificationsPage(p: {
           onClick: () => void act(() => markAllRead(p.client!), '已全部标记为已读'),
         }}
       />
+
+      {(pendingCount > 0 || failedCount > 0) && (
+        <>
+          <div className="outbox-bar">
+            {pendingCount > 0 ? `离线待发 ${pendingCount} 条` : '没有待发的离线操作'}
+            {failedCount > 0 ? ` · ${failedCount} 条需要处理` : ''}
+            <button
+              className="linkbtn"
+              disabled={outboxBusy || pendingCount === 0}
+              onClick={() => void flushOutbox()}
+            >
+              {outboxBusy ? '发送中…' : '现在发送'}
+            </button>
+            <button className="linkbtn" onClick={() => setOutboxOpen((v) => !v)}>
+              {outboxOpen ? '收起明细' : '明细'}
+            </button>
+          </div>
+          {outboxOpen && (
+            <div className="outbox-list">
+              {outbox.map((it) => (
+                <div className="outbox-item" key={it.id}>
+                  <span className="outbox-desc ellipsis">{describeOutbox(it)}</span>
+                  <span className={`outbox-state${it.error ? ' bad' : ''}`}>
+                    {it.error ? it.error : it.signIn ? '需要重新登录' : it.uncertain ? '不确定是否已发出' : '等待发送'}
+                  </span>
+                  <button className="btn ghost tiny" onClick={() => retryOutbox(it.id)} disabled={outboxBusy}>
+                    重试
+                  </button>
+                  <button className="btn ghost tiny" onClick={() => discardOutbox(it.id)}>
+                    丢弃
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
 
       {selectMode && (
         <div className="multi-head" style={{ padding: '8px 16px 0' }}>
@@ -425,12 +727,29 @@ export function NotificationsPage(p: {
 
       <div className="page" style={{ marginTop: 0 }}>
         <div className="seg" style={{ margin: '8px 16px 0' }}>
-          <button className={unreadOnly ? 'on' : ''} onClick={() => setUnreadOnly(true)}>
+          <button
+            className={!snoozedOnly && unreadOnly ? 'on' : ''}
+            onClick={() => {
+              setSnoozedOnly(false)
+              setUnreadOnly(true)
+            }}
+          >
             未读 {unread > 0 ? `· ${unread}` : ''}
           </button>
-          <button className={!unreadOnly ? 'on' : ''} onClick={() => setUnreadOnly(false)}>
+          <button
+            className={!snoozedOnly && !unreadOnly ? 'on' : ''}
+            onClick={() => {
+              setSnoozedOnly(false)
+              setUnreadOnly(false)
+            }}
+          >
             全部
           </button>
+          {live.length > 0 && (
+            <button className={snoozedOnly ? 'on' : ''} onClick={() => setSnoozedOnly(!snoozedOnly)}>
+              暂缓 {snoozedCount}
+            </button>
+          )}
         </div>
 
         {combined && (p.accounts?.length ?? 0) > 1 && (
@@ -463,7 +782,10 @@ export function NotificationsPage(p: {
               全部原因
             </button>
             {REASON_FILTERS.map((f) => {
-              const n = filterThreads(accountShown.map((x) => x.thread), { unreadOnly, reasons: f.reasons }).length
+              const n = filterThreads(baseRows.map((x) => x.thread), {
+                unreadOnly: snoozedOnly ? false : unreadOnly,
+                reasons: f.reasons,
+              }).length
               return (
                 <button
                   key={f.key}
@@ -485,11 +807,13 @@ export function NotificationsPage(p: {
           onRetry={() => void load()}
           empty={
             shown.length === 0
-              ? picked
-                ? `没有「${picked.label}」的通知`
-                : unreadOnly
-                  ? '没有未读通知'
-                  : '收件箱是空的'
+              ? snoozedOnly
+                ? '没有暂缓中的通知'
+                : picked
+                  ? `没有「${picked.label}」的通知`
+                  : unreadOnly
+                    ? `没有未读通知${snoozedCount > 0 ? `（${snoozedCount} 条在暂缓中）` : ''}`
+                    : `收件箱是空的${snoozedCount > 0 ? `（${snoozedCount} 条在暂缓中）` : ''}`
               : undefined
           }
         />
@@ -505,6 +829,7 @@ export function NotificationsPage(p: {
               if (!row) return null
               const meta = subjectMeta(t.subject.type)
               const sub = subState[t.id]
+              const sn = findSnooze(live, t.id, clock)
               const client = clientOf(row.accountId)
               return (
                 <Fragment key={`${row.accountId}:${t.id}`}>
@@ -541,7 +866,12 @@ export function NotificationsPage(p: {
                         toggleSelected(t.id)
                         return
                       }
-                      if (t.unread && client) void act(() => markThreadRead(client, t.id), '已标记已读')
+                      if (t.unread && client)
+                        void act(() => markThreadRead(client, t.id), '已标记已读', {
+                          kind: 'read',
+                          threadId: t.id,
+                          account: row.accountId || p.tokenId || null,
+                        })
                       p.onOpen(t)
                     }}
                   >
@@ -551,6 +881,7 @@ export function NotificationsPage(p: {
                     <span className="row-meta">
                       {combined && row.label ? `${row.label} · ` : ''}
                       {meta.label} · {reasonText(t.reason)} · {relTime(t.updated_at)}
+                      {sn ? ` · 已暂缓（${snoozeLeftText(sn.until, clock)}）` : ''}
                     </span>
                   </div>
                   <button
@@ -570,9 +901,21 @@ export function NotificationsPage(p: {
                       if (client) await markThreadDone(client, t.id)
                       setItems((cur) => cur.filter((x) => !(x.accountId === row.accountId && x.thread.id === t.id)))
                       p.onUnread(combinedUnread(items.filter((x) => !(x.accountId === row.accountId && x.thread.id === t.id))))
-                    }, '已移出收件箱')}
+                    }, '已移出收件箱', {
+                      kind: 'done',
+                      threadId: t.id,
+                      account: row.accountId || p.tokenId || null,
+                    })}
                   >
                     <Icon name="check" size={16} />
+                  </button>
+                  <button
+                    className="icon-btn"
+                    aria-label={sn ? '调整暂缓' : '暂缓'}
+                    aria-expanded={snoozeFor === t.id}
+                    onClick={() => setSnoozeFor(snoozeFor === t.id ? null : t.id)}
+                  >
+                    <Icon name="clock" size={15} />
                   </button>
                 </div>
 
@@ -602,6 +945,28 @@ export function NotificationsPage(p: {
                     )}
                   </div>
                 )}
+
+                {snoozeFor === t.id && (
+                  <div className="labelpick">
+                    <div className="hint" style={{ marginTop: 0 }}>
+                      {sn
+                        ? `已暂缓：${snoozeLeftText(sn.until, clock)}回来。只在本机藏起来，不改 GitHub 上的已读或订阅状态。`
+                        : '暂缓后这条从收件箱里藏起来，到点自动回来。'}
+                    </div>
+                    <div className="chips" style={{ padding: 0, marginTop: 6 }}>
+                      {sn && (
+                        <button className="chip" onClick={() => unsnoozeThread(t.id)}>
+                          恢复显示
+                        </button>
+                      )}
+                      {SNOOZE_PRESETS.map((s) => (
+                        <button key={s.key} className="chip" onClick={() => snoozeThread(t.id, s.key)}>
+                          {s.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 </Fragment>
               )
             })}
@@ -611,7 +976,7 @@ export function NotificationsPage(p: {
         <div className="hint" style={{ padding: '4px 16px 24px' }}>
           右滑标记完成、左滑切换已读；长按或点「多选」可批量处理。
           标记完成（✓）会让这条通知不再出现在收件箱里，等同于网页上的 Done；
-          铃铛只管这一条要不要继续提醒。点标题会跳到对应的 Issue / PR。
+          铃铛只管这一条要不要继续提醒；时钟是本地暂缓，到点自动回来。点标题会跳到对应的 Issue / PR。
         </div>
         {!selectMode && items.length > 0 && (
           <div style={{ padding: '0 16px 12px' }}>

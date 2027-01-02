@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { GitHubClient } from '../lib/api'
 import {
   deleteFile,
@@ -39,7 +39,8 @@ import {
   type CodePrefs,
 } from '../lib/code-view'
 import { copyText } from '../lib/clipboard'
-import { baseName, formatBytes, pathSegments } from '../lib/format'
+import { queryBlame, type BlameRange } from '../lib/graphql'
+import { baseName, formatBytes, pathSegments, shortDate } from '../lib/format'
 import { mirrorImage } from '../lib/images'
 import { openExternal } from '../lib/update'
 import { PageHeader, PageState } from './PageHeader'
@@ -146,10 +147,16 @@ export function CodePage(p: {
   initialFind?: string
   /** 文件操作面板 / 查找栏开着时，返回键先收它们，而不是退整个仓库页 */
   registerBack?: (fn: () => boolean) => () => void
+  /** blame 的提交头点进去：打开这条提交。不传就只显示、不可点 */
+  onOpenCommit?: (sha: string) => void
 }) {
   const [kind, setKind] = useState<'dir' | 'file' | 'binary' | 'image' | 'unknown'>('unknown')
   const [items, setItems] = useState<ContentItem[]>([])
-  const [file, setFile] = useState<{ item: ContentItem; text: string; truncated: boolean } | null>(null)
+  const [file, setFile] = useState<{
+    item: ContentItem
+    text: string
+    truncated: boolean
+  } | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   /** 阅读偏好：字号与折行，落 localStorage，换文件不重置 */
@@ -165,7 +172,12 @@ export function CodePage(p: {
    * 换文件时清回文档视图：这一份看了源码，下一份不该继承这个选择。
    */
   const [raw, setRaw] = useState(p.startRaw === true)
-  const isDocFile = wantsDocView({ kind: 'code', owner: p.owner, repo: p.repo, path: p.path })
+  const isDocFile = wantsDocView({
+    kind: 'code',
+    owner: p.owner,
+    repo: p.repo,
+    path: p.path,
+  })
   // 换文件时清回文档视图：这一份看了源码，下一份不该继承这个选择。
   // 首帧不重置 —— 从文档页点「看源码」进来的那一跳，`startRaw` 要留住。
   const rawPath = useRef(p.path)
@@ -189,6 +201,51 @@ export function CodePage(p: {
   const [query, setQuery] = useState('')
   const [hitIdx, setHitIdx] = useState(0)
   const hitLineRef = useRef<HTMLDivElement | null>(null)
+  /**
+   * 逐行归属（blame）。开关只影响代码视图，进文档态自动失效。
+   * 数据独立拉取、独立状态 —— 不塞进 `load()` 的 Promise.all，
+   * 否则拿不到 blame 会把整个文件一起判失败。
+   */
+  const [blameOn, setBlameOn] = useState(false)
+  const [blame, setBlame] = useState<BlameRange[] | null>(null)
+  const [blameErr, setBlameErr] = useState<string | null>(null)
+  const [blameLoading, setBlameLoading] = useState(false)
+  /** 点「重试」时自增，触发下面那个 effect 重新拉 */
+  const [blameSeq, setBlameSeq] = useState(0)
+
+  useEffect(() => {
+    if (!blameOn) {
+      setBlame(null)
+      setBlameErr(null)
+      setBlameLoading(false)
+      return
+    }
+    // 文档态（不显示代码行）不拉 blame，切到「看源码」时那个 raw 变了会再进来
+    if (isDocFile && !raw) return
+    if (!p.client || kind !== 'file') return
+    if (!p.client.graphqlUrl) {
+      setBlame(null)
+      setBlameLoading(false)
+      setBlameErr('blame 需要 GraphQL：当前线路不是官方 API 地址，换回官方线路再看')
+      return
+    }
+    let cancelled = false
+    setBlameLoading(true)
+    setBlameErr(null)
+    setBlame(null)
+    void queryBlame(p.client, p.owner, p.repo, p.ref || 'HEAD', p.path).then((list) => {
+      if (cancelled) return
+      setBlameLoading(false)
+      if (!list) {
+        setBlameErr('拿不到逐行归属：接口没返回 blame 数据（文件太大或查询被拒），稍后重试')
+        return
+      }
+      setBlame(list)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [blameOn, blameSeq, p.client, p.owner, p.repo, p.ref, p.path, kind, file?.item.sha, isDocFile, raw])
 
   useEffect(() => {
     if ((!sheetOpen && !findOpen) || !p.registerBack) return
@@ -204,7 +261,28 @@ export function CodePage(p: {
   }, [sheetOpen, findOpen, p.registerBack])
 
   const lines = useMemo(() => (file ? withLineNumbers(file.text) : []), [file])
-  const hits = useMemo(() => (findOpen ? findHits(lines.map((l) => l.text), query) : []), [findOpen, lines, query])
+  /** 行号 → 它归属的那一段（blame 关闭时恒为空表） */
+  const blameAt = useMemo(() => {
+    const m = new Map<number, BlameRange>()
+    if (!blameOn || !blame) return m
+    for (const r of blame) {
+      const lo = Math.max(1, r.start)
+      // 响应可能比实际行数长（文件被截断），只铺到真实最后一行
+      const hi = Math.min(r.end, lines.length)
+      for (let n = lo; n <= hi; n++) m.set(n, r)
+    }
+    return m
+  }, [blameOn, blame, lines.length])
+  const hits = useMemo(
+    () =>
+      findOpen
+        ? findHits(
+            lines.map((l) => l.text),
+            query,
+          )
+        : [],
+    [findOpen, lines, query],
+  )
   const hitMap = useMemo(() => groupHitsByLine(hits), [hits])
   const curIndex = hits.length === 0 ? -1 : Math.min(Math.max(hitIdx, 0), hits.length - 1)
   const curHit = curIndex >= 0 ? hits[curIndex] : undefined
@@ -417,7 +495,10 @@ export function CodePage(p: {
                   onClick={() => (it.type === 'dir' ? p.onOpenDir(it.path) : p.onOpenFile(it.path))}
                 >
                   <span className="file-ic">
-                    <Icon name={it.type === 'dir' ? 'folder' : it.type === 'submodule' ? 'package' : 'file'} size={16} />
+                    <Icon
+                      name={it.type === 'dir' ? 'folder' : it.type === 'submodule' ? 'package' : 'file'}
+                      size={16}
+                    />
                   </span>
                   <span className="row-main">
                     <span className="row-l1">
@@ -532,6 +613,15 @@ export function CodePage(p: {
               </span>
               <button
                 className="icon-btn"
+                onClick={() => setBlameOn((on) => !on)}
+                aria-label="逐行归属"
+                title="逐行归属（blame）"
+                style={blameOn ? { color: 'var(--blue)' } : undefined}
+              >
+                <Icon name="user" size={16} />
+              </button>
+              <button
+                className="icon-btn"
                 onClick={() => {
                   setFindOpen((on) => !on)
                   if (findOpen) setQuery('')
@@ -602,41 +692,105 @@ export function CodePage(p: {
               </div>
             )}
 
-            {file.truncated && (
-              <div className="warnbox slim">文件太大，只显示了前一部分</div>
+            {file.truncated && <div className="warnbox slim">文件太大，只显示了前一部分</div>}
+            {blameOn && blameLoading && (
+              <div className="hint" style={{ padding: '8px 16px 0' }}>
+                正在查逐行归属…
+              </div>
+            )}
+            {blameOn && !blameLoading && blameErr && (
+              <div className="warnbox slim">
+                {blameErr}
+                <button className="warn-retry" onClick={() => setBlameSeq((n) => n + 1)}>
+                  重试
+                </button>
+              </div>
+            )}
+            {blameOn && !blameLoading && blame && blame.length === 0 && (
+              <div className="hint" style={{ padding: '8px 16px 0' }}>
+                这个文件没有逐行归属信息
+              </div>
             )}
             <div
-              className={`codeview${prefs.wrap ? ' wrap' : ''}`}
+              className={`codeview${prefs.wrap ? ' wrap' : ''}${blameOn ? ' has-blame' : ''}`}
               style={{ fontSize: `${prefs.size}px` }}
             >
               {lines.map((l, i) => {
                 const onLine = hitMap.get(i)
                 const isCur = curHit?.line === i
+                const br = blameAt.get(l.no)
+                // 只有一段的第一行才出段头，不然每行都重复同一串信息
+                const prev = blameOn && l.no > 1 ? blameAt.get(l.no - 1) : undefined
+                const head = blameOn && br && (!prev || prev.start !== br.start) ? br : null
                 return (
-                  <div
-                    className={`code-line${onLine ? ' has-hit' : ''}${isCur ? ' cur-hit' : ''}`}
-                    key={l.no}
-                    ref={isCur ? hitLineRef : undefined}
-                  >
-                    <span className="code-no">{l.no}</span>
-                    <span className="code-text">
-                      {onLine
-                        ? splitHighlight(l.text, onLine).map((seg, k) =>
-                            seg.hit ? (
-                              <mark key={k} className="hit">
-                                {seg.text}
-                              </mark>
-                            ) : (
-                              <span key={k}>{seg.text}</span>
-                            ),
-                          )
-                        : l.text || '\u00a0'}
-                    </span>
-                  </div>
+                  <Fragment key={l.no}>
+                    {head && (
+                      <div
+                        className={`blame-head${p.onOpenCommit && head.sha ? ' link' : ''}`}
+                        role={p.onOpenCommit && head.sha ? 'button' : undefined}
+                        tabIndex={p.onOpenCommit && head.sha ? 0 : undefined}
+                        onClick={p.onOpenCommit && head.sha ? () => p.onOpenCommit?.(head.sha) : undefined}
+                        onKeyDown={
+                          p.onOpenCommit && head.sha
+                            ? (e) => {
+                                if (e.key !== 'Enter' && e.key !== ' ') return
+                                e.preventDefault()
+                                p.onOpenCommit?.(head.sha)
+                              }
+                            : undefined
+                        }
+                      >
+                        <span
+                          className="blame-dot"
+                          style={{
+                            background: `color-mix(in srgb, var(--blue) ${Math.round(
+                              100 - ((head.age - 1) / 9) * 75,
+                            )}%, transparent)`,
+                          }}
+                        />
+                        <span className="blame-sha mono">{head.sha.slice(0, 7) || '—'}</span>
+                        <span className="blame-sub ellipsis">
+                          {head.author || '未知'} ·{' '}
+                          {shortDate(head.date ? new Date(head.date).toISOString() : null)}
+                          {head.headline ? ` · ${head.headline}` : ''}
+                        </span>
+                      </div>
+                    )}
+                    <div
+                      className={`code-line${onLine ? ' has-hit' : ''}${isCur ? ' cur-hit' : ''}${
+                        br ? ' blame-row' : ''
+                      }`}
+                      ref={isCur ? hitLineRef : undefined}
+                      style={
+                        br && !onLine && !isCur
+                          ? {
+                              // age 1 最新（强调色）→ 10 最旧（淡出到透明），与 tentako 的 lerp 同向
+                              background: `color-mix(in srgb, var(--blue) ${Math.round(
+                                20 - ((br.age - 1) / 9) * 16,
+                              )}%, transparent)`,
+                            }
+                          : undefined
+                      }
+                    >
+                      <span className="code-no">{l.no}</span>
+                      <span className="code-text">
+                        {onLine
+                          ? splitHighlight(l.text, onLine).map((seg, k) =>
+                              seg.hit ? (
+                                <mark key={k} className="hit">
+                                  {seg.text}
+                                </mark>
+                              ) : (
+                                <span key={k}>{seg.text}</span>
+                              ),
+                            )
+                          : l.text || '\u00a0'}
+                      </span>
+                    </div>
+                  </Fragment>
                 )
               })}
             </div>
-
           </>
         )}
 
@@ -677,7 +831,8 @@ export function CodePage(p: {
             </div>
             <div className="empty">
               <b>二进制文件</b>
-              这类文件（{formatBytes(file.item.size)}）没法在手机上按文本打开，用右上「⋯」里的「下载原文件」交给系统应用打开。
+              这类文件（{formatBytes(file.item.size)}
+              ）没法在手机上按文本打开，用右上「⋯」里的「下载原文件」交给系统应用打开。
             </div>
           </>
         )}
@@ -718,7 +873,10 @@ export function CodePage(p: {
                   <Icon name="copy" size={16} />
                   <span className="linkrow-main">
                     <b>复制文件内容</b>
-                    <i>整份文本进剪贴板{file.truncated ? '（当前只加载了前一部分）' : ''}</i>
+                    <i>
+                      整份文本进剪贴板
+                      {file.truncated ? '（当前只加载了前一部分）' : ''}
+                    </i>
                   </span>
                 </button>
               )}
@@ -798,7 +956,10 @@ export function CodePage(p: {
                       className="sizebtn"
                       disabled={prefs.size === CODE_SIZES[0]}
                       onClick={() => {
-                        const next = { ...prefs, size: stepCodeSize(prefs.size, -1) }
+                        const next = {
+                          ...prefs,
+                          size: stepCodeSize(prefs.size, -1),
+                        }
                         setPrefs(next)
                         savePrefs(next)
                       }}
@@ -811,7 +972,10 @@ export function CodePage(p: {
                       className="sizebtn"
                       disabled={prefs.size === CODE_SIZES[CODE_SIZES.length - 1]}
                       onClick={() => {
-                        const next = { ...prefs, size: stepCodeSize(prefs.size, 1) }
+                        const next = {
+                          ...prefs,
+                          size: stepCodeSize(prefs.size, 1),
+                        }
                         setPrefs(next)
                         savePrefs(next)
                       }}
@@ -968,7 +1132,12 @@ export function FileEditor(p: {
     <>
       <PageHeader
         title={isNew ? '新建文件' : `编辑 ${baseName(p.path)}`}
-        sub={<span className="mono">{p.owner}/{p.repo}{p.ref ? ` · ${p.ref}` : ''}</span>}
+        sub={
+          <span className="mono">
+            {p.owner}/{p.repo}
+            {p.ref ? ` · ${p.ref}` : ''}
+          </span>
+        }
         onBack={p.onBack}
       />
 

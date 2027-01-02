@@ -1,3 +1,4 @@
+import { nativeHttpPlugin } from './platform/http'
 /**
  * 下载加速站（GitHub 反代）。
  *
@@ -838,7 +839,8 @@ export const defaultProbeHttp: ProbeHttp = async (url, timeoutMs) => {
   const native = typeof cap?.isNativePlatform === 'function' && cap.isNativePlatform()
   if (native) {
     try {
-      const { CapacitorHttp } = await import('@capacitor/core')
+      const CapacitorHttp = await nativeHttpPlugin()
+      if (!CapacitorHttp) throw new Error('当前环境没有原生 HTTP 通道')
       const res = await CapacitorHttp.request({
         url,
         method: 'GET',

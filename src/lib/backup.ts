@@ -196,7 +196,12 @@ export interface BackupSecretEntry {
   secondary?: string | null
 }
 
-async function deriveKey(passphrase: string, salt: Uint8Array, cryptoImpl: Crypto): Promise<CryptoKey> {
+async function deriveKey(
+  passphrase: string,
+  salt: Uint8Array,
+  cryptoImpl: Crypto,
+  iterations: number = PBKDF2_ITERATIONS,
+): Promise<CryptoKey> {
   const base = await cryptoImpl.subtle.importKey(
     'raw',
     new TextEncoder().encode(passphrase),
@@ -208,7 +213,7 @@ async function deriveKey(passphrase: string, salt: Uint8Array, cryptoImpl: Crypt
     {
       name: 'PBKDF2',
       salt: salt as unknown as BufferSource,
-      iterations: PBKDF2_ITERATIONS,
+      iterations,
       hash: 'SHA-256',
     },
     base,
@@ -228,13 +233,14 @@ export async function sealSecrets(
   passphrase: string,
   secrets: Record<string, BackupSecretEntry>,
   cryptoImpl: Crypto = globalThis.crypto,
+  iterations: number = PBKDF2_ITERATIONS,
 ): Promise<SealedSecrets> {
   if (passphrase.length < BACKUP_PASS_MIN) {
     throw new Error(`导出密码至少 ${BACKUP_PASS_MIN} 位`)
   }
   const salt = cryptoImpl.getRandomValues(new Uint8Array(SALT_BYTES))
   const iv = cryptoImpl.getRandomValues(new Uint8Array(IV_BYTES))
-  const key = await deriveKey(passphrase, salt, cryptoImpl)
+  const key = await deriveKey(passphrase, salt, cryptoImpl, iterations)
   const payload = JSON.stringify({ magic: MAGIC, secrets })
   const ct = await cryptoImpl.subtle.encrypt(
     { name: 'AES-GCM', iv: iv as unknown as BufferSource },
@@ -244,7 +250,7 @@ export async function sealSecrets(
   return {
     v: 1,
     alg: 'AES-256-GCM',
-    iter: PBKDF2_ITERATIONS,
+    iter: iterations,
     salt: toB64(salt),
     iv: toB64(iv),
     ct: toB64(new Uint8Array(ct)),
@@ -259,7 +265,10 @@ export async function openSecrets(
 ): Promise<Record<string, BackupSecretEntry>> {
   let plain: string
   try {
-    const key = await deriveKey(passphrase, fromB64(box.salt), cryptoImpl)
+    // 用备份文件自带的 iter，而不是当前版本的默认值：
+    // 否则未来用更高迭代导出的备份，即使用正确密码也会因 GCM 校验失败报「密码错误」。
+    const iter = Number.isFinite(box.iter) && box.iter >= 1000 ? box.iter : PBKDF2_ITERATIONS
+    const key = await deriveKey(passphrase, fromB64(box.salt), cryptoImpl, iter)
     const buf = await cryptoImpl.subtle.decrypt(
       { name: 'AES-GCM', iv: fromB64(box.iv) as unknown as BufferSource },
       key,

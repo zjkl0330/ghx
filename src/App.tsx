@@ -38,12 +38,7 @@ import {
   type RestoreMode,
   type SealedSecrets,
 } from './lib/backup'
-import {
-  checkRevealPass,
-  clearRevealPass,
-  hasRevealPass,
-  setRevealPass,
-} from './lib/reveal'
+import { checkRevealPass, clearRevealPass, hasRevealPass, setRevealPass } from './lib/reveal'
 import {
   DEFAULT_ACCEL_MIRROR,
   DEFAULT_MIRROR,
@@ -115,6 +110,10 @@ import { isHarmony, isNativeShell } from './lib/shell'
 import { shouldPoll } from './lib/pollgate'
 import { clearStarsSnapshot, forgetStarsSnapshot, primeStarsSnapshot } from './lib/starsCache'
 import { clearDashSnapshot, forgetDashSnapshot, primeDashSnapshot } from './lib/dashCache'
+import { clearSavedSearchMemory, clearSavedSearches } from './lib/saved-search'
+import { clearSnoozeMemory, clearSnoozes } from './lib/notif-snooze'
+import { clearPrViewed, clearPrViewedMemory } from './lib/pr-viewed'
+import { clearOutbox, clearOutboxMemory } from './lib/outbox'
 import { apkAppToRepo } from './lib/apkstore'
 import { DEFAULT_SORT, normalizeSort, sortRepos, type RepoSort } from './lib/sort'
 import { applyPins, isPinned, parsePins, pinKey, serializePins, togglePin } from './lib/pins'
@@ -176,7 +175,15 @@ import { dismissBoot } from './lib/boot'
 import { applyAppearance, readAppearance, writeAppearance, type Appearance } from './lib/appearance'
 import { motionProfile } from './lib/motion'
 import { setImmersive, syncInsets } from './lib/immersive'
-import { DEFAULT_TABS, TAB_DEFS, fallbackTab, moveTab, normalizeTabs, toggleTab, type TabKey } from './lib/tabs'
+import {
+  DEFAULT_TABS,
+  TAB_DEFS,
+  fallbackTab,
+  moveTab,
+  normalizeTabs,
+  toggleTab,
+  type TabKey,
+} from './lib/tabs'
 import { forgetAll, forgetPrefix } from './lib/sheetstate'
 import {
   DEFAULT_CHANNEL,
@@ -192,7 +199,14 @@ import {
   type TranslateScope,
   type TranslationStore,
 } from './lib/translate'
-import { APP_VERSION, checkForUpdate, openExternal, UPDATE_OWNER, UPDATE_REPO, type UpdateCheckResult } from './lib/update'
+import {
+  APP_VERSION,
+  checkForUpdate,
+  openExternal,
+  UPDATE_OWNER,
+  UPDATE_REPO,
+  type UpdateCheckResult,
+} from './lib/update'
 import { FINE_TOKEN_URL, classicTokenUrl } from './lib/token-links'
 import {
   NOTICE_ACK_KEY,
@@ -259,7 +273,12 @@ import type {
 import { Vault } from './lib/vault'
 import { buildAccounts, accountLabel, switchMessage } from './lib/accounts'
 import { collectAllPages } from './lib/star-sync'
-import { baselineReleases, diffReleases, type RepoReleaseSnapshot, type SeenReleases } from './lib/release-alerts'
+import {
+  baselineReleases,
+  diffReleases,
+  type RepoReleaseSnapshot,
+  type SeenReleases,
+} from './lib/release-alerts'
 import { parseFeedEvents } from './lib/home-feed'
 import { OFFLINE_STORAGE_KEY, offlineKey, putOfflineFile, type OfflineRepo } from './lib/offline-repo'
 import { HomeFeedPage } from './ui/HomeFeedPage'
@@ -371,7 +390,6 @@ import './styles/theme.css'
 type Tab = TabKey
 /** 弹层类型与返回栈共用一套定义，避免两边漏改 */
 type Sheet = SheetName
-
 
 const MIRROR_KEY = 'ghx.mirror'
 const MIRROR_AUTO_KEY = 'ghx.mirror.auto'
@@ -666,11 +684,22 @@ export default function App() {
   const [composeBusy, setComposeBusy] = useState(false)
   const [composeError, setComposeError] = useState<string | null>(null)
   /** 正在看日志的运行 */
-  const [logsRun, setLogsRun] = useState<{ owner: string; repo: string; id: number; title: string } | null>(null)
+  const [logsRun, setLogsRun] = useState<{
+    owner: string
+    repo: string
+    id: number
+    title: string
+  } | null>(null)
   /** 写完数据后加一，强制列表重新拉（新建 issue 后回列表要能看到） */
   const [pageTick, setPageTick] = useState(0)
-  const [activeWorkflow, setActiveWorkflow] = useState<{ repo: Repo; workflow: Workflow } | null>(null)
-  const [activeRun, setActiveRun] = useState<{ repo: Repo; run: WorkflowRun } | null>(null)
+  const [activeWorkflow, setActiveWorkflow] = useState<{
+    repo: Repo
+    workflow: Workflow
+  } | null>(null)
+  const [activeRun, setActiveRun] = useState<{
+    repo: Repo
+    run: WorkflowRun
+  } | null>(null)
   const [mirror, setMirror] = useState(DEFAULT_MIRROR)
   /** 站点表：内置站点的改地址 + 用户自定义站点。改一处，全局（图片/安装包/发行版页）跟着变 */
   const [mirrorStore, setMirrorStore] = useState<MirrorStore>(EMPTY_STORE)
@@ -771,7 +800,11 @@ export default function App() {
    * 面板关掉后（点「后台下载」或从通知栏回来）还得有个地方能看见进度，
    * 否则用户以为下载停了。原生侧只有一条下载，这里只是它的镜子。
    */
-  const [bgDl, setBgDl] = useState<{ running: boolean; name: string; sub: string } | null>(null)
+  const [bgDl, setBgDl] = useState<{
+    running: boolean
+    name: string
+    sub: string
+  } | null>(null)
 
   useEffect(() => {
     if (!nativeDownloadAvailable()) return
@@ -905,7 +938,10 @@ export default function App() {
       if (kvRef.current) void kvRef.current.set(NOTICE_FETCH_KEY, String(Date.now()))
       // 这里读 ref 而不是闭包里的 noticeAck：本回调不该因为 ack 变化而重建
       if (!opts.silent) {
-        const show = activeNotices(list, { version: APP_VERSION, acked: noticeAckRef.current })
+        const show = activeNotices(list, {
+          version: APP_VERSION,
+          acked: noticeAckRef.current,
+        })
         showToast(show.length ? `有 ${show.length} 条公告` : '暂时没有新公告')
       }
     },
@@ -1047,7 +1083,12 @@ export default function App() {
       ) {
         setRouteStack((prev) => [
           ...prev,
-          { kind: 'repo', owner: leaving.owner, repo: leaving.repo, tab: 'code' },
+          {
+            kind: 'repo',
+            owner: leaving.owner,
+            repo: leaving.repo,
+            tab: 'code',
+          },
         ])
       }
       setSheet(back.sheet)
@@ -1126,8 +1167,14 @@ export default function App() {
       if (!raw.startsWith('ghx-entry=')) return
       const entry = decodeURIComponent(raw.slice('ghx-entry='.length))
       try {
-        globalThis.history?.replaceState?.(null, '', globalThis.location.pathname + globalThis.location.search)
-      } catch { /* 忽略 */ }
+        globalThis.history?.replaceState?.(
+          null,
+          '',
+          globalThis.location.pathname + globalThis.location.search,
+        )
+      } catch {
+        /* 忽略 */
+      }
       if (entry === 'notifications') pushTo({ kind: 'notifications' })
     }
     consume()
@@ -1228,7 +1275,10 @@ export default function App() {
      */
     const fromSheet = backStateRef.current.sheet
     if (fromSheet !== 'none' && restsOnReturn(fromSheet)) {
-      sheetReturnRef.current = { depth: backStateRef.current.routeDepth, sheet: fromSheet }
+      sheetReturnRef.current = {
+        depth: backStateRef.current.routeDepth,
+        sheet: fromSheet,
+      }
       // 弹层得让开：它盖在整页上面，压了路由也不过是「弹层还在、底下换了页」
       setSheet('none')
     }
@@ -1244,7 +1294,18 @@ export default function App() {
 
     setRouteStack((prev) => {
       if (prev.length === 0) {
-        return [makeDoc(from), makeDoc({ owner: hit.owner, repo: hit.repo, ref: from.ref, path: hit.path }, hit.hash)]
+        return [
+          makeDoc(from),
+          makeDoc(
+            {
+              owner: hit.owner,
+              repo: hit.repo,
+              ref: from.ref,
+              path: hit.path,
+            },
+            hit.hash,
+          ),
+        ]
       }
       const top = prev[prev.length - 1]
       /**
@@ -1255,7 +1316,10 @@ export default function App() {
        */
       const here =
         top.kind === 'doc' || top.kind === 'code'
-          ? { ...makeDoc(from, top.kind === 'doc' ? (top.anchor ?? '') : ''), scroll }
+          ? {
+              ...makeDoc(from, top.kind === 'doc' ? (top.anchor ?? '') : ''),
+              scroll,
+            }
           : makeDoc(from)
       return [
         ...prev.slice(0, -1),
@@ -1271,7 +1335,11 @@ export default function App() {
   // 监听回调注册一次就不再重注册，所以最新状态经 ref 读取，而不是进依赖数组
   const clipOpenRef = useRef(clipOpen)
   clipOpenRef.current = clipOpen
-  const clipStateRef = useRef<{ sheet: SheetName; route: Route | null; ready: boolean }>({
+  const clipStateRef = useRef<{
+    sheet: SheetName
+    route: Route | null
+    ready: boolean
+  }>({
     sheet: 'none',
     route: null,
     ready: false,
@@ -1449,31 +1517,31 @@ export default function App() {
    * 弹层必须收起来，否则会盖住刚打开的页面；但「从哪来的」要记住：
    * 详情是商店或复刻面板钻进来的时候，退回来先回到那一层，而不是直接掉回页签。
    */
-  const leaveDetailFor = useCallback((next: Route) => {
-    const depth = backStateRef.current.routeDepth
-    const back = backStateRef.current.detailReturn ?? 'none'
-    closeSheetTo('none')
-    fromDetailRef.current.add(next)
-    pushTo(next)
-    if (back !== 'none') sheetReturnRef.current = { depth, sheet: back }
-  }, [closeSheetTo, pushTo])
+  const leaveDetailFor = useCallback(
+    (next: Route) => {
+      const depth = backStateRef.current.routeDepth
+      const back = backStateRef.current.detailReturn ?? 'none'
+      closeSheetTo('none')
+      fromDetailRef.current.add(next)
+      pushTo(next)
+      if (back !== 'none') sheetReturnRef.current = { depth, sheet: back }
+    },
+    [closeSheetTo, pushTo],
+  )
 
   /**
    * 替换栈顶那份仓库对象（star 数、描述、改名后的回写都走这里）；
    * 传 null 清空整摞 —— 与旧的 setDetailRepo 语义保持一致，调用点不用改。
    */
-  const setDetailRepo = useCallback(
-    (next: Repo | null | ((cur: Repo | null) => Repo | null)) => {
-      setDetailStack((prev) => {
-        const top = prev.length > 0 ? prev[prev.length - 1] : null
-        const val = typeof next === 'function' ? next(top?.repo ?? null) : next
-        if (val === null) return []
-        if (!top) return [{ repo: val, back: 'none' }]
-        return [...prev.slice(0, -1), { ...top, repo: val }]
-      })
-    },
-    [],
-  )
+  const setDetailRepo = useCallback((next: Repo | null | ((cur: Repo | null) => Repo | null)) => {
+    setDetailStack((prev) => {
+      const top = prev.length > 0 ? prev[prev.length - 1] : null
+      const val = typeof next === 'function' ? next(top?.repo ?? null) : next
+      if (val === null) return []
+      if (!top) return [{ repo: val, back: 'none' }]
+      return [...prev.slice(0, -1), { ...top, repo: val }]
+    })
+  }, [])
 
   /**
    * 页内弹层的返回拦截。
@@ -1753,7 +1821,10 @@ export default function App() {
         acc.push(...data)
         // /user/repos 必然带令牌，这里的额度就是令牌那份；匿名优先不会替它省
         if (rate && tokenId) {
-          setQuota((q) => ({ ...q, [tokenId]: { remaining: rate.remaining, limit: rate.limit } }))
+          setQuota((q) => ({
+            ...q,
+            [tokenId]: { remaining: rate.remaining, limit: rate.limit },
+          }))
         }
         if (data.length < PER_PAGE) break
       }
@@ -1854,6 +1925,10 @@ export default function App() {
       // 搜索页的现场是按「范围」存的（全局 / 某个仓库），不区分账号 ——
       // 换号后必须清掉，否则 B 会看到 A 搜出来的私有仓库
       forgetPrefix('searchview:')
+      clearSavedSearchMemory()
+      clearSnoozeMemory()
+      clearPrViewedMemory()
+      clearOutboxMemory()
 
       // 恢复目标账号的现场：先看内存（刚切走那份），再看磁盘（上次关 App 前那份）
       const cached = restoreWorkspace(wsRef.current, id)
@@ -1867,9 +1942,7 @@ export default function App() {
       // 也要过一遍 withListTab：旧存档里可能有 `kind: 'issues'` 那种空白页，
       // 升级后一打开就是白屏（见 routes.ts 里 withListTab 的注释）
       setRouteStack(
-        saved && acctPrefRef.current.keepWorkspace
-          ? restorableStack(saved.routeStack).map(withListTab)
-          : [],
+        saved && acctPrefRef.current.keepWorkspace ? restorableStack(saved.routeStack).map(withListTab) : [],
       )
       setQuery(saved?.query ?? '')
       setVisibility(saved?.visibility ?? 'all')
@@ -1911,7 +1984,13 @@ export default function App() {
           })
           setRecords((prev) => prev.map((r) => (r.id === id ? updated : r)))
           if (probe.rate) {
-            setQuota((q) => ({ ...q, [id]: { remaining: probe.rate!.remaining, limit: probe.rate!.limit } }))
+            setQuota((q) => ({
+              ...q,
+              [id]: {
+                remaining: probe.rate!.remaining,
+                limit: probe.rate!.limit,
+              },
+            }))
           }
         })
         .catch(() => {
@@ -2438,7 +2517,10 @@ export default function App() {
         void (async () => {
           try {
             const secret = await v.secret(rec.id)
-            const c = new GitHubClient({ token: secret, baseUrl: rec.baseUrl || baseUrl })
+            const c = new GitHubClient({
+              token: secret,
+              baseUrl: rec.baseUrl || baseUrl,
+            })
             const probe = await probeToken(c, rec.expiresAt)
             const updated = await v.update(rec.id, {
               scopes: probe.scopes,
@@ -2493,6 +2575,10 @@ export default function App() {
     void clearHotCache(kvRef.current, id)
     void clearStarsSnapshot(kvRef.current, id)
     void clearDashSnapshot(kvRef.current, id)
+    void clearSavedSearches(kvRef.current, id)
+    void clearSnoozes(kvRef.current, id)
+    void clearPrViewed(kvRef.current, id)
+    void clearOutbox(kvRef.current, id)
     const list = await v.list()
     setRecords(list)
     syncTokenOrder(list)
@@ -2531,7 +2617,10 @@ export default function App() {
     setChecking(id)
     try {
       const secret = await v.secret(id)
-      const c = new GitHubClient({ token: secret, baseUrl: rec.baseUrl || baseUrl })
+      const c = new GitHubClient({
+        token: secret,
+        baseUrl: rec.baseUrl || baseUrl,
+      })
       const probe = await probeToken(c, rec.expiresAt)
       const updated = await v.update(id, {
         scopes: probe.scopes,
@@ -2542,7 +2631,10 @@ export default function App() {
       })
       setRecords((prev) => prev.map((r) => (r.id === id ? updated : r)))
       if (probe.rate) {
-        setQuota((q) => ({ ...q, [id]: { remaining: probe.rate!.remaining, limit: probe.rate!.limit } }))
+        setQuota((q) => ({
+          ...q,
+          [id]: { remaining: probe.rate!.remaining, limit: probe.rate!.limit },
+        }))
       }
       if (kvRef.current) {
         await appendAudit(kvRef.current, {
@@ -2747,11 +2839,7 @@ export default function App() {
    * - 设置按面板选的合并/覆盖写，写不到也不报错。
    * 最后重载一次页面 —— 主题、字体、底栏这些都从存储里重建，比逐个 setState 可靠。
    */
-  async function restoreBackup(o: {
-    text: string
-    passphrase: string
-    mode: RestoreMode
-  }): Promise<string> {
+  async function restoreBackup(o: { text: string; passphrase: string; mode: RestoreMode }): Promise<string> {
     const parsed = parseBackup(o.text)
     if (!parsed.ok) throw new Error(parsed.error)
     const v = vaultRef.current
@@ -2900,7 +2988,11 @@ export default function App() {
         const ok = res.find((x) => x.repo === r.full_name && x.status === 'ok')
         if (!hit || !ok || hit.skip) return r
         if (hit.action.kind === 'visibility') {
-          return { ...r, private: hit.action.to === 'private', visibility: hit.action.to }
+          return {
+            ...r,
+            private: hit.action.to === 'private',
+            visibility: hit.action.to,
+          }
         }
         if (hit.action.kind === 'archive') return { ...r, archived: true }
         if (hit.action.kind === 'unarchive') return { ...r, archived: false }
@@ -2937,7 +3029,11 @@ export default function App() {
       setUpdateError(null)
       // 切换通道后要立刻用新通道重查，所以允许调用方显式指定，避免读到旧 state
       const ch: UpdateChannel = channel ?? (updateMode === 'beta' ? 'beta' : 'stable')
-      const { result, error } = await checkForUpdate({ mirror, current: APP_VERSION, channel: ch })
+      const { result, error } = await checkForUpdate({
+        mirror,
+        current: APP_VERSION,
+        channel: ch,
+      })
       if (result) {
         setUpdateResult(result)
         setUpdateCheckedAt(result.checkedAt)
@@ -2967,7 +3063,13 @@ export default function App() {
        */
       if (
         !force &&
-        !shouldPoll({ active: appActive, visible: !sessionLocked, lastAt, now: Date.now(), minGap: GAP })
+        !shouldPoll({
+          active: appActive,
+          visible: !sessionLocked,
+          lastAt,
+          now: Date.now(),
+          minGap: GAP,
+        })
       ) {
         return
       }
@@ -3007,7 +3109,10 @@ export default function App() {
         if (!raw) {
           // 首次启用：先建基线，避免把历史版本一次性全弹出来
           const starred = await c.listStarred(1, 30)
-          const first: RepoReleaseSnapshot[] = starred.data.map((r) => ({ repo: r.full_name, tag: null }))
+          const first: RepoReleaseSnapshot[] = starred.data.map((r) => ({
+            repo: r.full_name,
+            tag: null,
+          }))
           await kv.set('ghx.releasealerts.seen.v1', JSON.stringify(baselineReleases(first)))
           return
         }
@@ -3039,7 +3144,11 @@ export default function App() {
       await kv.set('ghx.releasealerts.seen.v1', JSON.stringify(result.next))
       if (cancelled) return
       setReleaseAlerts(
-        result.fresh.map((r) => ({ repo: r.repo, tag: r.tag!, url: links[r.repo.toLowerCase()] })),
+        result.fresh.map((r) => ({
+          repo: r.repo,
+          tag: r.tag!,
+          url: links[r.repo.toLowerCase()],
+        })),
       )
     })()
     return () => {
@@ -3086,21 +3195,22 @@ export default function App() {
   )
 
   /** 账号偏好落盘：只影响下次切号怎么恢复，不动当前页面 */
-  const changeAcctPref = useCallback((next: AccountPref) => {
-    const prev = acctPrefRef.current
-    acctPrefRef.current = next
-    setAcctPref(next)
-    void writeAccountPref(kvRef.current, next)
-    if (next.keepWorkspace !== prev.keepWorkspace) {
-      showToast(next.keepWorkspace ? '切回账号会接着上次看' : '切回账号会回到首页')
-      return
-    }
-    showToast(
-      next.multiCount === 0
-        ? 'Star / 复刻默认勾全部账号'
-        : `Star / 复刻默认勾 ${next.multiCount} 个账号`,
-    )
-  }, [showToast])
+  const changeAcctPref = useCallback(
+    (next: AccountPref) => {
+      const prev = acctPrefRef.current
+      acctPrefRef.current = next
+      setAcctPref(next)
+      void writeAccountPref(kvRef.current, next)
+      if (next.keepWorkspace !== prev.keepWorkspace) {
+        showToast(next.keepWorkspace ? '切回账号会接着上次看' : '切回账号会回到首页')
+        return
+      }
+      showToast(
+        next.multiCount === 0 ? 'Star / 复刻默认勾全部账号' : `Star / 复刻默认勾 ${next.multiCount} 个账号`,
+      )
+    },
+    [showToast],
+  )
 
   /** 手动指定加速站：同时关掉自动测速，免得下次启动又被覆盖 */
   const useMirror = useCallback(
@@ -3206,7 +3316,7 @@ export default function App() {
     (v: DlParts) => {
       setDlParts(v)
       if (kvRef.current) void kvRef.current.set(DL_PARTS_KEY, serializeDlParts(v))
-      showToast(v === 'single' ? '已改为单线程下载' : `下载会切 ${PARTS_OF[v]} 路并行` )
+      showToast(v === 'single' ? '已改为单线程下载' : `下载会切 ${PARTS_OF[v]} 路并行`)
     },
     [showToast],
   )
@@ -3304,7 +3414,11 @@ export default function App() {
         if (list.length === 0) return
         setCompose((cur) =>
           cur && cur.owner === owner && cur.repo === repo
-            ? { ...cur, branches: list.map((b) => b.name), base: cur.base === '' ? base : cur.base }
+            ? {
+                ...cur,
+                branches: list.map((b) => b.name),
+                base: cur.base === '' ? base : cur.base,
+              }
             : cur,
         )
       } catch {
@@ -3346,7 +3460,12 @@ export default function App() {
         setPageTick((n) => n + 1)
         showToast(`已创建 #${issue.number}`)
         void logAudit('issue', `${compose.owner}/${compose.repo}#${issue.number}`, input.title)
-        pushTo({ kind: 'issue', owner: compose.owner, repo: compose.repo, number: issue.number })
+        pushTo({
+          kind: 'issue',
+          owner: compose.owner,
+          repo: compose.repo,
+          number: issue.number,
+        })
       } else {
         const pr = await createPull(client, compose.owner, compose.repo, {
           title: input.title,
@@ -3359,7 +3478,12 @@ export default function App() {
         setPageTick((n) => n + 1)
         showToast(`已创建 PR #${pr.number}`)
         void logAudit('pull', `${compose.owner}/${compose.repo}#${pr.number}`, input.title)
-        pushTo({ kind: 'pull', owner: compose.owner, repo: compose.repo, number: pr.number })
+        pushTo({
+          kind: 'pull',
+          owner: compose.owner,
+          repo: compose.repo,
+          number: pr.number,
+        })
       }
     } catch (err) {
       setComposeError((err as Error).message)
@@ -3369,18 +3493,15 @@ export default function App() {
   }
 
   /** 打开日志面板。日志是 zip，单独一层看 */
-  const openLogs = useCallback(
-    (repo: Repo, run: WorkflowRun) => {
-      setLogsRun({
-        owner: repo.owner,
-        repo: repo.name,
-        id: run.id,
-        title: `${repo.full_name} · #${run.run_number} · ${run.display_title || run.name || ''}`,
-      })
-      setSheet('logs')
-    },
-    [],
-  )
+  const openLogs = useCallback((repo: Repo, run: WorkflowRun) => {
+    setLogsRun({
+      owner: repo.owner,
+      repo: repo.name,
+      id: run.id,
+      title: `${repo.full_name} · #${run.run_number} · ${run.display_title || run.name || ''}`,
+    })
+    setSheet('logs')
+  }, [])
 
   /**
    * 只切当前站点，不改「自动/手动」偏好，也不关面板。
@@ -3428,14 +3549,25 @@ export default function App() {
        * 从旧版本继承来的站只记了地址、没记风格。主拼法按 path 猜，猜错时再试
        * 一次 url 拼法 —— 否则这类站测速永远是 0，用户以为站废了。
        */
-      const altFor = (b: string) =>
-        mirrorKnown(b) ? '' : `${b}/${urlFor('https://github.com')}`
+      const altFor = (b: string) => (mirrorKnown(b) ? '' : `${b}/${urlFor('https://github.com')}`)
 
-      setProbe({ running: true, done: 0, total: bases.length, results: [], error: null, light, at: null })
+      setProbe({
+        running: true,
+        done: 0,
+        total: bases.length,
+        results: [],
+        error: null,
+        light,
+        at: null,
+      })
       const results = await probeAll(bases, urlFor, {
         altFor,
         onResult: (r, i) =>
-          setProbe((prev) => ({ ...prev, done: i + 1, results: [...prev.results, r] })),
+          setProbe((prev) => ({
+            ...prev,
+            done: i + 1,
+            results: [...prev.results, r],
+          })),
       })
       const snap = snapshotOf(results)
       const best = pickFastest(results)
@@ -3512,12 +3644,17 @@ export default function App() {
   }, [])
 
   const logAudit = useCallback(
-    async (action: AuditEntry['action'], target: string, detail: string) => {
+    async (action: AuditEntry['action'], target: string, detail: string, result: 'ok' | 'failed' = 'ok') => {
       if (!kvRef.current) return
-      await appendAudit(kvRef.current, { action, target, result: 'ok', detail })
-      await refreshAudit()
+      try {
+        await appendAudit(kvRef.current, { action, target, result, detail })
+        await refreshAudit()
+      } catch (err) {
+        // 审计写不进去不能让业务操作跟着报错，但要用户知道：这条操作没有留下记录
+        showToast(`审计记录未写入：${(err as Error).message}`)
+      }
     },
-    [refreshAudit],
+    [refreshAudit, showToast],
   )
 
   // ── 多账号批量动作（状态声明在返回键快照之前，见顶部） ───────────
@@ -3710,7 +3847,12 @@ export default function App() {
       const kv = kvRef.current
       if (!kv) return
       const key = offlineKey(fullName, branch)
-      const cur = offlineRepos[key] ?? { fullName, branch, savedAt: 0, files: {} }
+      const cur = offlineRepos[key] ?? {
+        fullName,
+        branch,
+        savedAt: 0,
+        files: {},
+      }
       const next = putOfflineFile(cur, path, content)
       if (next === cur) {
         showToast('这份文件已保存在离线副本中')
@@ -3846,7 +3988,9 @@ export default function App() {
             }
           }
           for (const a of usableMulti) {
-            states[a.id] = { forked: a.login ? owners.has(a.login.toLowerCase()) : null }
+            states[a.id] = {
+              forked: a.login ? owners.has(a.login.toLowerCase()) : null,
+            }
           }
         } else {
           // star 状态是「按账号」的，逐个串行查：几十个账号同时敲 isStarred
@@ -3855,7 +3999,9 @@ export default function App() {
             if (multiLoadSeq.current !== mine) return
             try {
               const c = await ensureClient(a.id)
-              states[a.id] = { starred: c ? await c.isStarred(repo.owner, repo.name) : null }
+              states[a.id] = {
+                starred: c ? await c.isStarred(repo.owner, repo.name) : null,
+              }
             } catch {
               states[a.id] = { starred: null }
             }
@@ -4005,6 +4151,10 @@ export default function App() {
     wipeWorkspaces()
     // 锁屏之后这些浏览现场不该留在内存里：搜索页的结果可能带着私有仓库名
     forgetAll()
+    clearSavedSearchMemory()
+    clearSnoozeMemory()
+    clearPrViewedMemory()
+    clearOutboxMemory()
     const needsPassword = (v?.guarded ?? false) || secureMode === 'passphrase'
     v?.lock()
     setUnlocked(false)
@@ -4034,19 +4184,30 @@ export default function App() {
    * 用 ref 读即时值更省事，也不会拿到过期闭包。
    */
   const liveRef = useRef<Workspace>(emptyWorkspace(DEFAULT_SORT))
-  liveRef.current = { routeStack, repos, snapshotAt, query, visibility, sort, unread, pins }
+  liveRef.current = {
+    routeStack,
+    repos,
+    snapshotAt,
+    query,
+    visibility,
+    sort,
+    unread,
+    pins,
+  }
 
   const counts = useMemo(() => {
     const c = countBy(repos)
-    return { total: c.total, public: c.public, private: c.private, archived: c.archived, live: c.live }
+    return {
+      total: c.total,
+      public: c.public,
+      private: c.private,
+      archived: c.archived,
+      live: c.live,
+    }
   }, [repos])
 
   const filtered = useMemo(
-    () =>
-      applyPins(
-        sortRepos(filterRepos(repos, { query, visibility }), sort),
-        pins,
-      ),
+    () => applyPins(sortRepos(filterRepos(repos, { query, visibility }), sort), pins),
     [repos, query, visibility, sort, pins],
   )
 
@@ -4076,9 +4237,7 @@ export default function App() {
   const openDashboard = useCallback(() => {
     setTabs((prev) => {
       if (prev.includes('dashboard')) return prev
-      const next = TAB_DEFS.map((t) => t.key).filter(
-        (k) => k === 'dashboard' || prev.includes(k),
-      ) as TabKey[]
+      const next = TAB_DEFS.map((t) => t.key).filter((k) => k === 'dashboard' || prev.includes(k)) as TabKey[]
       if (kvRef.current) void kvRef.current.set(TABS_KEY, JSON.stringify(next))
       return next
     })
@@ -4143,7 +4302,9 @@ export default function App() {
       try {
         const parsed = JSON.parse(raw)
         if (parsed && typeof parsed === 'object') setOfflineRepos(parsed)
-      } catch { /* 坏数据按空处理 */ }
+      } catch {
+        /* 坏数据按空处理 */
+      }
     })
   }, [ready])
 
@@ -4526,633 +4687,1556 @@ export default function App() {
 
   return (
     <AuthImageProvider client={client}>
-    <div className={route ? 'app' : 'app with-tabs'}>
-      {/*
+      <div className={route ? 'app' : 'app with-tabs'}>
+        {/*
         页面区套一层错误边界，底栏留在外面：某个页面因为脏数据崩掉时，
         导航还在，用户能退出去，而不是整屏白掉只能杀进程。
         切路由或切页签都会换 resetKey，错误状态自动清空。
       */}
-      <Boundary
-        resetKey={route ? routeKey(route) : `tab:${tab}`}
-        onBack={route ? popTo : undefined}
-      >
-      {!route && tab === 'repos' && (
-        <RepoList
-          repos={filtered}
-          loading={loadingRepos}
-          error={repoError}
-          query={query}
-          onQuery={setQuery}
-          visibility={visibility}
-          onVisibility={setVisibility}
-          counts={counts}
-          selectMode={selectMode}
-          selected={selected}
-          onToggleSelect={toggleSelect}
-          onEnterSelect={() => setSelectMode(true)}
-          onExitSelect={() => {
-            setSelectMode(false)
-            setSelected(new Set())
-          }}
-          onRefresh={() => {
-            if (guestMode) {
-              setRepos(localStars.map((x) => x.repo))
-              return
-            }
-            if (client) {
-              void loadRepos(client, activeId, true)
-              // 顺手重新检查个人 fork 的主分支是否有更新
-              setForkTick((v) => v + 1)
-            }
-          }}
-          hasToken={!guestMode && records.length > 0}
-          guest={guestMode}
-          account={
-            guestMode
-              ? '游客模式 · 本地收藏'
-              : activeRecord
-                ? activeRecord.login
-                  ? `@${activeRecord.login}`
-                  : activeRecord.name
-                : null
-          }
-          avatarUrl={guestMode ? null : (activeRecord?.avatarUrl ?? null)}
-          onOpenProfile={() => pushTo({ kind: 'profile' })}
-          onOpenAccounts={() => setSheet('accounts')}
-          accountCount={guestMode ? 0 : records.length}
-          unread={guestMode ? 0 : unread}
-          onOpenNotifications={guestMode ? undefined : () => pushTo({ kind: 'notifications' })}
-          descZh={descZh}
-          onOpenRepo={(r) => openDetail(r)}
-          tokenDays={guestMode ? null : tokenWarnDays !== null && tokenWarnDays <= 14 ? tokenWarnDays : null}
-          onOpenTokens={() => pushTo({ kind: 'tokens' })}
-          updateVersion={updateResult?.hasUpdate ? (updateResult.info?.version ?? null) : null}
-          updateBeta={!!updateResult?.info?.prerelease}
-          onOpenUpdate={() => void runCheck(true)}
-          sort={sort}
-          onOpenSort={() => setSheet('sort')}
-          snapshotAt={snapshotAt}
-          pins={pins}
-          onTogglePin={(r) => void toggleRepoPin(r.full_name)}
-          pkgBadges={pkgBadges}
-          starred={guestMode ? localStarSet : starredSet}
-          onStar={(r) => void quickStar(r)}
-          forkBehind={guestMode ? undefined : forkBehind}
-          forkReminders={guestMode ? undefined : forkReminders}
-          forkCheckSkipped={guestMode ? 0 : forkCheckSkipped}
-          onSyncFork={guestMode ? undefined : syncOwnFork}
-          forkIgnoredList={guestMode ? undefined : forkIgnoredItems}
-          releaseAlerts={releaseAlerts}
-          onDismissReleaseAlert={(full) => setReleaseAlerts((cur) => cur.filter((x) => x.repo !== full))}
-          onIgnoreFork={guestMode ? undefined : ignoreFork}
-          onRestoreFork={guestMode ? undefined : restoreFork}
-          onToast={showToast}
-          dl={bgDl}
-          onOpenDownload={() => {
-            if (downloadTarget) {
-              setSheet('download')
-              return
-            }
-            setSheet('dlHistory')
-            showToast('下载在后台进行，完成后会出现在这里')
-          }}
-          onCreate={() => {
-            setCreateError(null)
-            setSheet('create')
-          }}
-          canCreate={!!client && !guestMode}
-        />
-      )}
+        <Boundary resetKey={route ? routeKey(route) : `tab:${tab}`} onBack={route ? popTo : undefined}>
+          {!route && tab === 'repos' && (
+            <RepoList
+              repos={filtered}
+              loading={loadingRepos}
+              error={repoError}
+              query={query}
+              onQuery={setQuery}
+              visibility={visibility}
+              onVisibility={setVisibility}
+              counts={counts}
+              selectMode={selectMode}
+              selected={selected}
+              onToggleSelect={toggleSelect}
+              onEnterSelect={() => setSelectMode(true)}
+              onExitSelect={() => {
+                setSelectMode(false)
+                setSelected(new Set())
+              }}
+              onRefresh={() => {
+                if (guestMode) {
+                  setRepos(localStars.map((x) => x.repo))
+                  return
+                }
+                if (client) {
+                  void loadRepos(client, activeId, true)
+                  // 顺手重新检查个人 fork 的主分支是否有更新
+                  setForkTick((v) => v + 1)
+                }
+              }}
+              hasToken={!guestMode && records.length > 0}
+              guest={guestMode}
+              account={
+                guestMode
+                  ? '游客模式 · 本地收藏'
+                  : activeRecord
+                    ? activeRecord.login
+                      ? `@${activeRecord.login}`
+                      : activeRecord.name
+                    : null
+              }
+              avatarUrl={guestMode ? null : (activeRecord?.avatarUrl ?? null)}
+              onOpenProfile={() => pushTo({ kind: 'profile' })}
+              onOpenAccounts={() => setSheet('accounts')}
+              accountCount={guestMode ? 0 : records.length}
+              unread={guestMode ? 0 : unread}
+              onOpenNotifications={guestMode ? undefined : () => pushTo({ kind: 'notifications' })}
+              descZh={descZh}
+              onOpenRepo={(r) => openDetail(r)}
+              tokenDays={
+                guestMode ? null : tokenWarnDays !== null && tokenWarnDays <= 14 ? tokenWarnDays : null
+              }
+              onOpenTokens={() => pushTo({ kind: 'tokens' })}
+              updateVersion={updateResult?.hasUpdate ? (updateResult.info?.version ?? null) : null}
+              updateBeta={!!updateResult?.info?.prerelease}
+              onOpenUpdate={() => void runCheck(true)}
+              sort={sort}
+              onOpenSort={() => setSheet('sort')}
+              snapshotAt={snapshotAt}
+              pins={pins}
+              onTogglePin={(r) => void toggleRepoPin(r.full_name)}
+              pkgBadges={pkgBadges}
+              starred={guestMode ? localStarSet : starredSet}
+              onStar={(r) => void quickStar(r)}
+              forkBehind={guestMode ? undefined : forkBehind}
+              forkReminders={guestMode ? undefined : forkReminders}
+              forkCheckSkipped={guestMode ? 0 : forkCheckSkipped}
+              onSyncFork={guestMode ? undefined : syncOwnFork}
+              forkIgnoredList={guestMode ? undefined : forkIgnoredItems}
+              releaseAlerts={releaseAlerts}
+              onDismissReleaseAlert={(full) => setReleaseAlerts((cur) => cur.filter((x) => x.repo !== full))}
+              onIgnoreFork={guestMode ? undefined : ignoreFork}
+              onRestoreFork={guestMode ? undefined : restoreFork}
+              onToast={showToast}
+              dl={bgDl}
+              onOpenDownload={() => {
+                if (downloadTarget) {
+                  setSheet('download')
+                  return
+                }
+                setSheet('dlHistory')
+                showToast('下载在后台进行，完成后会出现在这里')
+              }}
+              onCreate={() => {
+                setCreateError(null)
+                setSheet('create')
+              }}
+              canCreate={!!client && !guestMode}
+            />
+          )}
 
-      {!route && tab === 'stars' && guestMode && (
-        <LocalStarsPage
-          items={localStars}
-          accounts={syncAccounts}
-          writeStarred={writeStarredForAccount}
-          onSyncFinished={onLocalSyncFinished}
-          onToast={showToast}
-          onOpenRepo={(r) => openDetail(r)}
-          onUnstar={(r) => void quickStar(r)}
-        />
-      )}
+          {!route && tab === 'stars' && guestMode && (
+            <LocalStarsPage
+              items={localStars}
+              accounts={syncAccounts}
+              writeStarred={writeStarredForAccount}
+              onSyncFinished={onLocalSyncFinished}
+              onToast={showToast}
+              onOpenRepo={(r) => openDetail(r)}
+              onUnstar={(r) => void quickStar(r)}
+            />
+          )}
 
-      {!route && tab === 'stars' && !guestMode && (
-        <StarsPage
-          client={client}
-          login={activeRecord?.login ?? null}
-          accountId={activeRecord?.id ?? null}
-          kv={kvRef.current}
-          registerBack={registerLocalBack}
-          accounts={syncAccounts}
-          loadAccountStarred={loadAccountStarred}
-          writeStarred={writeStarredForAccount}
-          onStarSyncFinished={onStarSyncFinished}
-          descOpts={descOpts}
-          onOpenRepo={(r) => openDetail(r)}
-          onToast={showToast}
-          onUnstarred={(fullName) => {
-            setRepos((prev) =>
-              prev.map((r) =>
-                r.full_name === fullName
-                  ? { ...r, stargazers_count: Math.max(0, r.stargazers_count - 1) }
-                  : r,
-              ),
-            )
-            setDetailRepo((cur) =>
-              cur && cur.full_name === fullName
-                ? { ...cur, stargazers_count: Math.max(0, cur.stargazers_count - 1) }
-                : cur,
-            )
-          }}
-        />
-      )}
+          {!route && tab === 'stars' && !guestMode && (
+            <StarsPage
+              client={client}
+              login={activeRecord?.login ?? null}
+              accountId={activeRecord?.id ?? null}
+              kv={kvRef.current}
+              registerBack={registerLocalBack}
+              accounts={syncAccounts}
+              loadAccountStarred={loadAccountStarred}
+              writeStarred={writeStarredForAccount}
+              onStarSyncFinished={onStarSyncFinished}
+              descOpts={descOpts}
+              onOpenRepo={(r) => openDetail(r)}
+              onToast={showToast}
+              onUnstarred={(fullName) => {
+                setRepos((prev) =>
+                  prev.map((r) =>
+                    r.full_name === fullName
+                      ? {
+                          ...r,
+                          stargazers_count: Math.max(0, r.stargazers_count - 1),
+                        }
+                      : r,
+                  ),
+                )
+                setDetailRepo((cur) =>
+                  cur && cur.full_name === fullName
+                    ? {
+                        ...cur,
+                        stargazers_count: Math.max(0, cur.stargazers_count - 1),
+                      }
+                    : cur,
+                )
+              }}
+            />
+          )}
 
-      {!route && tab === 'dashboard' && guestMode && (
-        <div className="page">
-          <div className="empty">
-            <b>无令牌模式没有数据看板</b>
-            看板统计的是登录账号的仓库与提交；到设置里关掉无令牌模式即可查看。
-          </div>
-        </div>
-      )}
+          {!route && tab === 'dashboard' && guestMode && (
+            <div className="page">
+              <div className="empty">
+                <b>无令牌模式没有数据看板</b>
+                看板统计的是登录账号的仓库与提交；到设置里关掉无令牌模式即可查看。
+              </div>
+            </div>
+          )}
 
-      {!route && tab === 'dashboard' && !guestMode && (
-        <DashboardPage
-          client={client}
-          login={activeRecord?.login ?? null}
-          isSelf
-          kv={kvRef.current}
-          tokenId={activeId ?? null}
-          onOpenRepo={(full) => {
-            const [owner, repo] = full.split('/')
-            if (!owner || !repo) return
-            pushTo({ kind: 'repo', owner, repo, tab: 'code' })
-          }}
-          onOpenArchived={() => {
-            setTab('repos')
-            setVisibility('archived')
-            showToast('已切到归档仓库')
-          }}
-        />
-      )}
+          {!route && tab === 'dashboard' && !guestMode && (
+            <DashboardPage
+              client={client}
+              login={activeRecord?.login ?? null}
+              isSelf
+              kv={kvRef.current}
+              tokenId={activeId ?? null}
+              onOpenRepo={(full) => {
+                const [owner, repo] = full.split('/')
+                if (!owner || !repo) return
+                pushTo({ kind: 'repo', owner, repo, tab: 'code' })
+              }}
+              onOpenArchived={() => {
+                setTab('repos')
+                setVisibility('archived')
+                showToast('已切到归档仓库')
+              }}
+            />
+          )}
 
-      {!route && tab === 'hot' && (
-        <HotPage
-          client={client ?? guestClient}
-          fallback={guestClient}
-          readOnly={!client}
-          kv={kvRef.current}
-          tokenId={activeId ?? GUEST_ID}
-          descOpts={descOpts}
-          onOpenRepo={(r) => openDetail(r)}
-          onOpenShop={() => setSheet('apkstore')}
-          onOpenSearch={() => pushTo({ kind: 'search' })}
-          onToast={showToast}
-          onOpenLink={(url) =>
-            void openExternal(url).catch((err: Error) => showToast(err.message || '没有可用的浏览器'))
-          }
-        />
-      )}
+          {!route && tab === 'hot' && (
+            <HotPage
+              client={client ?? guestClient}
+              fallback={guestClient}
+              readOnly={!client}
+              kv={kvRef.current}
+              tokenId={activeId ?? GUEST_ID}
+              descOpts={descOpts}
+              onOpenRepo={(r) => openDetail(r)}
+              onOpenShop={() => setSheet('apkstore')}
+              onOpenSearch={() => pushTo({ kind: 'search' })}
+              onToast={showToast}
+              onOpenLink={(url) =>
+                void openExternal(url).catch((err: Error) => showToast(err.message || '没有可用的浏览器'))
+              }
+            />
+          )}
 
-      {route?.kind === 'profile' && (
-        <ProfilePage
-          login={activeRecord?.login ?? null}
-          accountName={activeRecord?.name ?? null}
-          avatarUrl={activeRecord?.avatarUrl ?? null}
-          repoCount={repos.length}
-          tokenCount={records.length}
-          auditCount={audit.length}
-          accountCount={records.length}
-          onOpenAccounts={() => setSheet('accounts')}
-          version={APP_VERSION}
-          latestVersion={updateResult?.latest ?? null}
-          hasUpdate={!!updateResult?.hasUpdate}
-          latestIsBeta={!!updateResult?.info?.prerelease}
-          onBack={popTo}
-          onOpenTokens={() => pushTo({ kind: 'tokens' })}
-          onOpenSettings={() => pushTo({ kind: 'settings' })}
-          onOpenAudit={() => pushTo({ kind: 'audit' })}
-          onOpenNotifications={() => pushTo({ kind: 'notifications' })}
-          onOpenFeed={() => pushTo({ kind: 'feed' })}
-          onOpenOffline={() => pushTo({ kind: 'offline' })}
-          unreadCount={unread}
-          onOpenSearch={() => pushTo({ kind: 'search' })}
-          onOpenMe={() => {
-            if (activeRecord?.login) pushTo({ kind: 'user', login: activeRecord.login })
-            else showToast('还没有读到登录名')
-          }}
-          onOpenDashboard={openDashboard}
-          onOpenGists={() => pushTo({ kind: 'gists' })}
-          onOpenAbout={() => pushTo({ kind: 'about' })}
-          onExportStars={() => void exportLocalStars()}
-          onImportStars={() => void importLocalStars()}
-          onOpenFeedback={() => setSheet('feedback')}
-          onCheckUpdate={() => void runCheck(true)}
-          onLock={lockVault}
-          noticeCount={noticeList.length}
-          onOpenNotices={openNotices}
-        />
-      )}
+          {route?.kind === 'profile' && (
+            <ProfilePage
+              login={activeRecord?.login ?? null}
+              accountName={activeRecord?.name ?? null}
+              avatarUrl={activeRecord?.avatarUrl ?? null}
+              repoCount={repos.length}
+              tokenCount={records.length}
+              auditCount={audit.length}
+              accountCount={records.length}
+              onOpenAccounts={() => setSheet('accounts')}
+              version={APP_VERSION}
+              latestVersion={updateResult?.latest ?? null}
+              hasUpdate={!!updateResult?.hasUpdate}
+              latestIsBeta={!!updateResult?.info?.prerelease}
+              onBack={popTo}
+              onOpenTokens={() => pushTo({ kind: 'tokens' })}
+              onOpenSettings={() => pushTo({ kind: 'settings' })}
+              onOpenAudit={() => pushTo({ kind: 'audit' })}
+              onOpenNotifications={() => pushTo({ kind: 'notifications' })}
+              onOpenFeed={() => pushTo({ kind: 'feed' })}
+              onOpenOffline={() => pushTo({ kind: 'offline' })}
+              unreadCount={unread}
+              onOpenSearch={() => pushTo({ kind: 'search' })}
+              onOpenMe={() => {
+                if (activeRecord?.login) pushTo({ kind: 'user', login: activeRecord.login })
+                else showToast('还没有读到登录名')
+              }}
+              onOpenDashboard={openDashboard}
+              onOpenGists={() => pushTo({ kind: 'gists' })}
+              onOpenAbout={() => pushTo({ kind: 'about' })}
+              onExportStars={() => void exportLocalStars()}
+              onImportStars={() => void importLocalStars()}
+              onOpenFeedback={() => setSheet('feedback')}
+              onCheckUpdate={() => void runCheck(true)}
+              onLock={lockVault}
+              noticeCount={noticeList.length}
+              onOpenNotices={openNotices}
+            />
+          )}
 
-      {route?.kind === 'settings' && (
-        <SettingsPage
-          baseUrl={baseUrl}
-          login={activeRecord?.login ?? null}
-          guestMode={guestMode}
-          onGuestMode={(on) => void changeGuestMode(on)}
-          tokenCount={records.length}
-          repoCount={repos.length}
-          auditCount={audit.length}
-          version={APP_VERSION}
-          mirror={mirror}
-          updateCheckedAt={updateCheckedAt}
-          latestVersion={updateResult?.latest ?? null}
-          hasUpdate={!!updateResult?.hasUpdate}
-          latestIsBeta={!!updateResult?.info?.prerelease}
-          updateMode={updateMode}
-          onUpdateMode={changeUpdateMode}
-          acctPref={acctPref}
-          onAcctPref={changeAcctPref}
-          themePref={themePref}
-          resolvedTheme={resolvedTheme}
-          onTheme={changeTheme}
-          fontPref={fontPref}
-          onFont={changeFont}
-          appearance={appearance}
-          onAppearance={changeAppearance}
-          native={apkNative}
-          fullscreen={fullscreen}
-          onFullscreen={changeFullscreen}
-          downloadMode={downloadMode}
-          dlParts={dlParts}
-          onDlParts={changeDlParts}
-          dlSaveDir={dlSaveDir}
-          onDlSaveDir={changeDlSaveDir}
-          dlKeepApk={dlKeepApk}
-          onDlKeepApk={changeDlKeepApk}
-          notifyVisible={notifyVisible}
-          onOpenNotifySettings={() => void openNotifySettings()}
-          onDownloadMode={changeDownloadMode}
-          clipOpen={clipOpen}
-          onClipOpen={changeClipOpen}
-          scope={scope}
-          onScope={(next) => {
-            setScope(next)
-            if (kvRef.current) void kvRef.current.set(TRANSLATE_SCOPE_KEY, JSON.stringify(next))
-            showToast(
-              next.readme || next.desc || next.release || next.issue
-                ? `翻译范围：${[
-                    next.readme ? '自述' : '',
-                    next.desc ? '简介' : '',
-                    next.release ? '发行说明' : '',
-                    next.issue ? 'Issue/PR' : '',
-                  ]
-                    .filter(Boolean)
-                    .join('、')}`
-                : '已关闭机翻',
-            )
-          }}
-          target={translateTarget}
-          onTarget={(t) => {
-            setTranslateTarget(t)
-            if (kvRef.current) void kvRef.current.set(TRANSLATE_TARGET_KEY, t)
-            showToast(`译文语言改为${t}`)
-          }}
-          translateChannel={translateChannel}
-          onTranslateChannel={(ch) => {
-            setTranslateChannel(ch)
-            if (kvRef.current) void kvRef.current.set(TRANSLATE_CHANNEL_KEY, ch)
-            showToast(`翻译通道已切换`)
-          }}
-          azureKey={azureKey}
-          onAzureKey={(key) => {
-            setAzureKey(key)
-            if (kvRef.current) void kvRef.current.set(AZURE_KEY, key)
-            showToast(key ? '微软翻译密钥已保存' : '已清除微软翻译密钥')
-          }}
-          tabs={tabs}
-          onToggleTab={(key) => {
-            const next = toggleTab(tabs, key)
-            if (next === tabs) {
-              showToast('底栏至少要留一个入口')
-              return
-            }
-            setTabs(next)
-            setTab((cur) => fallbackTab(next, cur))
-            if (kvRef.current) void kvRef.current.set(TABS_KEY, JSON.stringify(next))
-          }}
-          secureMode={secureMode}
-          guarded={guarded}
-          onSetGuard={() => {
-            setGuardError(null)
-            setGuardSheet('set')
-          }}
-          onChangeGuard={() => {
-            setGuardError(null)
-            setGuardSheet('change')
-          }}
-          onClearGuard={() => {
-            setGuardError(null)
-            setGuardSheet('clear')
-          }}
-          onMigrate={() => {
-            setGuardError(null)
-            setGuardSheet('migrate')
-          }}
-          revealSet={revealSet}
-          onSetReveal={() => {
-            setRevealError(null)
-            setRevealMode('set')
-            setSheet('reveal')
-          }}
-          onClearReveal={() => {
-            setRevealError(null)
-            setRevealMode('clear')
-            setSheet('reveal')
-          }}
-          onOpenBackup={() => setSheet('backup')}
-          mirrorAuto={mirrorAuto}
-          mirrorSpeed={currentSpeed}
-          mirrorCheckedAt={probe.at}
-          mirrorCustom={mirrorStore.custom.filter((c) => !c.default).length}
-          mirrorChanged={Object.keys(mirrorStore.overrides).length}
-          dlCount={dlHistory.length}
-          onOpenHistory={() => void openDlHistory()}
-          onOpenMirrors={() => openMirrors('none')}
-          onOpenTokens={() => pushTo({ kind: 'tokens' })}
-          onBack={popTo}
-          onCheckUpdate={() => void runCheck(true)}
-          onSaveBaseUrl={(url) => void saveBaseUrl(url)}
-          onLock={lockVault}
-          onOpenAudit={() => pushTo({ kind: 'audit' })}
-          onClearAudit={() => {
-            if (!kvRef.current) return
-            void clearAudit(kvRef.current).then(() => {
-              setAudit([])
-              showToast('审计日志已清空')
-            })
-          }}
-        />
-      )}
+          {route?.kind === 'settings' && (
+            <SettingsPage
+              baseUrl={baseUrl}
+              login={activeRecord?.login ?? null}
+              guestMode={guestMode}
+              onGuestMode={(on) => void changeGuestMode(on)}
+              tokenCount={records.length}
+              repoCount={repos.length}
+              auditCount={audit.length}
+              version={APP_VERSION}
+              mirror={mirror}
+              updateCheckedAt={updateCheckedAt}
+              latestVersion={updateResult?.latest ?? null}
+              hasUpdate={!!updateResult?.hasUpdate}
+              latestIsBeta={!!updateResult?.info?.prerelease}
+              updateMode={updateMode}
+              onUpdateMode={changeUpdateMode}
+              acctPref={acctPref}
+              onAcctPref={changeAcctPref}
+              themePref={themePref}
+              resolvedTheme={resolvedTheme}
+              onTheme={changeTheme}
+              fontPref={fontPref}
+              onFont={changeFont}
+              appearance={appearance}
+              onAppearance={changeAppearance}
+              native={apkNative}
+              fullscreen={fullscreen}
+              onFullscreen={changeFullscreen}
+              downloadMode={downloadMode}
+              dlParts={dlParts}
+              onDlParts={changeDlParts}
+              dlSaveDir={dlSaveDir}
+              onDlSaveDir={changeDlSaveDir}
+              dlKeepApk={dlKeepApk}
+              onDlKeepApk={changeDlKeepApk}
+              notifyVisible={notifyVisible}
+              onOpenNotifySettings={() => void openNotifySettings()}
+              onDownloadMode={changeDownloadMode}
+              clipOpen={clipOpen}
+              onClipOpen={changeClipOpen}
+              scope={scope}
+              onScope={(next) => {
+                setScope(next)
+                if (kvRef.current) void kvRef.current.set(TRANSLATE_SCOPE_KEY, JSON.stringify(next))
+                showToast(
+                  next.readme || next.desc || next.release || next.issue
+                    ? `翻译范围：${[
+                        next.readme ? '自述' : '',
+                        next.desc ? '简介' : '',
+                        next.release ? '发行说明' : '',
+                        next.issue ? 'Issue/PR' : '',
+                      ]
+                        .filter(Boolean)
+                        .join('、')}`
+                    : '已关闭机翻',
+                )
+              }}
+              target={translateTarget}
+              onTarget={(t) => {
+                setTranslateTarget(t)
+                if (kvRef.current) void kvRef.current.set(TRANSLATE_TARGET_KEY, t)
+                showToast(`译文语言改为${t}`)
+              }}
+              translateChannel={translateChannel}
+              onTranslateChannel={(ch) => {
+                setTranslateChannel(ch)
+                if (kvRef.current) void kvRef.current.set(TRANSLATE_CHANNEL_KEY, ch)
+                showToast(`翻译通道已切换`)
+              }}
+              azureKey={azureKey}
+              onAzureKey={(key) => {
+                setAzureKey(key)
+                if (kvRef.current) void kvRef.current.set(AZURE_KEY, key)
+                showToast(key ? '微软翻译密钥已保存' : '已清除微软翻译密钥')
+              }}
+              tabs={tabs}
+              onToggleTab={(key) => {
+                const next = toggleTab(tabs, key)
+                if (next === tabs) {
+                  showToast('底栏至少要留一个入口')
+                  return
+                }
+                setTabs(next)
+                setTab((cur) => fallbackTab(next, cur))
+                if (kvRef.current) void kvRef.current.set(TABS_KEY, JSON.stringify(next))
+              }}
+              secureMode={secureMode}
+              guarded={guarded}
+              onSetGuard={() => {
+                setGuardError(null)
+                setGuardSheet('set')
+              }}
+              onChangeGuard={() => {
+                setGuardError(null)
+                setGuardSheet('change')
+              }}
+              onClearGuard={() => {
+                setGuardError(null)
+                setGuardSheet('clear')
+              }}
+              onMigrate={() => {
+                setGuardError(null)
+                setGuardSheet('migrate')
+              }}
+              revealSet={revealSet}
+              onSetReveal={() => {
+                setRevealError(null)
+                setRevealMode('set')
+                setSheet('reveal')
+              }}
+              onClearReveal={() => {
+                setRevealError(null)
+                setRevealMode('clear')
+                setSheet('reveal')
+              }}
+              onOpenBackup={() => setSheet('backup')}
+              mirrorAuto={mirrorAuto}
+              mirrorSpeed={currentSpeed}
+              mirrorCheckedAt={probe.at}
+              mirrorCustom={mirrorStore.custom.filter((c) => !c.default).length}
+              mirrorChanged={Object.keys(mirrorStore.overrides).length}
+              dlCount={dlHistory.length}
+              onOpenHistory={() => void openDlHistory()}
+              onOpenMirrors={() => openMirrors('none')}
+              onOpenTokens={() => pushTo({ kind: 'tokens' })}
+              onBack={popTo}
+              onCheckUpdate={() => void runCheck(true)}
+              onSaveBaseUrl={(url) => void saveBaseUrl(url)}
+              onLock={lockVault}
+              onOpenAudit={() => pushTo({ kind: 'audit' })}
+              onClearAudit={() => {
+                if (!kvRef.current) return
+                void clearAudit(kvRef.current).then(() => {
+                  setAudit([])
+                  showToast('审计日志已清空')
+                })
+              }}
+            />
+          )}
 
-      {route?.kind === 'tokens' && (
-        <TokenVault
-          records={orderedRecords}
-          activeId={activeId}
-          checking={checking}
-          onActivate={(id) => void activate(id)}
-          onAdd={() => {
-            setAddError(null)
-            setSheet('add')
-          }}
-          onOpenCreateToken={openTokenCreate}
-          onRemove={(id) => void removeToken(id)}
-          onCheck={(id) => void checkToken(id)}
-          onOpenSecret={openSecret}
-          onMoveUp={raiseTokenPriority}
-          quota={quota}
-          onBack={popTo}
-        />
-      )}
+          {route?.kind === 'tokens' && (
+            <TokenVault
+              records={orderedRecords}
+              activeId={activeId}
+              checking={checking}
+              onActivate={(id) => void activate(id)}
+              onAdd={() => {
+                setAddError(null)
+                setSheet('add')
+              }}
+              onOpenCreateToken={openTokenCreate}
+              onRemove={(id) => void removeToken(id)}
+              onCheck={(id) => void checkToken(id)}
+              onOpenSecret={openSecret}
+              onMoveUp={raiseTokenPriority}
+              quota={quota}
+              onBack={popTo}
+            />
+          )}
 
-      {route?.kind === 'audit' && (
-        <AuditLog
-          entries={audit}
-          onBack={popTo}
-          onClear={() => {
-            if (!kvRef.current) return
-            void clearAudit(kvRef.current).then(() => {
-              setAudit([])
-              showToast('审计日志已清空')
-            })
-          }}
-        />
-      )}
+          {route?.kind === 'audit' && (
+            <AuditLog
+              entries={audit}
+              onBack={popTo}
+              onClear={() => {
+                if (!kvRef.current) return
+                void clearAudit(kvRef.current).then(() => {
+                  setAudit([])
+                  showToast('审计日志已清空')
+                })
+              }}
+            />
+          )}
 
-      {route?.kind === 'about' && (
-        <AboutPage
-          onBack={popTo}
-          onOpenLink={(url) => {
-            // 外链统一走系统浏览器：关于页里的官网 / 仓库 / 反馈都不该把当前页面顶掉
-            void openExternal(url).catch((err: Error) => showToast(err.message || '没有可用的浏览器'))
-          }}
-        />
-      )}
+          {route?.kind === 'about' && (
+            <AboutPage
+              onBack={popTo}
+              onOpenLink={(url) => {
+                // 外链统一走系统浏览器：关于页里的官网 / 仓库 / 反馈都不该把当前页面顶掉
+                void openExternal(url).catch((err: Error) => showToast(err.message || '没有可用的浏览器'))
+              }}
+            />
+          )}
 
-      {route?.kind === 'repo' && (
-        <RepoPage
-          registerBack={registerLocalBack}
-          client={client ?? guestClient}
-          readOnly={guestMode}
-          owner={route.owner}
-          repo={route.repo}
-          tab={route.tab ?? 'code'}
-          reloadKey={pageTick}
-          mirror={mirror}
-          descOpts={descOpts}
-          onOpenActions={(repo) => {
-            // 仓库主页缺 star / 编辑简介 / 归档 / 删除这些动作，统一收到详情面板里。
-            // 用 RepoPage 刚拉到的 meta，而不是路由里的对象 —— 后者可能是 makeRepo，
-            // 没有 permissions，面板会当成「别人的仓库」把管理动作全藏掉
-            openDetail(repo)
-          }}
-          onToast={showToast}
-          onBack={popTo}
-          onTab={(t) => {
-            if (t === 'actions') {
-              openPipelines(routeRepo)
-              return
-            }
-            replaceTopTo({ kind: 'repo', owner: route.owner, repo: route.repo, tab: t })
-          }}
-          onOpenIssue={(n) => pushTo({ kind: 'issue', owner: route.owner, repo: route.repo, number: n })}
-          onOpenExternal={(url) => {
-            void openExternal(url).catch((err: Error) => showToast(err.message))
-          }}
-          onOpenPull={(n) => pushTo({ kind: 'pull', owner: route.owner, repo: route.repo, number: n })}
-          onSearch={() => pushTo({ kind: 'search', repo: `${route.owner}/${route.repo}` })}
-          me={activeRecord?.login ?? null}
-          onOpenDir={(path) => pushTo({ kind: 'code', owner: route.owner, repo: route.repo, path })}
-          onOpenFile={(path) => pushTo({ kind: 'code', owner: route.owner, repo: route.repo, path })}
-          onOpenRefs={() => pushTo({ kind: 'refs', owner: route.owner, repo: route.repo })}
-          onOpenHome={() => pushTo({ kind: 'code', owner: route.owner, repo: route.repo, path: '' })}
-          // 不带 ref：不传 sha 拿到的就是默认分支，和「浏览」页的请求同键、共用缓存
-          onHistory={() => pushTo({ kind: 'commits', owner: route.owner, repo: route.repo })}
-          onNewFile={() => pushTo({ kind: 'edit', owner: route.owner, repo: route.repo, path: '', isNew: true })}
-          onOpenReadme={() => {
-            if (routeRepo) setDetailRepo(routeRepo)
-            setSubReturn('none')
-            setSheet('readme')
-          }}
-          onOpenReleases={(tag) => {
-            if (routeRepo) setDetailRepo(routeRepo)
-            setReleaseFocus(tag ?? null)
-            setSubReturn('none')
-            setSheet('releases')
-          }}
-          onOpenForks={() => {
-            if (routeRepo) {
-              setDetailRepo(routeRepo)
-              setForksRepo(routeRepo)
-            }
-            setSubReturn('none')
-            setSheet('forks')
-          }}
-          onOpenWorkflows={() => openPipelines(routeRepo)}
-          onOpenSettings={() => pushTo({ kind: 'admin', owner: route.owner, repo: route.repo })}
-          onOpenOwner={() => pushTo({ kind: 'user', login: route.owner })}
-          onDownloadArchive={(ref) =>
-            requestDownload(
-              archiveTarget({ mirror, owner: route.owner, repo: route.repo, ref }),
-              'none',
-            )
-          }
-          onCompose={() =>
-            void openCompose(
-              route.tab === 'pulls' ? 'pull' : 'issue',
-              route.owner,
-              route.repo,
-              routeRepo?.default_branch ?? 'main',
-            )
-          }
-        />
-      )}
+          {route?.kind === 'repo' && (
+            <RepoPage
+              registerBack={registerLocalBack}
+              client={client ?? guestClient}
+              readOnly={guestMode}
+              owner={route.owner}
+              repo={route.repo}
+              tab={route.tab ?? 'code'}
+              reloadKey={pageTick}
+              mirror={mirror}
+              descOpts={descOpts}
+              onOpenActions={(repo) => {
+                // 仓库主页缺 star / 编辑简介 / 归档 / 删除这些动作，统一收到详情面板里。
+                // 用 RepoPage 刚拉到的 meta，而不是路由里的对象 —— 后者可能是 makeRepo，
+                // 没有 permissions，面板会当成「别人的仓库」把管理动作全藏掉
+                openDetail(repo)
+              }}
+              onToast={showToast}
+              onBack={popTo}
+              onTab={(t) => {
+                if (t === 'actions') {
+                  openPipelines(routeRepo)
+                  return
+                }
+                replaceTopTo({
+                  kind: 'repo',
+                  owner: route.owner,
+                  repo: route.repo,
+                  tab: t,
+                })
+              }}
+              onOpenIssue={(n) =>
+                pushTo({
+                  kind: 'issue',
+                  owner: route.owner,
+                  repo: route.repo,
+                  number: n,
+                })
+              }
+              onOpenExternal={(url) => {
+                void openExternal(url).catch((err: Error) => showToast(err.message))
+              }}
+              onOpenPull={(n) =>
+                pushTo({
+                  kind: 'pull',
+                  owner: route.owner,
+                  repo: route.repo,
+                  number: n,
+                })
+              }
+              onSearch={() => pushTo({ kind: 'search', repo: `${route.owner}/${route.repo}` })}
+              me={activeRecord?.login ?? null}
+              onOpenDir={(path) =>
+                pushTo({
+                  kind: 'code',
+                  owner: route.owner,
+                  repo: route.repo,
+                  path,
+                })
+              }
+              onOpenFile={(path) =>
+                pushTo({
+                  kind: 'code',
+                  owner: route.owner,
+                  repo: route.repo,
+                  path,
+                })
+              }
+              onOpenRefs={() => pushTo({ kind: 'refs', owner: route.owner, repo: route.repo })}
+              onOpenHome={() =>
+                pushTo({
+                  kind: 'code',
+                  owner: route.owner,
+                  repo: route.repo,
+                  path: '',
+                })
+              }
+              // 不带 ref：不传 sha 拿到的就是默认分支，和「浏览」页的请求同键、共用缓存
+              onHistory={() =>
+                pushTo({
+                  kind: 'commits',
+                  owner: route.owner,
+                  repo: route.repo,
+                })
+              }
+              onNewFile={() =>
+                pushTo({
+                  kind: 'edit',
+                  owner: route.owner,
+                  repo: route.repo,
+                  path: '',
+                  isNew: true,
+                })
+              }
+              onOpenReadme={() => {
+                if (routeRepo) setDetailRepo(routeRepo)
+                setSubReturn('none')
+                setSheet('readme')
+              }}
+              onOpenReleases={(tag) => {
+                if (routeRepo) setDetailRepo(routeRepo)
+                setReleaseFocus(tag ?? null)
+                setSubReturn('none')
+                setSheet('releases')
+              }}
+              onOpenForks={() => {
+                if (routeRepo) {
+                  setDetailRepo(routeRepo)
+                  setForksRepo(routeRepo)
+                }
+                setSubReturn('none')
+                setSheet('forks')
+              }}
+              onOpenWorkflows={() => openPipelines(routeRepo)}
+              onOpenSettings={() => pushTo({ kind: 'admin', owner: route.owner, repo: route.repo })}
+              onOpenOwner={() => pushTo({ kind: 'user', login: route.owner })}
+              onDownloadArchive={(ref) =>
+                requestDownload(
+                  archiveTarget({
+                    mirror,
+                    owner: route.owner,
+                    repo: route.repo,
+                    ref,
+                  }),
+                  'none',
+                )
+              }
+              onCompose={() =>
+                void openCompose(
+                  route.tab === 'pulls' ? 'pull' : 'issue',
+                  route.owner,
+                  route.repo,
+                  routeRepo?.default_branch ?? 'main',
+                )
+              }
+            />
+          )}
 
-      {route?.kind === 'admin' && routeRepo && (
-        <RepoAdminPage
-          client={client}
-          repo={routeRepo}
-          onBack={popTo}
-          onToast={showToast}
-          onChanged={(next) => {
-            patchRepo(next)
-            if (next.name !== routeRepo.name) {
-              // 改名后地址变了，把栈顶换成新名字，否则返回上一层会回到 404
-              replaceTopTo({ kind: 'repo', owner: next.owner, repo: next.name, tab: 'code' })
-            }
-          }}
-        />
-      )}
+          {route?.kind === 'admin' && routeRepo && (
+            <RepoAdminPage
+              client={client}
+              repo={routeRepo}
+              onBack={popTo}
+              onToast={showToast}
+              onChanged={(next) => {
+                patchRepo(next)
+                if (next.name !== routeRepo.name) {
+                  // 改名后地址变了，把栈顶换成新名字，否则返回上一层会回到 404
+                  replaceTopTo({
+                    kind: 'repo',
+                    owner: next.owner,
+                    repo: next.name,
+                    tab: 'code',
+                  })
+                }
+              }}
+            />
+          )}
 
-      {route?.kind === 'issue' && (
-        <IssuePage
-          client={client ?? guestClient}
-          owner={route.owner}
-          repo={route.repo}
-          number={route.number}
-          login={activeRecord?.login ?? null}
-          mirror={mirror}
-          autoTranslate={scope.issue}
-          channel={translateChannel}
-          target={translateTarget}
-          azureKey={azureKey}
-          store={translateStore}
-          onBack={popTo}
-          onToast={showToast}
-          onOpenUser={(login) => pushTo({ kind: 'user', login })}
-          onOpenRoute={pushTo}
-        />
-      )}
+          {route?.kind === 'issue' && (
+            <IssuePage
+              client={client ?? guestClient}
+              owner={route.owner}
+              repo={route.repo}
+              number={route.number}
+              login={activeRecord?.login ?? null}
+              mirror={mirror}
+              autoTranslate={scope.issue}
+              channel={translateChannel}
+              target={translateTarget}
+              azureKey={azureKey}
+              store={translateStore}
+              onBack={popTo}
+              onToast={showToast}
+              onOpenUser={(login) => pushTo({ kind: 'user', login })}
+              onOpenRoute={pushTo}
+            />
+          )}
 
-      {route?.kind === 'pull' && (
-        <PullPage
-          client={client ?? guestClient}
-          owner={route.owner}
-          repo={route.repo}
-          number={route.number}
-          login={activeRecord?.login ?? null}
-          mirror={mirror}
-          autoTranslate={scope.issue}
-          channel={translateChannel}
-          target={translateTarget}
-          azureKey={azureKey}
-          store={translateStore}
-          onBack={popTo}
-          onToast={showToast}
-          onOpenUser={(login) => pushTo({ kind: 'user', login })}
-          onOpenRoute={pushTo}
-          onOpenCommit={(sha) => pushTo({ kind: 'commit', owner: route.owner, repo: route.repo, sha })}
-        />
-      )}
+          {route?.kind === 'pull' && (
+            <PullPage
+              client={client ?? guestClient}
+              owner={route.owner}
+              repo={route.repo}
+              number={route.number}
+              login={activeRecord?.login ?? null}
+              mirror={mirror}
+              autoTranslate={scope.issue}
+              channel={translateChannel}
+              target={translateTarget}
+              azureKey={azureKey}
+              store={translateStore}
+              kv={kvRef.current}
+              tokenId={activeId ?? GUEST_ID}
+              onBack={popTo}
+              onToast={showToast}
+              onOpenUser={(login) => pushTo({ kind: 'user', login })}
+              onOpenRoute={pushTo}
+              onOpenCommit={(sha) =>
+                pushTo({
+                  kind: 'commit',
+                  owner: route.owner,
+                  repo: route.repo,
+                  sha,
+                })
+              }
+            />
+          )}
 
-      {route?.kind === 'code' && (
-        <CodePage
-          registerBack={registerLocalBack}
-          client={client ?? guestClient}
-          readOnly={guestMode}
-          owner={route.owner}
-          repo={route.repo}
-          path={route.path}
-          ref={route.ref}
-          initialFind={route.find}
-          startRaw={route.raw === true}
-          mirror={mirror}
-          /*
+          {route?.kind === 'code' && (
+            <CodePage
+              registerBack={registerLocalBack}
+              client={client ?? guestClient}
+              readOnly={guestMode}
+              owner={route.owner}
+              repo={route.repo}
+              path={route.path}
+              ref={route.ref}
+              initialFind={route.find}
+              startRaw={route.raw === true}
+              mirror={mirror}
+              /*
             md 正文里的链接一律交给 `openDocLink` 判：同仓库的另一个 md 就地换，
             别的（图片、代码、目录、外站）它返回 false，落回原来的 route / 外链。
             以前这里只给了 `onOpenDoc`，而那条路是「直接换页」—— 不看 probe，
             渲染期一试探就把文档自己点走了。
           */
-          onOpenLink={(href, probe) => openDocLink(route, href, mirror, probe)}
-          onOpenDoc={(d) => {
-            // 从文件列表点开的 md 里再点一个 md：整页换成那份文档，
-            // 栈顶的 code 路由被替换 —— 返回一次回到仓库，再返回才离开。
-            // 不在这里原地「换内容」：这一页的顶栏标题、面包屑、提交历史都还
-            // 是按旧路径算的，换内容会让它们全部对不上。
-            // 用 replaceTop：这一页还在看同一个仓库，换文件不改变「第几层」
-            replaceTopTo({
-              kind: 'doc',
-              owner: d.owner,
-              repo: d.repo,
-              path: d.path,
-              ...(d.ref ? { ref: d.ref } : {}),
-              ...(d.hash ? { anchor: d.hash } : {}),
-            })
-          }}
-          onBack={popTo}
-          onToast={showToast}
-          onOpenDir={(path) => pushTo({ kind: 'code', owner: route.owner, repo: route.repo, path, ref: route.ref })}
-          onOpenFile={(path) => pushTo({ kind: 'code', owner: route.owner, repo: route.repo, path, ref: route.ref })}
-          onEdit={(path, sha) =>
-            pushTo({ kind: 'edit', owner: route.owner, repo: route.repo, path, sha, ref: route.ref })
-          }
-          onNewFile={(dir) =>
-            pushTo({ kind: 'edit', owner: route.owner, repo: route.repo, path: dir, isNew: true, ref: route.ref })
-          }
-          onPickRef={() => pushTo({ kind: 'refs', owner: route.owner, repo: route.repo })}
-          onHistory={(path) => pushTo({ kind: 'commits', owner: route.owner, repo: route.repo, path, ref: route.ref })}
-        />
-      )}
+              onOpenLink={(href, probe) => openDocLink(route, href, mirror, probe)}
+              onOpenDoc={(d) => {
+                // 从文件列表点开的 md 里再点一个 md：整页换成那份文档，
+                // 栈顶的 code 路由被替换 —— 返回一次回到仓库，再返回才离开。
+                // 不在这里原地「换内容」：这一页的顶栏标题、面包屑、提交历史都还
+                // 是按旧路径算的，换内容会让它们全部对不上。
+                // 用 replaceTop：这一页还在看同一个仓库，换文件不改变「第几层」
+                replaceTopTo({
+                  kind: 'doc',
+                  owner: d.owner,
+                  repo: d.repo,
+                  path: d.path,
+                  ...(d.ref ? { ref: d.ref } : {}),
+                  ...(d.hash ? { anchor: d.hash } : {}),
+                })
+              }}
+              onBack={popTo}
+              onToast={showToast}
+              onOpenDir={(path) =>
+                pushTo({
+                  kind: 'code',
+                  owner: route.owner,
+                  repo: route.repo,
+                  path,
+                  ref: route.ref,
+                })
+              }
+              onOpenFile={(path) =>
+                pushTo({
+                  kind: 'code',
+                  owner: route.owner,
+                  repo: route.repo,
+                  path,
+                  ref: route.ref,
+                })
+              }
+              onEdit={(path, sha) =>
+                pushTo({
+                  kind: 'edit',
+                  owner: route.owner,
+                  repo: route.repo,
+                  path,
+                  sha,
+                  ref: route.ref,
+                })
+              }
+              onNewFile={(dir) =>
+                pushTo({
+                  kind: 'edit',
+                  owner: route.owner,
+                  repo: route.repo,
+                  path: dir,
+                  isNew: true,
+                  ref: route.ref,
+                })
+              }
+              onPickRef={() => pushTo({ kind: 'refs', owner: route.owner, repo: route.repo })}
+              onHistory={(path) =>
+                pushTo({
+                  kind: 'commits',
+                  owner: route.owner,
+                  repo: route.repo,
+                  path,
+                  ref: route.ref,
+                })
+              }
+              onOpenCommit={(sha) =>
+                pushTo({
+                  kind: 'commit',
+                  owner: route.owner,
+                  repo: route.repo,
+                  sha,
+                })
+              }
+            />
+          )}
 
-      {route?.kind === 'doc' && (
-        <>
-          <PageHeader
-            title={route.path.includes('/') ? route.path.slice(route.path.lastIndexOf('/') + 1) : route.path}
-            sub={<span className="mono">{route.owner}/{route.repo} · {route.ref || '默认分支'}</span>}
-            onBack={popTo}
-            right={
-              <button
-                className="icon-btn"
-                onClick={() =>
-                  pushTo(
-                    codeRouteOf({ owner: route.owner, repo: route.repo, ref: route.ref ?? '', path: route.path }, true),
-                  )
+          {route?.kind === 'doc' && (
+            <>
+              <PageHeader
+                title={
+                  route.path.includes('/') ? route.path.slice(route.path.lastIndexOf('/') + 1) : route.path
                 }
-                aria-label="看源码"
-              >
-                <Icon name="terminal" size={17} />
-              </button>
-            }
-          />
-          {/*
+                sub={
+                  <span className="mono">
+                    {route.owner}/{route.repo} · {route.ref || '默认分支'}
+                  </span>
+                }
+                onBack={popTo}
+                right={
+                  <button
+                    className="icon-btn"
+                    onClick={() =>
+                      pushTo(
+                        codeRouteOf(
+                          {
+                            owner: route.owner,
+                            repo: route.repo,
+                            ref: route.ref ?? '',
+                            path: route.path,
+                          },
+                          true,
+                        ),
+                      )
+                    }
+                    aria-label="看源码"
+                  >
+                    <Icon name="terminal" size={17} />
+                  </button>
+                }
+              />
+              {/*
             和代码页同一套外壳：`.page` 当滚动容器，阅读器铺在里面。
             以前这里直接把阅读器挂在 fragment 下，它只好自己撑开、自己滚 ——
             于是「从代码页点进 md」（外层 `.page` 在滚）和「在 md 里再点一个 md」
             （阅读器自己在滚）变成两套滚动容器，返回时位置接不上，永远回到顶上。
           */}
-          <div className="page" style={{ marginTop: 0 }}>
+              <div className="page" style={{ marginTop: 0 }}>
+                <ReadmeSheet
+                  repo={
+                    detailRepo ??
+                    routeRepo ??
+                    ({
+                      owner: route.owner,
+                      name: route.repo,
+                      full_name: `${route.owner}/${route.repo}`,
+                      default_branch: route.ref || 'main',
+                    } as Repo)
+                  }
+                  client={client ?? guestClient}
+                  mirror={mirror}
+                  autoTranslate={scope.readme}
+                  channel={translateChannel}
+                  target={translateTarget}
+                  azureKey={azureKey}
+                  store={translateStore}
+                  doc={{
+                    path: route.path,
+                    ref: route.ref,
+                    anchor: route.anchor,
+                    scroll: route.scroll,
+                  }}
+                  onClose={popTo}
+                  onOpenLink={(href, probe) => openDocLink(route, href, mirror, probe)}
+                  onOpenSource={(path) =>
+                    pushTo(
+                      codeRouteOf(
+                        {
+                          owner: route.owner,
+                          repo: route.repo,
+                          ref: route.ref ?? '',
+                          path,
+                        },
+                        true,
+                      ),
+                    )
+                  }
+                  onToast={showToast}
+                />
+              </div>
+            </>
+          )}
+
+          {route?.kind === 'commits' && (
+            <CommitsPage
+              client={client ?? guestClient}
+              owner={route.owner}
+              repo={route.repo}
+              path={route.path}
+              ref={route.ref}
+              onBack={popTo}
+              onOpenCommit={(sha) =>
+                pushTo({
+                  kind: 'commit',
+                  owner: route.owner,
+                  repo: route.repo,
+                  sha,
+                })
+              }
+            />
+          )}
+
+          {route?.kind === 'commit' && (
+            <CommitPage
+              client={client ?? guestClient}
+              owner={route.owner}
+              repo={route.repo}
+              sha={route.sha}
+              me={activeRecord?.login ?? null}
+              mirror={mirror}
+              onBack={popTo}
+              onToast={showToast}
+              onOpenUser={(login) => pushTo({ kind: 'user', login })}
+            />
+          )}
+
+          {route?.kind === 'edit' && (
+            <FileEditor
+              client={client}
+              owner={route.owner}
+              repo={route.repo}
+              path={route.path}
+              isNew={route.isNew}
+              ref={route.ref}
+              sha={route.sha}
+              onBack={popTo}
+              onToast={showToast}
+              onSaved={(msg) => {
+                setPageTick((n) => n + 1)
+                showToast(msg)
+                popTo()
+              }}
+            />
+          )}
+
+          {route?.kind === 'refs' && (
+            <RefsPage
+              client={client ?? guestClient}
+              owner={route.owner}
+              repo={route.repo}
+              defaultBranch={routeRepo?.default_branch ?? 'main'}
+              readOnly={guestMode}
+              registerBack={registerLocalBack}
+              onAudit={(detail) => void logAudit('repo-edit', `${route.owner}/${route.repo}`, detail)}
+              onBack={popTo}
+              onToast={showToast}
+              onOpenRef={(ref) =>
+                replaceTopTo({
+                  kind: 'code',
+                  owner: route.owner,
+                  repo: route.repo,
+                  path: '',
+                  ref,
+                })
+              }
+              onCompare={(base, head) =>
+                pushTo({
+                  kind: 'compare',
+                  owner: route.owner,
+                  repo: route.repo,
+                  base,
+                  head,
+                })
+              }
+            />
+          )}
+
+          {route?.kind === 'compare' && (
+            <ComparePage
+              client={client ?? guestClient}
+              owner={route.owner}
+              repo={route.repo}
+              base={route.base}
+              head={route.head}
+              onBack={popTo}
+              onSwap={() =>
+                replaceTopTo({
+                  kind: 'compare',
+                  owner: route.owner,
+                  repo: route.repo,
+                  base: route.head,
+                  head: route.base,
+                })
+              }
+              onOpenCommit={(sha) =>
+                pushTo({
+                  kind: 'commit',
+                  owner: route.owner,
+                  repo: route.repo,
+                  sha,
+                })
+              }
+              onToast={showToast}
+            />
+          )}
+
+          {route?.kind === 'notifications' && (
+            <NotificationsPage
+              client={client}
+              kv={kvRef.current}
+              tokenId={activeId ?? GUEST_ID}
+              scopes={client?.scopes ?? []}
+              tokenKind={activeRecord?.kind ?? 'classic'}
+              onBack={popTo}
+              onToast={showToast}
+              onUnread={setUnread}
+              reloadKey={notifTick}
+              accounts={syncAccounts.map((a) => {
+                const rec = records.find((r) => r.id === a.id)
+                return {
+                  id: a.id,
+                  label: a.label,
+                  client: clientsRef.current[a.id] ?? (a.id === activeId ? client : null),
+                  supported: !!rec && canUseNotifications(rec.scopes, rec.kind),
+                }
+              })}
+              onOpen={(t) => {
+                setThread(t)
+                setSheet('thread')
+              }}
+            />
+          )}
+
+          {route?.kind === 'feed' && (
+            <HomeFeedPage
+              loadEvents={async () => {
+                if (!client || !activeRecord?.login) return []
+                const res = await client.request<
+                  Array<{
+                    id: string
+                    type: string
+                    created_at: string
+                    repo: { name: string }
+                    actor?: { login: string }
+                    payload?: Record<string, unknown>
+                  }>
+                >(`/users/${encodeURIComponent(activeRecord.login)}/events?per_page=100`, {}, { fresh: true })
+                return parseFeedEvents(res.data ?? [])
+              }}
+              onBack={popTo}
+              onOpen={(item) => {
+                const t = item.target
+                if (!t) return
+                if (item.kind === 'pr' && t.number)
+                  pushTo({
+                    kind: 'pull',
+                    owner: t.owner,
+                    repo: t.repo,
+                    number: t.number,
+                  })
+                else if (item.kind === 'issue' && t.number)
+                  pushTo({
+                    kind: 'issue',
+                    owner: t.owner,
+                    repo: t.repo,
+                    number: t.number,
+                  })
+                else
+                  pushTo({
+                    kind: 'repo',
+                    owner: t.owner,
+                    repo: t.repo,
+                    tab: 'code',
+                  })
+              }}
+            />
+          )}
+
+          {route?.kind === 'offline' && (
+            <OfflineReposPage
+              repos={offlineRepos}
+              onDelete={(key) => void deleteOfflineRepo(key)}
+              onBack={popTo}
+            />
+          )}
+
+          {sheet === 'thread' && thread && (
+            <ThreadSheet
+              client={client}
+              thread={thread}
+              mirror={mirror}
+              autoTranslate={scope.issue}
+              channel={translateChannel}
+              target={translateTarget}
+              azureKey={azureKey}
+              store={translateStore}
+              onClose={() => closeSheetTo('none')}
+              onToast={showToast}
+              onOpenRoute={(r) => {
+                // 和自述一样：弹层不收掉的话，压上去的页面会藏在它下面
+                closeSheetTo('none')
+                pushTo(r)
+              }}
+              onOpenFull={() => {
+                const next = targetRoute(thread)
+                closeSheetTo('none')
+                if (next) pushTo(next)
+              }}
+              onDone={() => {
+                const t = thread
+                closeSheetTo('none')
+                if (!client) return
+                void markThreadDone(client, t.id)
+                  .then(() => {
+                    showToast('已移出收件箱')
+                    setUnread((n) => Math.max(0, n - (t.unread ? 1 : 0)))
+                    setNotifTick((v) => v + 1)
+                  })
+                  .catch((err: Error) => showToast(err.message))
+              }}
+            />
+          )}
+
+          {sheet === 'notice' && noticeList.length > 0 && (
+            <NoticeSheet
+              notices={noticeList}
+              history={notices}
+              onAck={ackNotice}
+              onDismissAll={() => closeSheetTo('none')}
+              onOpenLink={(url) => {
+                void openExternal(url).catch((err: Error) => showToast(err.message))
+              }}
+            />
+          )}
+
+          {sheet === 'feedback' && <FeedbackSheet onClose={() => closeSheetTo('none')} onToast={showToast} />}
+
+          {route?.kind === 'search' && (
+            <SearchPage
+              client={client ?? guestClient}
+              disableCode={!client}
+              scope={route.repo}
+              kv={kvRef.current}
+              tokenId={activeId ?? GUEST_ID}
+              onBack={popTo}
+              onToast={showToast}
+              onOpenCode={(owner, repo, path, find) => pushTo({ kind: 'code', owner, repo, path, find })}
+              onOpenCommit={(owner, repo, sha) => pushTo({ kind: 'commit', owner, repo, sha })}
+              onOpenRepo={(full) => {
+                const [owner, repo] = full.split('/')
+                if (owner && repo) pushTo({ kind: 'repo', owner, repo, tab: 'code' })
+              }}
+              onOpenUser={(login) => pushTo({ kind: 'user', login })}
+              onOpenIssue={(owner, repo, n) => pushTo({ kind: 'issue', owner, repo, number: n })}
+              onOpenPull={(owner, repo, n) => pushTo({ kind: 'pull', owner, repo, number: n })}
+            />
+          )}
+
+          {route?.kind === 'gists' && (
+            <GistsPage
+              client={client}
+              login={route.login ?? null}
+              onBack={popTo}
+              onToast={showToast}
+              onOpen={(id) => pushTo({ kind: 'gist', id })}
+              onCreate={() => pushTo({ kind: 'gist', id: '' })}
+            />
+          )}
+
+          {route?.kind === 'webOnly' && (
+            <WebOnlyPage
+              path={route.path}
+              mirror={mirror}
+              onBack={popTo}
+              onToast={showToast}
+              onOpenRepo={(owner, repo) => pushTo({ kind: 'repo', owner, repo, tab: 'code' })}
+            />
+          )}
+
+          {route?.kind === 'gist' && (
+            <GistPage
+              client={client}
+              id={route.id}
+              onBack={popTo}
+              onToast={showToast}
+              onSaved={(id) => {
+                setPageTick((n) => n + 1)
+                // 新建成功后把「新建」那条路由换成详情，返回时不会又回到空表单
+                if (route.id !== id) replaceTopTo({ kind: 'gist', id })
+              }}
+              onDeleted={() => {
+                setPageTick((n) => n + 1)
+                popTo()
+              }}
+            />
+          )}
+
+          {route?.kind === 'user' && (
+            <UserPage
+              registerBack={registerLocalBack}
+              client={client ?? guestClient}
+              login={route.login}
+              selfLogin={activeRecord?.login ?? null}
+              mirror={mirror}
+              descOpts={descOpts}
+              onBack={popTo}
+              onToast={showToast}
+              onOpenUser={(login) => pushTo({ kind: 'user', login })}
+              onOpenRepo={(full) => {
+                const [owner, repo] = full.split('/')
+                if (owner && repo) pushTo({ kind: 'repo', owner, repo, tab: 'code' })
+              }}
+              onOpenGists={() => pushTo({ kind: 'gists', login: route.login })}
+              onOpenRoute={pushTo}
+              onEditReadme={(sha) => {
+                // 没有 sha 说明 README 还不存在，交给编辑器走「新建」分支。
+                // 只传 sha 不够：path 非空时编辑器会误判成「编辑已有文件」去读一次，
+                // 拿到 404 再报错 —— 这里必须显式给 isNew
+                pushTo({
+                  kind: 'edit',
+                  owner: route.login,
+                  repo: route.login,
+                  path: 'README.md',
+                  ...(sha ? { sha } : { isNew: true }),
+                })
+              }}
+            />
+          )}
+
+          {route?.kind === 'actions' && (
+            <PipelinesPage
+              client={client}
+              repo={pipelineRepo ?? routeRepo}
+              reloadKey={pipelineReload}
+              appActive={appActive}
+              onBack={popTo}
+              onPickRepo={() => setSheet('repoPick')}
+              onOpenWorkflow={(w) => {
+                if (!pipelineRepo) return
+                setActiveWorkflow({ repo: pipelineRepo, workflow: w })
+                setSheet('workflow')
+              }}
+              onOpenRun={(r) => {
+                if (!pipelineRepo) return
+                setActiveRun({ repo: pipelineRepo, run: r })
+                setSheet('run')
+              }}
+            />
+          )}
+
+          {!route && selectMode && selected.size > 0 && (
+            <div className="actionbar">
+              <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>已选 {selected.size}</span>
+              <div className="spacer" />
+              <button
+                className="btn ghost"
+                style={{ height: 32, fontSize: 11.5 }}
+                onClick={() => startBatchAction({ kind: 'visibility', to: 'private' })}
+              >
+                转私有
+              </button>
+              <button
+                className="btn ghost"
+                style={{ height: 32, fontSize: 11.5 }}
+                onClick={() => startBatchAction({ kind: 'visibility', to: 'public' })}
+              >
+                转公开
+              </button>
+              <button
+                className="btn ghost"
+                style={{ height: 32, fontSize: 11.5 }}
+                onClick={() => setSheet('batchpick')}
+              >
+                更多
+              </button>
+            </div>
+          )}
+        </Boundary>
+
+        {!route && (
+          <>
+            {/* 玻璃背后的压暗层：让底栏静息时也有可采样的明暗过渡，见 theme.css */}
+            <div className="glass-backdrop" aria-hidden="true" />
+            <nav className="tabbar with-goo" ref={tabNavRef} onPointerDown={tabPointerDown}>
+              <TabMetaball
+                key={tabs.join('|')}
+                index={Math.max(0, tabs.indexOf(tab))}
+                animate={appearance.motion !== 'calm'}
+                duration={motionProfile(appearance.motion).goo}
+                originX={tabDragOrigin}
+                onOriginUsed={() => setTabDragOrigin(null)}
+              />
+              {/* 拖动时才显形：指针事件里直接改它，不走 React */}
+              <div className="tab-dragpill" aria-hidden="true" />
+              {tabs.map((key) => {
+                const def = TAB_DEFS.find((t) => t.key === key)
+                if (!def) return null
+                const on = tab === key
+                return (
+                  <button
+                    key={key}
+                    className={on ? 'on' : ''}
+                    aria-current={on ? 'page' : undefined}
+                    onClick={() => {
+                      // 刚拖完松手时浏览器会补发一次 click，挡住它，否则一次拖动切两下
+                      if (performance.now() < tabClickLock.current) return
+                      enterTab(key)
+                    }}
+                  >
+                    <Icon name={def.icon} size={22} />
+                    <span className="tab-label">{def.label}</span>
+                  </button>
+                )
+              })}
+            </nav>
+          </>
+        )}
+
+        {sheet === 'backup' && (
+          <BackupSheet
+            registerBack={registerLocalBack}
+            version={APP_VERSION}
+            login={records.find((r) => r.id === activeId)?.login ?? null}
+            accountName={records.find((r) => r.id === activeId)?.name ?? null}
+            accountCount={records.length}
+            native={apkNative}
+            onClose={() => closeSheetTo('none')}
+            onToast={showToast}
+            onExport={buildBackupText}
+            onRestore={restoreBackup}
+            dav={{
+              loaded: davLoaded,
+              transport: davTransport,
+              onSave: saveDav,
+              onClear: clearDav,
+            }}
+          />
+        )}
+
+        {sheet === 'secret' && secretRecord && (
+          <SecretSheet
+            registerBack={registerLocalBack}
+            record={secretRecord}
+            guarded={guarded}
+            hasRevealPass={revealSet}
+            onClose={() => {
+              setSecretId(null)
+              closeSheetTo('none')
+            }}
+            onToast={showToast}
+            onCheckVaultPass={(pass) => checkReveal('vault', pass)}
+            onCheckRevealPass={(pass) => checkReveal('reveal', pass)}
+            onSetRevealPass={async (pass) => {
+              await setRevealPass(kvRef.current, pass)
+              setRevealSet(true)
+            }}
+            onLoadPrimary={async () => {
+              const v = vaultRef.current
+              if (!v || !secretRecord) throw new Error('保险库未解锁')
+              return v.secret(secretRecord.id)
+            }}
+            onLoadSecondary={() => (secretRecord ? readSecondary(secretRecord.id) : Promise.resolve(null))}
+            onSaveSecondary={(secret) =>
+              secretRecord ? writeSecondary(secretRecord.id, secret) : Promise.resolve()
+            }
+          />
+        )}
+
+        {sheet === 'reveal' && (
+          <RevealSheet
+            mode={revealMode}
+            hasPass={revealSet}
+            busy={revealBusy}
+            error={revealError}
+            onCancel={() => closeSheetTo('none')}
+            onSubmit={(next) => {
+              if (revealMode === 'clear') void dropRevealPass()
+              else void applyRevealPass(next)
+            }}
+          />
+        )}
+
+        {sheet === 'accounts' && (
+          <AccountSheet
+            accounts={buildAccounts(orderedRecords, activeId)}
+            switching={switching}
+            onSwitch={(id) => void switchAccount(id)}
+            onManage={() => {
+              setSheet('none')
+              pushTo({ kind: 'tokens' })
+            }}
+            onAdd={() => setSheet('add')}
+            onClose={() => closeSheetTo('none')}
+          />
+        )}
+
+        {sheet === 'add' && (
+          <AddTokenSheet
+            busy={addBusy}
+            error={addError}
+            onCancel={() => closeSheetTo('none')}
+            onOpenCreateToken={openTokenCreate}
+            onSubmit={(input) => void addToken(input)}
+          />
+        )}
+
+        {sheet === 'batchpick' && (
+          <BatchPickSheet
+            count={selected.size}
+            archivedCount={repos.filter((r) => selected.has(r.full_name) && r.archived).length}
+            onClose={() => closeSheetTo('none')}
+            onPick={(action) => {
+              setSheet('none')
+              startBatchAction(action)
+            }}
+          />
+        )}
+
+        {sheet === 'visibility' && (
+          <BatchSheet
+            title={batchTitle}
+            plan={plan}
+            phase={phase}
+            results={results}
+            done={done}
+            total={plan.length}
+            current={current}
+            onCancel={() => closeSheetTo('none')}
+            onConfirm={() => void confirmBatch()}
+            onClose={() => {
+              closeSheetTo('none')
+              setSelectMode(false)
+            }}
+          />
+        )}
+
+        {sheet === 'detail' && detailRepo && (
+          <RepoDetailSheet
+            registerBack={registerLocalBack}
+            repo={detailRepo}
+            client={client}
+            guest={guestMode}
+            guestStarred={localStarSet.has(detailRepo.full_name)}
+            onGuestStar={() => void quickStar(detailRepo)}
+            login={activeRecord?.login ?? null}
+            mirror={mirror}
+            descZh={descZh[detailRepo.full_name] ?? null}
+            onClose={() => closeSheetTo(detailReturn)}
+            onChanged={patchRepo}
+            onDeleted={(fullName) => {
+              setRepos((prev) => prev.filter((r) => r.full_name !== fullName))
+              closeSheetTo(detailReturn)
+              void logAudit('repo-delete', fullName, '仓库已永久删除')
+            }}
+            onAudit={async (action, detail, result) => {
+              await logAudit(action, detail.target, detail.text, result)
+              // 详情里同步了 fork 上游：让首页的主分支提醒跟着重新检查
+              if (action === 'fork') setForkTick((v) => v + 1)
+            }}
+            onToast={showToast}
+            onOpenWorkflows={() => {
+              setPipelineRepo(detailRepo)
+              leaveDetailFor({
+                kind: 'actions',
+                owner: detailRepo.owner,
+                repo: detailRepo.name,
+              })
+            }}
+            /* 不带 ref：拿默认分支，和仓库页那颗时钟、浏览页共用同一份缓存键 */
+            onOpenHistory={() =>
+              leaveDetailFor({
+                kind: 'commits',
+                owner: detailRepo.owner,
+                repo: detailRepo.name,
+              })
+            }
+            onOpenHome={() =>
+              leaveDetailFor({
+                kind: 'repo',
+                owner: detailRepo.owner,
+                repo: detailRepo.name,
+                tab: 'code',
+              })
+            }
+            onOpenReleases={(tag) => {
+              setReleaseFocus(tag ?? null)
+              setSubReturn('detail')
+              setSheet('releases')
+            }}
+            onOpenDiscussions={() =>
+              leaveDetailFor({
+                kind: 'repo',
+                owner: detailRepo.owner,
+                repo: detailRepo.name,
+                tab: 'discussions',
+              })
+            }
+            onOpenRoute={(r) => {
+              // 弹层先收，再压路由：简介里的链接要真的落到页面上
+              leaveDetailFor(r)
+            }}
+            onOpenForks={() => {
+              setForksRepo(detailRepo)
+              setSubReturn('detail')
+              setSheet('forks')
+            }}
+            onMultiStar={!guestMode && multiAccounts.length > 1 ? (kind) => void openMulti(kind) : undefined}
+            accountCount={multiAccounts.length}
+            starTick={starTick}
+            onOpenReadme={() => {
+              setSubReturn('detail')
+              setSheet('readme')
+            }}
+            onOpenOwner={() => {
+              // 搜索结果里的仓库对象 owner 未必归一化过，从 full_name 拆更稳
+              const login = detailRepo.owner || detailRepo.full_name.split('/')[0]
+              closeSheetTo('none')
+              pushTo({ kind: 'user', login })
+            }}
+            onOpenStargazers={() => {
+              setSubReturn('detail')
+              setSheet('stargazers')
+            }}
+            onOpenParent={(fullName) => void openRepoByName(fullName)}
+            onSaveOffline={(path, content) =>
+              void saveOfflineFile(detailRepo.full_name, detailRepo.default_branch, path, content)
+            }
+            onDownloadArchive={() =>
+              requestDownload(
+                archiveTarget({
+                  mirror,
+                  owner: detailRepo.owner || detailRepo.full_name.split('/')[0],
+                  repo: detailRepo.name,
+                  ref: detailRepo.default_branch,
+                }),
+                'detail',
+              )
+            }
+          />
+        )}
+
+        {sheet === 'releases' && detailRepo && (
+          <ReleasesSheet
+            repo={detailRepo}
+            client={client ?? guestClient}
+            mirror={mirror}
+            autoTranslate={scope.release}
+            channel={translateChannel}
+            target={translateTarget}
+            azureKey={azureKey}
+            store={translateStore}
+            onOpenRoute={(r) => {
+              // 和自述一样：收掉弹层再压路由，否则弹层盖在详情页上看不见
+              closeSheetTo('none')
+              pushTo(r)
+            }}
+            onClose={() => closeSheetTo(subReturn)}
+            onToast={showToast}
+            onAudit={(detail) => void logAudit('release', detailRepo.full_name, detail)}
+            initialTag={releaseFocus}
+            onDownloadAsset={(release, asset) =>
+              openDownload(
+                assetTarget({
+                  mirror,
+                  owner: detailRepo.owner || detailRepo.full_name.split('/')[0],
+                  repo: detailRepo.name,
+                  tag: release.tag_name,
+                  asset: asset.name,
+                  size: asset.size,
+                }),
+                'releases',
+              )
+            }
+          />
+        )}
+
+        {sheet === 'forks' && forksRepo && (
+          <ForksSheet
+            repo={forksRepo}
+            client={client ?? guestClient}
+            readOnly={guestMode}
+            login={activeRecord?.login ?? null}
+            accounts={syncAccounts}
+            compareFork={compareForkForAccount}
+            updateFork={updateForkForAccount}
+            onUpdated={() => setForkTick((v) => v + 1)}
+            registerBack={registerLocalBack}
+            onClose={() => closeSheetTo(subReturn)}
+            onToast={showToast}
+            onAudit={(detail) => void logAudit('fork', forksRepo.full_name, detail)}
+            onOpenRepo={(r) => openDetail(r, 'forks')}
+            onMultiFork={!guestMode && multiAccounts.length > 1 ? () => void openMulti('fork') : undefined}
+            accountCount={multiAccounts.length}
+            forkTick={forkTick}
+          />
+        )}
+
+        {sheet === 'stargazers' && detailRepo && (
+          <StargazersSheet
+            repo={detailRepo}
+            client={client ?? guestClient}
+            login={activeRecord?.login ?? null}
+            onClose={() => closeSheetTo(subReturn)}
+            onToast={showToast}
+            onOpenUser={(login) => {
+              // 收掉弹层再压用户页：留着弹层会盖住刚打开的页面
+              closeSheetTo('none')
+              pushTo({ kind: 'user', login })
+            }}
+          />
+        )}
+
+        {sheet === 'multi' && detailRepo && multiKind && (
+          <MultiAccountSheet
+            kind={multiKind}
+            title={multiKind === 'fork' ? '同时复刻' : multiKind === 'unstar' ? '同时取消 Star' : '同时 Star'}
+            subtitle={`${detailRepo.full_name} · ${multiAccounts.length} 个账号`}
+            accounts={multiAccounts}
+            tasks={multiTasks}
+            states={multiStates}
+            unusable={unusableMulti}
+            selected={multiSel}
+            loading={multiLoading}
+            running={multiRunning}
+            results={multiResults}
+            onToggle={(id) => setMultiSel((prev) => toggleSelection(prev, id))}
+            onToggleAll={() => setMultiSel((prev) => toggleAllSelection(prev, multiTasks))}
+            onRun={() => void runMulti()}
+            onClose={() => closeSheetTo(multiReturn)}
+          />
+        )}
+
+        {sheet === 'readme' && detailRepo && (
           <ReadmeSheet
-            repo={detailRepo ?? (routeRepo ?? ({ owner: route.owner, name: route.repo, full_name: `${route.owner}/${route.repo}`, default_branch: route.ref || 'main' } as Repo))}
+            repo={detailRepo}
             client={client ?? guestClient}
             mirror={mirror}
             autoTranslate={scope.readme}
@@ -5160,1016 +6244,314 @@ export default function App() {
             target={translateTarget}
             azureKey={azureKey}
             store={translateStore}
-            doc={{ path: route.path, ref: route.ref, anchor: route.anchor, scroll: route.scroll }}
-            onClose={popTo}
-            onOpenLink={(href, probe) => openDocLink(route, href, mirror, probe)}
-            onOpenSource={(path) =>
-              pushTo(codeRouteOf({ owner: route.owner, repo: route.repo, ref: route.ref ?? '', path }, true))
-            }
-            onToast={showToast}
-          />
-          </div>
-        </>
-      )}
-
-      {route?.kind === 'commits' && (
-        <CommitsPage
-          client={client ?? guestClient}
-          owner={route.owner}
-          repo={route.repo}
-          path={route.path}
-          ref={route.ref}
-          onBack={popTo}
-          onOpenCommit={(sha) => pushTo({ kind: 'commit', owner: route.owner, repo: route.repo, sha })}
-        />
-      )}
-
-      {route?.kind === 'commit' && (
-        <CommitPage
-          client={client ?? guestClient}
-          owner={route.owner}
-          repo={route.repo}
-          sha={route.sha}
-          me={activeRecord?.login ?? null}
-          mirror={mirror}
-          onBack={popTo}
-          onToast={showToast}
-          onOpenUser={(login) => pushTo({ kind: 'user', login })}
-        />
-      )}
-
-      {route?.kind === 'edit' && (
-        <FileEditor
-          client={client}
-          owner={route.owner}
-          repo={route.repo}
-          path={route.path}
-          isNew={route.isNew}
-          ref={route.ref}
-          sha={route.sha}
-          onBack={popTo}
-          onToast={showToast}
-          onSaved={(msg) => {
-            setPageTick((n) => n + 1)
-            showToast(msg)
-            popTo()
-          }}
-        />
-      )}
-
-      {route?.kind === 'refs' && (
-        <RefsPage
-          client={client ?? guestClient}
-          owner={route.owner}
-          repo={route.repo}
-          defaultBranch={routeRepo?.default_branch ?? 'main'}
-          readOnly={guestMode}
-          registerBack={registerLocalBack}
-          onAudit={(detail) => void logAudit('repo-edit', `${route.owner}/${route.repo}`, detail)}
-          onBack={popTo}
-          onToast={showToast}
-          onOpenRef={(ref) =>
-            replaceTopTo({ kind: 'code', owner: route.owner, repo: route.repo, path: '', ref })
-          }
-          onCompare={(base, head) =>
-            pushTo({ kind: 'compare', owner: route.owner, repo: route.repo, base, head })
-          }
-        />
-      )}
-
-      {route?.kind === 'compare' && (
-        <ComparePage
-          client={client ?? guestClient}
-          owner={route.owner}
-          repo={route.repo}
-          base={route.base}
-          head={route.head}
-          onBack={popTo}
-          onSwap={() =>
-            replaceTopTo({
-              kind: 'compare',
-              owner: route.owner,
-              repo: route.repo,
-              base: route.head,
-              head: route.base,
-            })
-          }
-          onOpenCommit={(sha) =>
-            pushTo({ kind: 'commit', owner: route.owner, repo: route.repo, sha })
-          }
-          onToast={showToast}
-        />
-      )}
-
-      {route?.kind === 'notifications' && (
-        <NotificationsPage
-          client={client}
-          scopes={client?.scopes ?? []}
-          tokenKind={activeRecord?.kind ?? 'classic'}
-          onBack={popTo}
-          onToast={showToast}
-          onUnread={setUnread}
-          reloadKey={notifTick}
-          accounts={syncAccounts.map((a) => {
-            const rec = records.find((r) => r.id === a.id)
-            return {
-              id: a.id,
-              label: a.label,
-              client: clientsRef.current[a.id] ?? (a.id === activeId ? client : null),
-              supported: !!rec && canUseNotifications(rec.scopes, rec.kind),
-            }
-          })}
-          onOpen={(t) => {
-            setThread(t)
-            setSheet('thread')
-          }}
-        />
-      )}
-
-      {route?.kind === 'feed' && (
-        <HomeFeedPage
-          loadEvents={async () => {
-            if (!client || !activeRecord?.login) return []
-            const res = await client.request<Array<{
-              id: string; type: string; created_at: string; repo: { name: string }
-              actor?: { login: string }; payload?: Record<string, unknown>
-            }>>(`/users/${encodeURIComponent(activeRecord.login)}/events?per_page=100`, {}, { fresh: true })
-            return parseFeedEvents(res.data ?? [])
-          }}
-          onBack={popTo}
-          onOpen={(item) => {
-            const t = item.target
-            if (!t) return
-            if (item.kind === 'pr' && t.number) pushTo({ kind: 'pull', owner: t.owner, repo: t.repo, number: t.number })
-            else if (item.kind === 'issue' && t.number) pushTo({ kind: 'issue', owner: t.owner, repo: t.repo, number: t.number })
-            else pushTo({ kind: 'repo', owner: t.owner, repo: t.repo, tab: 'code' })
-          }}
-        />
-      )}
-
-      {route?.kind === 'offline' && (
-        <OfflineReposPage
-          repos={offlineRepos}
-          onDelete={(key) => void deleteOfflineRepo(key)}
-          onBack={popTo}
-        />
-      )}
-
-      {sheet === 'thread' && thread && (
-        <ThreadSheet
-          client={client}
-          thread={thread}
-          mirror={mirror}
-          autoTranslate={scope.issue}
-          channel={translateChannel}
-          target={translateTarget}
-          azureKey={azureKey}
-          store={translateStore}
-          onClose={() => closeSheetTo('none')}
-          onToast={showToast}
-          onOpenRoute={(r) => {
-            // 和自述一样：弹层不收掉的话，压上去的页面会藏在它下面
-            closeSheetTo('none')
-            pushTo(r)
-          }}
-          onOpenFull={() => {
-            const next = targetRoute(thread)
-            closeSheetTo('none')
-            if (next) pushTo(next)
-          }}
-          onDone={() => {
-            const t = thread
-            closeSheetTo('none')
-            if (!client) return
-            void markThreadDone(client, t.id)
-              .then(() => {
-                showToast('已移出收件箱')
-                setUnread((n) => Math.max(0, n - (t.unread ? 1 : 0)))
-                setNotifTick((v) => v + 1)
-              })
-              .catch((err: Error) => showToast(err.message))
-          }}
-        />
-      )}
-
-      {sheet === 'notice' && noticeList.length > 0 && (
-        <NoticeSheet
-          notices={noticeList}
-          history={notices}
-          onAck={ackNotice}
-          onDismissAll={() => closeSheetTo('none')}
-          onOpenLink={(url) => {
-            void openExternal(url).catch((err: Error) => showToast(err.message))
-          }}
-        />
-      )}
-
-      {sheet === 'feedback' && (
-        <FeedbackSheet onClose={() => closeSheetTo('none')} onToast={showToast} />
-      )}
-
-      {route?.kind === 'search' && (
-        <SearchPage
-          client={client ?? guestClient}
-          disableCode={!client}
-          scope={route.repo}
-          onBack={popTo}
-          onToast={showToast}
-          onOpenCode={(owner, repo, path, find) => pushTo({ kind: 'code', owner, repo, path, find })}
-          onOpenCommit={(owner, repo, sha) => pushTo({ kind: 'commit', owner, repo, sha })}
-          onOpenRepo={(full) => {
-            const [owner, repo] = full.split('/')
-            if (owner && repo) pushTo({ kind: 'repo', owner, repo, tab: 'code' })
-          }}
-          onOpenUser={(login) => pushTo({ kind: 'user', login })}
-          onOpenIssue={(owner, repo, n) => pushTo({ kind: 'issue', owner, repo, number: n })}
-          onOpenPull={(owner, repo, n) => pushTo({ kind: 'pull', owner, repo, number: n })}
-        />
-      )}
-
-      {route?.kind === 'gists' && (
-        <GistsPage
-          client={client}
-          login={route.login ?? null}
-          onBack={popTo}
-          onToast={showToast}
-          onOpen={(id) => pushTo({ kind: 'gist', id })}
-          onCreate={() => pushTo({ kind: 'gist', id: '' })}
-        />
-      )}
-
-      {route?.kind === 'webOnly' && (
-        <WebOnlyPage
-          path={route.path}
-          mirror={mirror}
-          onBack={popTo}
-          onToast={showToast}
-          onOpenRepo={(owner, repo) => pushTo({ kind: 'repo', owner, repo, tab: 'code' })}
-        />
-      )}
-
-      {route?.kind === 'gist' && (
-        <GistPage
-          client={client}
-          id={route.id}
-          onBack={popTo}
-          onToast={showToast}
-          onSaved={(id) => {
-            setPageTick((n) => n + 1)
-            // 新建成功后把「新建」那条路由换成详情，返回时不会又回到空表单
-            if (route.id !== id) replaceTopTo({ kind: 'gist', id })
-          }}
-          onDeleted={() => {
-            setPageTick((n) => n + 1)
-            popTo()
-          }}
-        />
-      )}
-
-      {route?.kind === 'user' && (
-        <UserPage
-          registerBack={registerLocalBack}
-          client={client ?? guestClient}
-          login={route.login}
-          selfLogin={activeRecord?.login ?? null}
-          mirror={mirror}
-          descOpts={descOpts}
-          onBack={popTo}
-          onToast={showToast}
-          onOpenUser={(login) => pushTo({ kind: 'user', login })}
-          onOpenRepo={(full) => {
-            const [owner, repo] = full.split('/')
-            if (owner && repo) pushTo({ kind: 'repo', owner, repo, tab: 'code' })
-          }}
-          onOpenGists={() => pushTo({ kind: 'gists', login: route.login })}
-          onOpenRoute={pushTo}
-          onEditReadme={(sha) => {
-            // 没有 sha 说明 README 还不存在，交给编辑器走「新建」分支。
-            // 只传 sha 不够：path 非空时编辑器会误判成「编辑已有文件」去读一次，
-            // 拿到 404 再报错 —— 这里必须显式给 isNew
-            pushTo({
-              kind: 'edit',
-              owner: route.login,
-              repo: route.login,
-              path: 'README.md',
-              ...(sha ? { sha } : { isNew: true }),
-            })
-          }}
-        />
-      )}
-
-      {route?.kind === 'actions' && (
-        <PipelinesPage
-          client={client}
-          repo={pipelineRepo ?? routeRepo}
-          reloadKey={pipelineReload}
-          appActive={appActive}
-          onBack={popTo}
-          onPickRepo={() => setSheet('repoPick')}
-          onOpenWorkflow={(w) => {
-            if (!pipelineRepo) return
-            setActiveWorkflow({ repo: pipelineRepo, workflow: w })
-            setSheet('workflow')
-          }}
-          onOpenRun={(r) => {
-            if (!pipelineRepo) return
-            setActiveRun({ repo: pipelineRepo, run: r })
-            setSheet('run')
-          }}
-        />
-      )}
-
-      {!route && selectMode && selected.size > 0 && (
-        <div className="actionbar">
-          <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>已选 {selected.size}</span>
-          <div className="spacer" />
-          <button
-            className="btn ghost"
-            style={{ height: 32, fontSize: 11.5 }}
-            onClick={() => startBatchAction({ kind: 'visibility', to: 'private' })}
-          >
-            转私有
-          </button>
-          <button
-            className="btn ghost"
-            style={{ height: 32, fontSize: 11.5 }}
-            onClick={() => startBatchAction({ kind: 'visibility', to: 'public' })}
-          >
-            转公开
-          </button>
-          <button
-            className="btn ghost"
-            style={{ height: 32, fontSize: 11.5 }}
-            onClick={() => setSheet('batchpick')}
-          >
-            更多
-          </button>
-        </div>
-      )}
-
-      </Boundary>
-
-      {!route && (
-        <>
-          {/* 玻璃背后的压暗层：让底栏静息时也有可采样的明暗过渡，见 theme.css */}
-          <div className="glass-backdrop" aria-hidden="true" />
-          <nav
-            className="tabbar with-goo"
-            ref={tabNavRef}
-            onPointerDown={tabPointerDown}
-          >
-          <TabMetaball
-            key={tabs.join('|')}
-            index={Math.max(0, tabs.indexOf(tab))}
-            animate={appearance.motion !== 'calm'}
-            duration={motionProfile(appearance.motion).goo}
-            originX={tabDragOrigin}
-            onOriginUsed={() => setTabDragOrigin(null)}
-          />
-          {/* 拖动时才显形：指针事件里直接改它，不走 React */}
-          <div className="tab-dragpill" aria-hidden="true" />
-          {tabs.map((key) => {
-            const def = TAB_DEFS.find((t) => t.key === key)
-            if (!def) return null
-            const on = tab === key
-            return (
-              <button
-                key={key}
-                className={on ? 'on' : ''}
-                aria-current={on ? 'page' : undefined}
-                onClick={() => {
-                  // 刚拖完松手时浏览器会补发一次 click，挡住它，否则一次拖动切两下
-                  if (performance.now() < tabClickLock.current) return
-                  enterTab(key)
-                }}
-              >
-                <Icon name={def.icon} size={22} />
-                <span className="tab-label">{def.label}</span>
-              </button>
-            )
-          })}
-        </nav>
-        </>
-      )}
-
-
-      {sheet === 'backup' && (
-        <BackupSheet
-          registerBack={registerLocalBack}
-          version={APP_VERSION}
-          login={records.find((r) => r.id === activeId)?.login ?? null}
-          accountName={records.find((r) => r.id === activeId)?.name ?? null}
-          accountCount={records.length}
-          native={apkNative}
-          onClose={() => closeSheetTo('none')}
-          onToast={showToast}
-          onExport={buildBackupText}
-          onRestore={restoreBackup}
-          dav={{ loaded: davLoaded, transport: davTransport, onSave: saveDav, onClear: clearDav }}
-        />
-      )}
-
-      {sheet === 'secret' && secretRecord && (
-        <SecretSheet
-          registerBack={registerLocalBack}
-          record={secretRecord}
-          guarded={guarded}
-          hasRevealPass={revealSet}
-          onClose={() => {
-            setSecretId(null)
-            closeSheetTo('none')
-          }}
-          onToast={showToast}
-          onCheckVaultPass={(pass) => checkReveal('vault', pass)}
-          onCheckRevealPass={(pass) => checkReveal('reveal', pass)}
-          onSetRevealPass={async (pass) => {
-            await setRevealPass(kvRef.current, pass)
-            setRevealSet(true)
-          }}
-          onLoadPrimary={async () => {
-            const v = vaultRef.current
-            if (!v || !secretRecord) throw new Error('保险库未解锁')
-            return v.secret(secretRecord.id)
-          }}
-          onLoadSecondary={() => (secretRecord ? readSecondary(secretRecord.id) : Promise.resolve(null))}
-          onSaveSecondary={(secret) =>
-            secretRecord ? writeSecondary(secretRecord.id, secret) : Promise.resolve()
-          }
-        />
-      )}
-
-      {sheet === 'reveal' && (
-        <RevealSheet
-          mode={revealMode}
-          hasPass={revealSet}
-          busy={revealBusy}
-          error={revealError}
-          onCancel={() => closeSheetTo('none')}
-          onSubmit={(next) => {
-            if (revealMode === 'clear') void dropRevealPass()
-            else void applyRevealPass(next)
-          }}
-        />
-      )}
-
-      {sheet === 'accounts' && (
-        <AccountSheet
-          accounts={buildAccounts(orderedRecords, activeId)}
-          switching={switching}
-          onSwitch={(id) => void switchAccount(id)}
-          onManage={() => {
-            setSheet('none')
-            pushTo({ kind: 'tokens' })
-          }}
-          onAdd={() => setSheet('add')}
-          onClose={() => closeSheetTo('none')}
-        />
-      )}
-
-      {sheet === 'add' && (
-        <AddTokenSheet
-          busy={addBusy}
-          error={addError}
-          onCancel={() => closeSheetTo('none')}
-          onOpenCreateToken={openTokenCreate}
-          onSubmit={(input) => void addToken(input)}
-        />
-      )}
-
-      {sheet === 'batchpick' && (
-        <BatchPickSheet
-          count={selected.size}
-          archivedCount={repos.filter((r) => selected.has(r.full_name) && r.archived).length}
-          onClose={() => closeSheetTo('none')}
-          onPick={(action) => {
-            setSheet('none')
-            startBatchAction(action)
-          }}
-        />
-      )}
-
-      {sheet === 'visibility' && (
-        <BatchSheet
-          title={batchTitle}
-          plan={plan}
-          phase={phase}
-          results={results}
-          done={done}
-          total={plan.length}
-          current={current}
-          onCancel={() => closeSheetTo('none')}
-          onConfirm={() => void confirmBatch()}
-          onClose={() => {
-            closeSheetTo('none')
-            setSelectMode(false)
-          }}
-        />
-      )}
-
-      {sheet === 'detail' && detailRepo && (
-        <RepoDetailSheet
-          registerBack={registerLocalBack}
-          repo={detailRepo}
-          client={client}
-          guest={guestMode}
-          guestStarred={localStarSet.has(detailRepo.full_name)}
-          onGuestStar={() => void quickStar(detailRepo)}
-          login={activeRecord?.login ?? null}
-          mirror={mirror}
-          descZh={descZh[detailRepo.full_name] ?? null}
-          onClose={() => closeSheetTo(detailReturn)}
-          onChanged={patchRepo}
-          onDeleted={(fullName) => {
-            setRepos((prev) => prev.filter((r) => r.full_name !== fullName))
-            closeSheetTo(detailReturn)
-            void logAudit('repo-delete', fullName, '仓库已永久删除')
-          }}
-          onAudit={(action, detail) => {
-            void logAudit(action, detail.target, detail.text)
-            // 详情里同步了 fork 上游：让首页的主分支提醒跟着重新检查
-            if (action === 'fork') setForkTick((v) => v + 1)
-          }}
-          onToast={showToast}
-          onOpenWorkflows={() => {
-            setPipelineRepo(detailRepo)
-            leaveDetailFor({ kind: 'actions', owner: detailRepo.owner, repo: detailRepo.name })
-          }}
-          /* 不带 ref：拿默认分支，和仓库页那颗时钟、浏览页共用同一份缓存键 */
-          onOpenHistory={() =>
-            leaveDetailFor({ kind: 'commits', owner: detailRepo.owner, repo: detailRepo.name })
-          }
-          onOpenHome={() =>
-            leaveDetailFor({
-              kind: 'repo',
-              owner: detailRepo.owner,
-              repo: detailRepo.name,
-              tab: 'code',
-            })
-          }
-          onOpenReleases={(tag) => {
-            setReleaseFocus(tag ?? null)
-            setSubReturn('detail')
-            setSheet('releases')
-          }}
-          onOpenDiscussions={() =>
-            leaveDetailFor({
-              kind: 'repo',
-              owner: detailRepo.owner,
-              repo: detailRepo.name,
-              tab: 'discussions',
-            })
-          }
-          onOpenRoute={(r) => {
-            // 弹层先收，再压路由：简介里的链接要真的落到页面上
-            leaveDetailFor(r)
-          }}
-          onOpenForks={() => {
-            setForksRepo(detailRepo)
-            setSubReturn('detail')
-            setSheet('forks')
-          }}
-          onMultiStar={!guestMode && multiAccounts.length > 1 ? (kind) => void openMulti(kind) : undefined}
-          accountCount={multiAccounts.length}
-          starTick={starTick}
-          onOpenReadme={() => {
-            setSubReturn('detail')
-            setSheet('readme')
-          }}
-          onOpenOwner={() => {
-            // 搜索结果里的仓库对象 owner 未必归一化过，从 full_name 拆更稳
-            const login = detailRepo.owner || detailRepo.full_name.split('/')[0]
-            closeSheetTo('none')
-            pushTo({ kind: 'user', login })
-          }}
-          onOpenStargazers={() => {
-            setSubReturn('detail')
-            setSheet('stargazers')
-          }}
-          onOpenParent={(fullName) => void openRepoByName(fullName)}
-          onSaveOffline={(path, content) =>
-            void saveOfflineFile(detailRepo.full_name, detailRepo.default_branch, path, content)
-          }
-          onDownloadArchive={() =>
-            requestDownload(
-              archiveTarget({
-                mirror,
-                owner: detailRepo.owner || detailRepo.full_name.split('/')[0],
-                repo: detailRepo.name,
-                ref: detailRepo.default_branch,
-              }),
-              'detail',
-            )
-          }
-        />
-      )}
-
-      {sheet === 'releases' && detailRepo && (
-        <ReleasesSheet
-          repo={detailRepo}
-          client={client ?? guestClient}
-          mirror={mirror}
-          autoTranslate={scope.release}
-          channel={translateChannel}
-          target={translateTarget}
-          azureKey={azureKey}
-          store={translateStore}
-          onOpenRoute={(r) => {
-            // 和自述一样：收掉弹层再压路由，否则弹层盖在详情页上看不见
-            closeSheetTo('none')
-            pushTo(r)
-          }}
-          onClose={() => closeSheetTo(subReturn)}
-          onToast={showToast}
-          onAudit={(detail) => void logAudit('release', detailRepo.full_name, detail)}
-          initialTag={releaseFocus}
-          onDownloadAsset={(release, asset) =>
-            openDownload(
-              assetTarget({
-                mirror,
-                owner: detailRepo.owner || detailRepo.full_name.split('/')[0],
-                repo: detailRepo.name,
-                tag: release.tag_name,
-                asset: asset.name,
-                size: asset.size,
-              }),
-              'releases',
-            )
-          }
-        />
-      )}
-
-      {sheet === 'forks' && forksRepo && (
-        <ForksSheet
-          repo={forksRepo}
-          client={client ?? guestClient}
-          readOnly={guestMode}
-          login={activeRecord?.login ?? null}
-          accounts={syncAccounts}
-          compareFork={compareForkForAccount}
-          updateFork={updateForkForAccount}
-          onUpdated={() => setForkTick((v) => v + 1)}
-          registerBack={registerLocalBack}
-          onClose={() => closeSheetTo(subReturn)}
-          onToast={showToast}
-          onAudit={(detail) => void logAudit('fork', forksRepo.full_name, detail)}
-          onOpenRepo={(r) => openDetail(r, 'forks')}
-          onMultiFork={!guestMode && multiAccounts.length > 1 ? () => void openMulti('fork') : undefined}
-          accountCount={multiAccounts.length}
-          forkTick={forkTick}
-        />
-      )}
-
-      {sheet === 'stargazers' && detailRepo && (
-        <StargazersSheet
-          repo={detailRepo}
-          client={client ?? guestClient}
-          login={activeRecord?.login ?? null}
-          onClose={() => closeSheetTo(subReturn)}
-          onToast={showToast}
-          onOpenUser={(login) => {
-            // 收掉弹层再压用户页：留着弹层会盖住刚打开的页面
-            closeSheetTo('none')
-            pushTo({ kind: 'user', login })
-          }}
-        />
-      )}
-
-      {sheet === 'multi' && detailRepo && multiKind && (
-        <MultiAccountSheet
-          kind={multiKind}
-          title={multiKind === 'fork' ? '同时复刻' : multiKind === 'unstar' ? '同时取消 Star' : '同时 Star'}
-          subtitle={`${detailRepo.full_name} · ${multiAccounts.length} 个账号`}
-          accounts={multiAccounts}
-          tasks={multiTasks}
-          states={multiStates}
-          unusable={unusableMulti}
-          selected={multiSel}
-          loading={multiLoading}
-          running={multiRunning}
-          results={multiResults}
-          onToggle={(id) => setMultiSel((prev) => toggleSelection(prev, id))}
-          onToggleAll={() => setMultiSel((prev) => toggleAllSelection(prev, multiTasks))}
-          onRun={() => void runMulti()}
-          onClose={() => closeSheetTo(multiReturn)}
-        />
-      )}
-
-      {sheet === 'readme' && detailRepo && (
-        <ReadmeSheet
-          repo={detailRepo}
-          client={client ?? guestClient}
-          mirror={mirror}
-          autoTranslate={scope.readme}
-          channel={translateChannel}
-          target={translateTarget}
-          azureKey={azureKey}
-          store={translateStore}
-          onClose={() => closeSheetTo(subReturn)}
-          onOpenRoute={(r) => {
-            // App 内打开：收掉弹层、压路由。GitHub 链接跳系统浏览器是用户点名要改的
-            closeSheetTo('none')
-            pushTo(r)
-          }}
-          /*
+            onClose={() => closeSheetTo(subReturn)}
+            onOpenRoute={(r) => {
+              // App 内打开：收掉弹层、压路由。GitHub 链接跳系统浏览器是用户点名要改的
+              closeSheetTo('none')
+              pushTo(r)
+            }}
+            /*
             自述里点同仓库的另一个 md：交给阅读器自己就地换内容（它内部有个
             `localDoc`），弹层不动。以前这里没有任何入口，链接被翻译成 `code`
             路由再压一层整页 —— 弹层被顶掉，退回来只能回到仓库页，
             「自述面板没了」。
           */
-          onToast={showToast}
-        />
-      )}
+            onToast={showToast}
+          />
+        )}
 
-      {sheet === 'workflow' && activeWorkflow && (
-        <WorkflowSheet
-          repo={activeWorkflow.repo}
-          workflow={activeWorkflow.workflow}
-          client={client}
-          mirror={mirror}
-          onClose={() => closeSheetTo('none')}
-          onChanged={(next) => {
-            setActiveWorkflow((cur) => (cur ? { ...cur, workflow: next } : cur))
-            setPipelineReload((n) => n + 1)
-          }}
-          onOpenRun={(run) => {
-            setActiveRun({ repo: activeWorkflow.repo, run })
-            setSheet('run')
-          }}
-          onToast={showToast}
-          onAudit={(detail) =>
-            void logAudit('workflow', `${activeWorkflow.repo.full_name} · ${activeWorkflow.workflow.name}`, detail)
-          }
-        />
-      )}
-
-      {sheet === 'run' && activeRun && (
-        <RunSheet
-          repo={activeRun.repo}
-          run={activeRun.run}
-          client={client}
-          mirror={mirror}
-          onClose={() => closeSheetTo(activeWorkflow ? 'workflow' : 'none')}
-          onToast={showToast}
-          onChanged={() => setPipelineReload((n) => n + 1)}
-          onOpenLogs={() => openLogs(activeRun.repo, activeRun.run)}
-        />
-      )}
-
-      {sheet === 'repoPick' && (
-        <RepoPickerSheet
-          repos={repos}
-          current={pipelineRepo}
-          onPick={(r) => {
-            setPipelineRepo(r)
-            setSheet('none')
-            setPipelineReload((n) => n + 1)
-          }}
-          onClose={() => closeSheetTo('none')}
-        />
-      )}
-
-      {sheet === 'sort' && (
-        <SortSheet
-          current={sort}
-          onPick={(next) => {
-            setSort(next)
-            if (kvRef.current) void kvRef.current.set(SORT_KEY, next)
-          }}
-          onClose={() => closeSheetTo('none')}
-        />
-      )}
-
-      {sheet === 'create' && (
-        <CreateRepoSheet
-          owner={activeRecord?.login ?? null}
-          busy={createBusy}
-          error={createError}
-          onCancel={() => closeSheetTo('none')}
-          onSubmit={(input) => void doCreateRepo(input)}
-        />
-      )}
-
-      {sheet === 'update' && (
-        <UpdateSheet
-          phase={updatePhase}
-          result={updateResult}
-          error={updateError}
-          current={APP_VERSION}
-          mirror={mirror}
-          mirrorSpeed={currentSpeed}
-          mode={downloadMode}
-          native={apkNative}
-          onOpenMirrors={() => openMirrors('update')}
-          onRecheck={() => void runCheck(true)}
-          onDownload={() => {
-            const info = updateResult?.info
-            if (!info?.asset) {
-              showToast('这个版本还没有附带安装包')
-              return
+        {sheet === 'workflow' && activeWorkflow && (
+          <WorkflowSheet
+            repo={activeWorkflow.repo}
+            workflow={activeWorkflow.workflow}
+            client={client}
+            mirror={mirror}
+            onClose={() => closeSheetTo('none')}
+            onChanged={(next) => {
+              setActiveWorkflow((cur) => (cur ? { ...cur, workflow: next } : cur))
+              setPipelineReload((n) => n + 1)
+            }}
+            onOpenRun={(run) => {
+              setActiveRun({ repo: activeWorkflow.repo, run })
+              setSheet('run')
+            }}
+            onToast={showToast}
+            onAudit={(detail) =>
+              void logAudit(
+                'workflow',
+                `${activeWorkflow.repo.full_name} · ${activeWorkflow.workflow.name}`,
+                detail,
+              )
             }
-            openDownload(
-              apkTarget({
-                mirror,
-                owner: UPDATE_OWNER,
-                repo: UPDATE_REPO,
-                tag: info.tag,
-                asset: info.asset.name,
-                size: info.asset.size,
-                version: info.version,
-              }),
-              'update',
-            )
-          }}
-          onClose={() => closeSheetTo('none')}
-        />
-      )}
+          />
+        )}
 
-      {sheet === 'zipConfirm' && zipTarget && (
-        <ZipConfirmSheet
-          target={zipTarget}
-          onCancel={() => {
-            setZipTarget(null)
-            closeSheetTo(zipReturn)
-          }}
-          onConfirm={() => {
-            const t = zipTarget
-            setZipTarget(null)
-            // 直接换成下载面板：两者都是 sheet 的一层，不需要先退到 none
-            openDownload(t, zipReturn)
-          }}
-        />
-      )}
+        {sheet === 'run' && activeRun && (
+          <RunSheet
+            repo={activeRun.repo}
+            run={activeRun.run}
+            client={client}
+            mirror={mirror}
+            onClose={() => closeSheetTo(activeWorkflow ? 'workflow' : 'none')}
+            onToast={showToast}
+            onChanged={() => setPipelineReload((n) => n + 1)}
+            onOpenLogs={() => openLogs(activeRun.repo, activeRun.run)}
+          />
+        )}
 
-      {sheet === 'download' && downloadTarget && (
-        <DownloadSheet
-          /* 换一个包就重挂：测速结果、进度、错误都是这一个包的，不能串到下一个包 */
-          key={`${downloadTarget.kind}:${downloadTarget.fileName}`}
-          target={downloadTarget}
-          mode={downloadMode}
-          parts={PARTS_OF[dlParts]}
-          saveDir={dlSaveDir}
-          keepApk={dlKeepApk}
-          onClose={() => closeSheetTo(downloadReturn)}
-          onToast={showToast}
-          auth={client?.authToken ?? null}
-        />
-      )}
+        {sheet === 'repoPick' && (
+          <RepoPickerSheet
+            repos={repos}
+            current={pipelineRepo}
+            onPick={(r) => {
+              setPipelineRepo(r)
+              setSheet('none')
+              setPipelineReload((n) => n + 1)
+            }}
+            onClose={() => closeSheetTo('none')}
+          />
+        )}
 
-      {sheet === 'dlHistory' && (
-        <DlHistorySheet
-          records={dlHistory}
-          exists={dlExists}
-          onClose={() => closeSheetTo('none')}
-          onOpenRepo={(full) => {
-            const [owner, repo] = full.split('/')
-            if (!owner || !repo) {
-              showToast('这条记录没有来源仓库')
-              return
+        {sheet === 'sort' && (
+          <SortSheet
+            current={sort}
+            onPick={(next) => {
+              setSort(next)
+              if (kvRef.current) void kvRef.current.set(SORT_KEY, next)
+            }}
+            onClose={() => closeSheetTo('none')}
+          />
+        )}
+
+        {sheet === 'create' && (
+          <CreateRepoSheet
+            owner={activeRecord?.login ?? null}
+            busy={createBusy}
+            error={createError}
+            onCancel={() => closeSheetTo('none')}
+            onSubmit={(input) => void doCreateRepo(input)}
+          />
+        )}
+
+        {sheet === 'update' && (
+          <UpdateSheet
+            phase={updatePhase}
+            result={updateResult}
+            error={updateError}
+            current={APP_VERSION}
+            mirror={mirror}
+            mirrorSpeed={currentSpeed}
+            mode={downloadMode}
+            native={apkNative}
+            onOpenMirrors={() => openMirrors('update')}
+            onRecheck={() => void runCheck(true)}
+            onDownload={() => {
+              const info = updateResult?.info
+              if (!info?.asset) {
+                showToast('这个版本还没有附带安装包')
+                return
+              }
+              openDownload(
+                apkTarget({
+                  mirror,
+                  owner: UPDATE_OWNER,
+                  repo: UPDATE_REPO,
+                  tag: info.tag,
+                  asset: info.asset.name,
+                  size: info.asset.size,
+                  version: info.version,
+                }),
+                'update',
+              )
+            }}
+            onClose={() => closeSheetTo('none')}
+          />
+        )}
+
+        {sheet === 'zipConfirm' && zipTarget && (
+          <ZipConfirmSheet
+            target={zipTarget}
+            onCancel={() => {
+              setZipTarget(null)
+              closeSheetTo(zipReturn)
+            }}
+            onConfirm={() => {
+              const t = zipTarget
+              setZipTarget(null)
+              // 直接换成下载面板：两者都是 sheet 的一层，不需要先退到 none
+              openDownload(t, zipReturn)
+            }}
+          />
+        )}
+
+        {sheet === 'download' && downloadTarget && (
+          <DownloadSheet
+            /* 换一个包就重挂：测速结果、进度、错误都是这一个包的，不能串到下一个包 */
+            key={`${downloadTarget.kind}:${downloadTarget.fileName}`}
+            target={downloadTarget}
+            mode={downloadMode}
+            parts={PARTS_OF[dlParts]}
+            saveDir={dlSaveDir}
+            keepApk={dlKeepApk}
+            onClose={() => closeSheetTo(downloadReturn)}
+            onToast={showToast}
+            auth={client?.authToken ?? null}
+          />
+        )}
+
+        {sheet === 'dlHistory' && (
+          <DlHistorySheet
+            records={dlHistory}
+            exists={dlExists}
+            onClose={() => closeSheetTo('none')}
+            onOpenRepo={(full) => {
+              const [owner, repo] = full.split('/')
+              if (!owner || !repo) {
+                showToast('这条记录没有来源仓库')
+                return
+              }
+              setSheet('none')
+              pushTo({ kind: 'repo', owner, repo, tab: 'code' })
+            }}
+            onInstall={(rec) => {
+              if (!rec.path) return
+              void installApk(rec.path, !dlKeepApk).then(
+                (r) =>
+                  showToast(
+                    r.needPermission ? '请在系统设置里允许「安装未知应用」，再回来点一次' : '已调起安装器',
+                  ),
+                (e: Error) => showToast(e.message),
+              )
+            }}
+            onClear={() => {
+              clearHistory()
+              setDlHistory([])
+              showToast('下载记录已清空')
+            }}
+            onShare={(rec) => {
+              if (!rec.path) return
+              void shareApk(rec.path).then(
+                (r) =>
+                  showToast(
+                    r.needPermission
+                      ? '请在系统设置里允许「安装未知应用」，再回来点一次'
+                      : '已投到「下载/ghx」，选一个应用打开',
+                  ),
+                (e: Error) => showToast(e.message),
+              )
+            }}
+          />
+        )}
+
+        {sheet === 'apkstore' && (
+          <ApkStoreSheet
+            kv={kvRef.current}
+            client={client ?? guestClient}
+            descOpts={descOpts}
+            onClose={() => closeSheetTo('none')}
+            // 从商店钻进来：关掉详情回到应用清单，而不是一步掉回热门页
+            onOpenApp={(app) => openDetail(apkAppToRepo(app), 'apkstore')}
+            onDownloadUpdate={(entry, release, asset) => {
+              const r = splitRepo(entry.repo)
+              if (!r) return
+              openDownload(
+                assetTarget({
+                  mirror,
+                  owner: r.owner,
+                  repo: r.name,
+                  tag: release.tag_name,
+                  asset: asset.name,
+                  size: asset.size,
+                }),
+                'apkstore',
+              )
+            }}
+          />
+        )}
+
+        {sheet === 'mirrors' && (
+          <MirrorSheet
+            current={mirror}
+            auto={mirrorAuto}
+            probe={probe}
+            store={mirrorStore}
+            onProbe={() => void speedTest()}
+            onUse={(base) => {
+              useMirror(base)
+              setSheet(mirrorReturn)
+            }}
+            onAuto={setAutoMirror}
+            onStore={saveMirrorStore}
+            onSwitch={applyMirror}
+            onOpenSite={(base) => {
+              // 需授权的站：打开站点本身（不是某个文件），让用户在那里输一次密钥
+              void openExternal(base).catch((err: Error) => showToast(err.message || '没有可用的浏览器'))
+            }}
+            onOpenUrl={(url) => {
+              void openExternal(url).catch((err: Error) => showToast(err.message || '没有可用的浏览器'))
+            }}
+            onClose={() => closeSheetTo(mirrorReturn)}
+          />
+        )}
+
+        {sheet === 'compose' && compose && (
+          <ComposeSheet
+            mode={compose.mode}
+            owner={compose.owner}
+            repo={compose.repo}
+            branches={compose.branches}
+            defaultBranch={compose.base}
+            busy={composeBusy}
+            error={composeError}
+            templates={compose.templates}
+            templatesLoading={compose.templatesLoading}
+            prTemplate={compose.prTemplate}
+            onSubmit={(input) => void submitCompose(input)}
+            onCancel={() => {
+              closeSheetTo('none')
+              setCompose(null)
+            }}
+          />
+        )}
+
+        {sheet === 'logs' && logsRun && (
+          <LogSheet
+            client={client}
+            owner={logsRun.owner}
+            repo={logsRun.repo}
+            runId={logsRun.id}
+            runTitle={logsRun.title}
+            onClose={() => closeSheetTo('run')}
+            onDownloadArtifact={(a) =>
+              openDownload(
+                artifactTarget({
+                  owner: logsRun.owner,
+                  repo: logsRun.repo,
+                  runId: logsRun.id,
+                  artifactId: a.id,
+                  name: a.name,
+                  size: a.size_in_bytes,
+                }),
+                'logs',
+              )
             }
-            setSheet('none')
-            pushTo({ kind: 'repo', owner, repo, tab: 'code' })
-          }}
-          onInstall={(rec) => {
-            if (!rec.path) return
-            void installApk(rec.path, !dlKeepApk).then(
-              (r) =>
-                showToast(
-                  r.needPermission ? '请在系统设置里允许「安装未知应用」，再回来点一次' : '已调起安装器',
-                ),
-              (e: Error) => showToast(e.message),
-            )
-          }}
-          onClear={() => {
-            clearHistory()
-            setDlHistory([])
-            showToast('下载记录已清空')
-          }}
-          onShare={(rec) => {
-            if (!rec.path) return
-            void shareApk(rec.path).then(
-              (r) =>
-                showToast(
-                  r.needPermission
-                    ? '请在系统设置里允许「安装未知应用」，再回来点一次'
-                    : '已投到「下载/ghx」，选一个应用打开',
-                ),
-              (e: Error) => showToast(e.message),
-            )
-          }}
-        />
-      )}
+          />
+        )}
 
-      {sheet === 'apkstore' && (
-        <ApkStoreSheet
-          kv={kvRef.current}
-          client={client ?? guestClient}
-          descOpts={descOpts}
-          onClose={() => closeSheetTo('none')}
-          // 从商店钻进来：关掉详情回到应用清单，而不是一步掉回热门页
-          onOpenApp={(app) => openDetail(apkAppToRepo(app), 'apkstore')}
-          onDownloadUpdate={(entry, release, asset) => {
-            const r = splitRepo(entry.repo)
-            if (!r) return
-            openDownload(
-              assetTarget({
-                mirror,
-                owner: r.owner,
-                repo: r.name,
-                tag: release.tag_name,
-                asset: asset.name,
-                size: asset.size,
-              }),
-              'apkstore',
-            )
-          }}
-        />
-      )}
+        {guardSheet && (
+          <GuardSheet
+            mode={guardSheet}
+            busy={guardBusy}
+            error={guardError}
+            onCancel={() => setGuardSheet(null)}
+            onSubmit={(input) => void applyGuard(input)}
+          />
+        )}
 
-      {sheet === 'mirrors' && (
-        <MirrorSheet
-          current={mirror}
-          auto={mirrorAuto}
-          probe={probe}
-          store={mirrorStore}
-          onProbe={() => void speedTest()}
-          onUse={(base) => {
-            useMirror(base)
-            setSheet(mirrorReturn)
-          }}
-          onAuto={setAutoMirror}
-          onStore={saveMirrorStore}
-          onSwitch={applyMirror}
-          onOpenSite={(base) => {
-            // 需授权的站：打开站点本身（不是某个文件），让用户在那里输一次密钥
-            void openExternal(base).catch((err: Error) => showToast(err.message || '没有可用的浏览器'))
-          }}
-          onOpenUrl={(url) => {
-            void openExternal(url).catch((err: Error) =>
-              showToast(err.message || '没有可用的浏览器'),
-            )
-          }}
-          onClose={() => closeSheetTo(mirrorReturn)}
-        />
-      )}
-
-      {sheet === 'compose' && compose && (
-        <ComposeSheet
-          mode={compose.mode}
-          owner={compose.owner}
-          repo={compose.repo}
-          branches={compose.branches}
-          defaultBranch={compose.base}
-          busy={composeBusy}
-          error={composeError}
-          templates={compose.templates}
-          templatesLoading={compose.templatesLoading}
-          prTemplate={compose.prTemplate}
-          onSubmit={(input) => void submitCompose(input)}
-          onCancel={() => {
-            closeSheetTo('none')
-            setCompose(null)
-          }}
-        />
-      )}
-
-      {sheet === 'logs' && logsRun && (
-        <LogSheet
-          client={client}
-          owner={logsRun.owner}
-          repo={logsRun.repo}
-          runId={logsRun.id}
-          runTitle={logsRun.title}
-          onClose={() => closeSheetTo('run')}
-          onDownloadArtifact={(a) =>
-            openDownload(
-              artifactTarget({
-                owner: logsRun.owner,
-                repo: logsRun.repo,
-                runId: logsRun.id,
-                artifactId: a.id,
-                name: a.name,
-                size: a.size_in_bytes,
-              }),
-              'logs',
-            )
-          }
-        />
-      )}
-
-      {guardSheet && (
-        <GuardSheet
-          mode={guardSheet}
-          busy={guardBusy}
-          error={guardError}
-          onCancel={() => setGuardSheet(null)}
-          onSubmit={(input) => void applyGuard(input)}
-        />
-      )}
-
-      {toast && <div className="toast">{toast}</div>}
-    </div>
-    {/* 全局一份：每个页面的滚动容器都是自己的 .page，按钮挂在根上才不用改十几处页面 */}
-    <BackToTop resetKey={route ? routeKey(route) : `tab:${tab}`} raised={!route} />
+        {toast && <div className="toast">{toast}</div>}
+      </div>
+      {/* 全局一份：每个页面的滚动容器都是自己的 .page，按钮挂在根上才不用改十几处页面 */}
+      <BackToTop resetKey={route ? routeKey(route) : `tab:${tab}`} raised={!route} />
     </AuthImageProvider>
   )
 }

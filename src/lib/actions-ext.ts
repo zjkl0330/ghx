@@ -8,6 +8,7 @@
 
 import { unzipSync, strFromU8 } from 'fflate'
 import type { ApiClient, GitHubClient } from './api'
+import { nativeHttpPlugin } from './platform/http'
 
 export interface Artifact {
   id: number
@@ -139,7 +140,8 @@ export async function fetchRunLogs(
 
   let buf: Uint8Array
   if (native) {
-    const { CapacitorHttp } = await import('@capacitor/core')
+    const CapacitorHttp = await nativeHttpPlugin()
+    if (!CapacitorHttp) throw new Error('当前环境没有原生 HTTP 通道')
     const res = await CapacitorHttp.request({
       url,
       method: 'GET',

@@ -51,7 +51,7 @@ interface Props {
   onClose: () => void
   onChanged: (repo: Repo) => void
   onDeleted: (fullName: string) => void
-  onAudit: (action: AuditEntry['action'], detail: { target: string; text: string }) => void
+  onAudit: (action: AuditEntry['action'], detail: { target: string; text: string }, result?: 'ok' | 'failed') => void | Promise<void>
   onToast: (msg: string) => void
   onOpenHome: () => void
   onOpenReadme: () => void
@@ -717,8 +717,8 @@ export function RepoDetailSheet(p: Props) {
     }
   }
 
-  /** 确认面板上的「生成草案」：校验 → 出草案 → 记审计，失败时把原因留在面板里 */
-  function confirmInsight() {
+  /** 确认面板上的「生成草案」：校验 → 出草案 → 等审计落盘再提示；失败也留一条 failed 审计 */
+  async function confirmInsight() {
     try {
       const result = runAiAction('repo-digest', digestInput())
       setInsight({
@@ -726,11 +726,16 @@ export function RepoDetailSheet(p: Props) {
         rows: inputPreview('repo-digest', digestInput()),
         draft: result.output,
       })
-      p.onAudit('ai-action', { target: result.audit.target, text: result.audit.text })
+      await p.onAudit('ai-action', { target: result.audit.target, text: result.audit.text }, 'ok')
       p.onToast('草案已生成，已记入审计')
     } catch (err) {
       setInsight(null)
-      setError((err as Error).message)
+      const msg = (err as Error).message
+      setError(msg)
+      // 失败也要留痕：参数校验失败、执行失败都有 failed 审计可查
+      try {
+        p.onAudit('ai-action', { target: p.repo.full_name, text: `AI 动作失败：${msg}` }, 'failed')
+      } catch { /* 审计写不进去不掩盖原错误 */ }
     }
   }
 
@@ -1156,7 +1161,7 @@ export function RepoDetailSheet(p: Props) {
                   <button className="btn ghost" style={{ flex: 1 }} onClick={() => setInsight(null)}>
                     取消
                   </button>
-                  <button className="btn primary" style={{ flex: 1 }} onClick={confirmInsight}>
+                  <button className="btn primary" style={{ flex: 1 }} onClick={() => void confirmInsight()}>
                     生成草案
                   </button>
                 </div>

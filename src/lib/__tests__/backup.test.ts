@@ -116,6 +116,25 @@ describe('密钥加解密', () => {
     const tampered = { ...box, ct: ct.slice(0, -2) + (ct.endsWith('A') ? 'BB' : 'AA') }
     await expect(openSecrets(PASS, tampered)).rejects.toBeInstanceOf(BackupPassError)
   })
+
+  it('跨迭代导入：用 600k 导出的备份能用自带 iter 解开', async () => {
+    const box = await sealSecrets(PASS, { a: { secret: SECRET } }, globalThis.crypto, 600_000)
+    expect(box.iter).toBe(600_000)
+    const back = await openSecrets(PASS, box)
+    expect(back.a.secret).toBe(SECRET)
+  })
+
+  it('手工改 iter 会让解密按新 iter 失败（说明 iter 确实参与派生）', async () => {
+    const box = await sealSecrets(PASS, { a: { secret: SECRET } })
+    const tampered = { ...box, iter: box.iter + 1 }
+    await expect(openSecrets(PASS, tampered)).rejects.toBeInstanceOf(BackupPassError)
+  })
+
+  it('iter 小于 1000 时回退默认值，不使错误参数卡死恢复', async () => {
+    const box = await sealSecrets(PASS, { a: { secret: SECRET } })
+    const back = await openSecrets(PASS, { ...box, iter: 10 })
+    expect(back.a.secret).toBe(SECRET)
+  })
 })
 
 describe('组装与解析', () => {
